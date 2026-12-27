@@ -1,0 +1,1090 @@
+#L ============================================================================
+#L WasHostBridge.fdsl — Tier 2 Host Import Bridge (flux_host.call)
+#L Shared Wasm-side marshaling + Host-side real native dispatch for was-1.0/2.0/3.0
+#L ============================================================================
+
+contract WasHostBridgeContract {
+      op wasHostOpSpec (as string: fnm) as map
+      op wasHostEmitBridgeFuncs (as map: mod, as map: rt, as map: needs, as int64: was_ver) as map
+      op wasHostEmitCall (as string: fnm, as list of data: cargs, as map: loc_map, as map: rt) as map
+      op wasHostBridgeInvoke (as map: store, as string: field_nm, as list of data: args) as map
+}
+
+agent (CompilerLib) impl WasHostBridgeContract {
+      op wasHostMakeSpec (as int64: op_id, as int64: argc) as map ==> {
+            mut as map: s = map{}
+            s["found"] = true
+            s["id"] = op_id
+            s["argc"] = argc
+            emit(nice, s, "ok")
+      }
+
+      op wasHostOpSpec (as string: fnm) as map ==> {
+            route {
+                  #L --- Io FS / Binary / Hex / Base64 (101..121) ---
+                  fnm == "stdIoFileExists" ==> { emit(nice, wasHostMakeSpec(101, 1), "ok") }
+                  fnm == "stdIoDirExists" ==> { emit(nice, wasHostMakeSpec(102, 1), "ok") }
+                  fnm == "stdIoCreateDir" ==> { emit(nice, wasHostMakeSpec(103, 1), "ok") }
+                  fnm == "stdIoRemoveDir" ==> { emit(nice, wasHostMakeSpec(104, 1), "ok") }
+                  fnm == "stdIoDeleteFile" ==> { emit(nice, wasHostMakeSpec(105, 1), "ok") }
+                  fnm == "stdIoCopyFile" ==> { emit(nice, wasHostMakeSpec(106, 2), "ok") }
+                  fnm == "stdIoMoveFile" ==> { emit(nice, wasHostMakeSpec(107, 2), "ok") }
+                  fnm == "stdIoFileSize" ==> { emit(nice, wasHostMakeSpec(108, 1), "ok") }
+                  fnm == "stdIoReadFile" ==> { emit(nice, wasHostMakeSpec(109, 1), "ok") }
+                  fnm == "stdIoWriteFile" ==> { emit(nice, wasHostMakeSpec(110, 2), "ok") }
+                  fnm == "stdIoAppendFile" ==> { emit(nice, wasHostMakeSpec(111, 2), "ok") }
+                  fnm == "stdIoReadLines" ==> { emit(nice, wasHostMakeSpec(112, 1), "ok") }
+                  fnm == "stdIoWriteLines" ==> { emit(nice, wasHostMakeSpec(113, 2), "ok") }
+                  fnm == "stdIoAppendLines" ==> { emit(nice, wasHostMakeSpec(114, 2), "ok") }
+                  fnm == "stdIoListDir" ==> { emit(nice, wasHostMakeSpec(115, 1), "ok") }
+                  fnm == "stdIoReadBinaryFile" ==> { emit(nice, wasHostMakeSpec(116, 1), "ok") }
+                  fnm == "stdIoWriteBinaryFile" ==> { emit(nice, wasHostMakeSpec(117, 2), "ok") }
+                  fnm == "stdIoReadHexFile" ==> { emit(nice, wasHostMakeSpec(118, 1), "ok") }
+                  fnm == "stdIoWriteHexFile" ==> { emit(nice, wasHostMakeSpec(119, 2), "ok") }
+                  fnm == "stdIoReadBase64File" ==> { emit(nice, wasHostMakeSpec(120, 1), "ok") }
+                  fnm == "stdIoWriteBase64File" ==> { emit(nice, wasHostMakeSpec(121, 2), "ok") }
+
+                  #L --- Archive (201..219) ---
+                  fnm == "stdArchiveZip" ==> { emit(nice, wasHostMakeSpec(201, 2), "ok") }
+                  fnm == "stdArchiveUnzip" ==> { emit(nice, wasHostMakeSpec(202, 2), "ok") }
+                  fnm == "stdArchiveTar" ==> { emit(nice, wasHostMakeSpec(203, 2), "ok") }
+                  fnm == "stdArchiveExtractTar" ==> { emit(nice, wasHostMakeSpec(204, 2), "ok") }
+                  fnm == "stdArchiveTarGz" ==> { emit(nice, wasHostMakeSpec(205, 2), "ok") }
+                  fnm == "stdArchiveExtractTarGz" ==> { emit(nice, wasHostMakeSpec(206, 2), "ok") }
+                  fnm == "stdArchiveTarBz2" ==> { emit(nice, wasHostMakeSpec(207, 2), "ok") }
+                  fnm == "stdArchiveExtractTarBz2" ==> { emit(nice, wasHostMakeSpec(208, 2), "ok") }
+                  fnm == "stdArchiveTarXz" ==> { emit(nice, wasHostMakeSpec(209, 2), "ok") }
+                  fnm == "stdArchiveExtractTarXz" ==> { emit(nice, wasHostMakeSpec(210, 2), "ok") }
+                  fnm == "stdArchiveTarZst" ==> { emit(nice, wasHostMakeSpec(211, 2), "ok") }
+                  fnm == "stdArchiveExtractTarZst" ==> { emit(nice, wasHostMakeSpec(212, 2), "ok") }
+                  fnm == "stdArchiveCreate7z" ==> { emit(nice, wasHostMakeSpec(213, 2), "ok") }
+                  fnm == "stdArchiveExtract7z" ==> { emit(nice, wasHostMakeSpec(214, 2), "ok") }
+                  fnm == "stdArchiveExtractRar" ==> { emit(nice, wasHostMakeSpec(215, 2), "ok") }
+                  fnm == "stdArchiveExtractFile" ==> { emit(nice, wasHostMakeSpec(216, 3), "ok") }
+                  fnm == "stdArchiveIsArchive" ==> { emit(nice, wasHostMakeSpec(217, 1), "ok") }
+                  fnm == "stdArchiveDetectFormat" ==> { emit(nice, wasHostMakeSpec(218, 1), "ok") }
+                  fnm == "stdArchiveListFiles" ==> { emit(nice, wasHostMakeSpec(219, 1), "ok") }
+
+                  #L --- FileSignature (301..309) ---
+                  fnm == "stdFileCrc32" ==> { emit(nice, wasHostMakeSpec(301, 1), "ok") }
+                  fnm == "stdFileDetectType" ==> { emit(nice, wasHostMakeSpec(302, 1), "ok") }
+                  fnm == "stdFileHmacMd5" ==> { emit(nice, wasHostMakeSpec(303, 2), "ok") }
+                  fnm == "stdFileHmacSha256" ==> { emit(nice, wasHostMakeSpec(304, 2), "ok") }
+                  fnm == "stdFileIsBinary" ==> { emit(nice, wasHostMakeSpec(305, 1), "ok") }
+                  fnm == "stdFileMagicBytes" ==> { emit(nice, wasHostMakeSpec(306, 2), "ok") }
+                  fnm == "stdFileMd5" ==> { emit(nice, wasHostMakeSpec(307, 1), "ok") }
+                  fnm == "stdFileSha1" ==> { emit(nice, wasHostMakeSpec(308, 1), "ok") }
+                  fnm == "stdFileSha256" ==> { emit(nice, wasHostMakeSpec(309, 1), "ok") }
+
+                  #L --- Db (401..444) ---
+                  fnm == "stdDbColumnOpen" ==> { emit(nice, wasHostMakeSpec(401, 1), "ok") }
+                  fnm == "stdDbColumnExecute" ==> { emit(nice, wasHostMakeSpec(402, 2), "ok") }
+                  fnm == "stdDbColumnQuery" ==> { emit(nice, wasHostMakeSpec(403, 2), "ok") }
+                  fnm == "stdDbColumnRowCount" ==> { emit(nice, wasHostMakeSpec(404, 2), "ok") }
+                  fnm == "stdDbColumnScalar" ==> { emit(nice, wasHostMakeSpec(405, 2), "ok") }
+                  fnm == "stdDbColumnClose" ==> { emit(nice, wasHostMakeSpec(406, 1), "ok") }
+                  fnm == "stdDbDocOpen" ==> { emit(nice, wasHostMakeSpec(407, 1), "ok") }
+                  fnm == "stdDbDocStore" ==> { emit(nice, wasHostMakeSpec(408, 3), "ok") }
+                  fnm == "stdDbDocFetch" ==> { emit(nice, wasHostMakeSpec(409, 3), "ok") }
+                  fnm == "stdDbDocDelete" ==> { emit(nice, wasHostMakeSpec(410, 3), "ok") }
+                  fnm == "stdDbDocQuery" ==> { emit(nice, wasHostMakeSpec(411, 4), "ok") }
+                  fnm == "stdDbDocCount" ==> { emit(nice, wasHostMakeSpec(412, 2), "ok") }
+                  fnm == "stdDbDocClose" ==> { emit(nice, wasHostMakeSpec(413, 1), "ok") }
+                  fnm == "stdDbGraphOpen" ==> { emit(nice, wasHostMakeSpec(414, 1), "ok") }
+                  fnm == "stdDbGraphExecute" ==> { emit(nice, wasHostMakeSpec(415, 2), "ok") }
+                  fnm == "stdDbGraphQuery" ==> { emit(nice, wasHostMakeSpec(416, 2), "ok") }
+                  fnm == "stdDbGraphNodeCount" ==> { emit(nice, wasHostMakeSpec(417, 2), "ok") }
+                  fnm == "stdDbGraphRelCount" ==> { emit(nice, wasHostMakeSpec(418, 2), "ok") }
+                  fnm == "stdDbGraphClose" ==> { emit(nice, wasHostMakeSpec(419, 1), "ok") }
+                  fnm == "stdDbKvOpen" ==> { emit(nice, wasHostMakeSpec(420, 2), "ok") }
+                  fnm == "stdDbKvPut" ==> { emit(nice, wasHostMakeSpec(421, 3), "ok") }
+                  fnm == "stdDbKvGet" ==> { emit(nice, wasHostMakeSpec(422, 2), "ok") }
+                  fnm == "stdDbKvDelete" ==> { emit(nice, wasHostMakeSpec(423, 2), "ok") }
+                  fnm == "stdDbKvExists" ==> { emit(nice, wasHostMakeSpec(424, 2), "ok") }
+                  fnm == "stdDbKvClose" ==> { emit(nice, wasHostMakeSpec(425, 1), "ok") }
+                  fnm == "stdDbSqlOpen" ==> { emit(nice, wasHostMakeSpec(426, 1), "ok") }
+                  fnm == "stdDbSqlExecute" ==> { emit(nice, wasHostMakeSpec(427, 3), "ok") }
+                  fnm == "stdDbSqlQuery" ==> { emit(nice, wasHostMakeSpec(428, 3), "ok") }
+                  fnm == "stdDbSqlBegin" ==> { emit(nice, wasHostMakeSpec(429, 1), "ok") }
+                  fnm == "stdDbSqlCommit" ==> { emit(nice, wasHostMakeSpec(430, 1), "ok") }
+                  fnm == "stdDbSqlRollback" ==> { emit(nice, wasHostMakeSpec(431, 1), "ok") }
+                  fnm == "stdDbSqlLastInsertId" ==> { emit(nice, wasHostMakeSpec(432, 1), "ok") }
+                  fnm == "stdDbSqlChanges" ==> { emit(nice, wasHostMakeSpec(433, 1), "ok") }
+                  fnm == "stdDbSqlTableExists" ==> { emit(nice, wasHostMakeSpec(434, 2), "ok") }
+                  fnm == "stdDbSqlClose" ==> { emit(nice, wasHostMakeSpec(435, 1), "ok") }
+                  fnm == "stdDbVectorOpen" ==> { emit(nice, wasHostMakeSpec(436, 3), "ok") }
+                  fnm == "stdDbVectorInsert" ==> { emit(nice, wasHostMakeSpec(437, 4), "ok") }
+                  fnm == "stdDbVectorSearch" ==> { emit(nice, wasHostMakeSpec(438, 3), "ok") }
+                  fnm == "stdDbVectorDelete" ==> { emit(nice, wasHostMakeSpec(439, 2), "ok") }
+                  fnm == "stdDbVectorCount" ==> { emit(nice, wasHostMakeSpec(440, 1), "ok") }
+                  fnm == "stdDbVectorClose" ==> { emit(nice, wasHostMakeSpec(441, 1), "ok") }
+                  fnm == "stdDbIsValidRecord" ==> { emit(nice, wasHostMakeSpec(442, 2), "ok") }
+                  fnm == "stdDbEscapeString" ==> { emit(nice, wasHostMakeSpec(443, 1), "ok") }
+                  fnm == "stdDbSanitizeIdentifier" ==> { emit(nice, wasHostMakeSpec(444, 1), "ok") }
+
+                  #L --- Net Host / Socket / DNS (501..511) ---
+                  fnm == "stdNetHttpGet" ==> { emit(nice, wasHostMakeSpec(501, 1), "ok") }
+                  fnm == "stdNetHttpGetStatus" ==> { emit(nice, wasHostMakeSpec(502, 1), "ok") }
+                  fnm == "stdNetHttpPost" ==> { emit(nice, wasHostMakeSpec(503, 3), "ok") }
+                  fnm == "stdNetHttpPut" ==> { emit(nice, wasHostMakeSpec(504, 3), "ok") }
+                  fnm == "stdNetHttpDelete" ==> { emit(nice, wasHostMakeSpec(505, 1), "ok") }
+                  fnm == "stdNetResolveHost" ==> { emit(nice, wasHostMakeSpec(506, 1), "ok") }
+                  fnm == "stdNetResolveIp" ==> { emit(nice, wasHostMakeSpec(507, 1), "ok") }
+                  fnm == "stdNetLocalIp" ==> { emit(nice, wasHostMakeSpec(508, 0), "ok") }
+                  fnm == "stdNetPing" ==> { emit(nice, wasHostMakeSpec(509, 1), "ok") }
+                  fnm == "stdNetPortIsAvailable" ==> { emit(nice, wasHostMakeSpec(510, 1), "ok") }
+                  fnm == "stdNetTcpPing" ==> { emit(nice, wasHostMakeSpec(511, 3), "ok") }
+
+                  #L --- Os (601..628) ---
+                  fnm == "stdOsArch" ==> { emit(nice, wasHostMakeSpec(601, 0), "ok") }
+                  fnm == "stdOsChdir" ==> { emit(nice, wasHostMakeSpec(602, 1), "ok") }
+                  fnm == "stdOsCpuCount" ==> { emit(nice, wasHostMakeSpec(603, 0), "ok") }
+                  fnm == "stdOsCwd" ==> { emit(nice, wasHostMakeSpec(604, 0), "ok") }
+                  fnm == "stdOsDirSeparator" ==> { emit(nice, wasHostMakeSpec(605, 0), "ok") }
+                  fnm == "stdOsExec" ==> { emit(nice, wasHostMakeSpec(606, 1), "ok") }
+                  fnm == "stdOsExecOutput" ==> { emit(nice, wasHostMakeSpec(607, 1), "ok") }
+                  fnm == "stdOsFamily" ==> { emit(nice, wasHostMakeSpec(608, 0), "ok") }
+                  fnm == "stdOsGetEnv" ==> { emit(nice, wasHostMakeSpec(609, 1), "ok") }
+                  fnm == "stdOsGetEnvOrDefault" ==> { emit(nice, wasHostMakeSpec(610, 2), "ok") }
+                  fnm == "stdOsGetParentPid" ==> { emit(nice, wasHostMakeSpec(611, 0), "ok") }
+                  fnm == "stdOsGetPid" ==> { emit(nice, wasHostMakeSpec(612, 0), "ok") }
+                  fnm == "stdOsHasEnv" ==> { emit(nice, wasHostMakeSpec(613, 1), "ok") }
+                  fnm == "stdOsHomeDir" ==> { emit(nice, wasHostMakeSpec(614, 0), "ok") }
+                  fnm == "stdOsHostname" ==> { emit(nice, wasHostMakeSpec(615, 0), "ok") }
+                  fnm == "stdOsLineSeparator" ==> { emit(nice, wasHostMakeSpec(616, 0), "ok") }
+                  fnm == "stdOsListEnv" ==> { emit(nice, wasHostMakeSpec(617, 0), "ok") }
+                  fnm == "stdOsMemoryFree" ==> { emit(nice, wasHostMakeSpec(618, 0), "ok") }
+                  fnm == "stdOsMemoryTotal" ==> { emit(nice, wasHostMakeSpec(619, 0), "ok") }
+                  fnm == "stdOsPathSeparator" ==> { emit(nice, wasHostMakeSpec(620, 0), "ok") }
+                  fnm == "stdOsPlatform" ==> { emit(nice, wasHostMakeSpec(621, 0), "ok") }
+                  fnm == "stdOsSetEnv" ==> { emit(nice, wasHostMakeSpec(622, 2), "ok") }
+                  fnm == "stdOsSleep" ==> { emit(nice, wasHostMakeSpec(623, 1), "ok") }
+                  fnm == "stdOsTempDir" ==> { emit(nice, wasHostMakeSpec(624, 0), "ok") }
+                  fnm == "stdOsUnsetEnv" ==> { emit(nice, wasHostMakeSpec(625, 1), "ok") }
+                  fnm == "stdOsUptime" ==> { emit(nice, wasHostMakeSpec(626, 0), "ok") }
+                  fnm == "stdOsUserName" ==> { emit(nice, wasHostMakeSpec(627, 0), "ok") }
+                  fnm == "stdOsExit" ==> { emit(nice, wasHostMakeSpec(628, 1), "ok") }
+
+                  #L --- Gfx / NativeGfx / Plot (701..719) ---
+                  fnm == "stdGfxWindowCreate" ==> { emit(nice, wasHostMakeSpec(701, 3), "ok") }
+                  fnm == "stdGfxWindowClose" ==> { emit(nice, wasHostMakeSpec(702, 1), "ok") }
+                  fnm == "stdGfxWindowFlush" ==> { emit(nice, wasHostMakeSpec(703, 1), "ok") }
+                  fnm == "stdGfxWindowClosed" ==> { emit(nice, wasHostMakeSpec(704, 1), "ok") }
+                  fnm == "stdGfxWindowWidth" ==> { emit(nice, wasHostMakeSpec(705, 1), "ok") }
+                  fnm == "stdGfxWindowHeight" ==> { emit(nice, wasHostMakeSpec(706, 1), "ok") }
+                  fnm == "stdGfxWindowWait" ==> { emit(nice, wasHostMakeSpec(707, 2), "ok") }
+                  fnm == "stdGfxClear" ==> { emit(nice, wasHostMakeSpec(708, 4), "ok") }
+                  fnm == "stdGfxFillRect" ==> { emit(nice, wasHostMakeSpec(709, 8), "ok") }
+                  fnm == "stdGfxDrawRect" ==> { emit(nice, wasHostMakeSpec(710, 8), "ok") }
+                  fnm == "stdGfxDrawLine" ==> { emit(nice, wasHostMakeSpec(711, 8), "ok") }
+                  fnm == "stdGfxDrawCircle" ==> { emit(nice, wasHostMakeSpec(712, 7), "ok") }
+                  fnm == "stdGfxFillCircle" ==> { emit(nice, wasHostMakeSpec(713, 7), "ok") }
+                  fnm == "stdGfxDrawText" ==> { emit(nice, wasHostMakeSpec(714, 7), "ok") }
+                  fnm == "stdGfxEventPoll" ==> { emit(nice, wasHostMakeSpec(715, 1), "ok") }
+                  fnm == "stdGfxEventX" ==> { emit(nice, wasHostMakeSpec(716, 0), "ok") }
+                  fnm == "stdGfxEventY" ==> { emit(nice, wasHostMakeSpec(717, 0), "ok") }
+                  fnm == "stdGfxEventKey" ==> { emit(nice, wasHostMakeSpec(718, 0), "ok") }
+                  fnm == "stdGfxExportHtml" ==> { emit(nice, wasHostMakeSpec(719, 2), "ok") }
+
+                  #L --- Thread (801..825) ---
+                  fnm == "stdThreadSpawn" ==> { emit(nice, wasHostMakeSpec(801, 3), "ok") }
+                  fnm == "stdThreadJoin" ==> { emit(nice, wasHostMakeSpec(802, 1), "ok") }
+                  fnm == "stdThreadDetach" ==> { emit(nice, wasHostMakeSpec(803, 1), "ok") }
+                  fnm == "stdThreadIsAlive" ==> { emit(nice, wasHostMakeSpec(804, 1), "ok") }
+                  fnm == "stdThreadCurrentId" ==> { emit(nice, wasHostMakeSpec(805, 0), "ok") }
+                  fnm == "stdThreadMutexCreate" ==> { emit(nice, wasHostMakeSpec(806, 0), "ok") }
+                  fnm == "stdThreadMutexLock" ==> { emit(nice, wasHostMakeSpec(807, 1), "ok") }
+                  fnm == "stdThreadMutexUnlock" ==> { emit(nice, wasHostMakeSpec(808, 1), "ok") }
+                  fnm == "stdThreadMutexTryLock" ==> { emit(nice, wasHostMakeSpec(809, 1), "ok") }
+                  fnm == "stdThreadMutexDestroy" ==> { emit(nice, wasHostMakeSpec(810, 1), "ok") }
+                  fnm == "stdThreadAtomicCreate" ==> { emit(nice, wasHostMakeSpec(811, 1), "ok") }
+                  fnm == "stdThreadAtomicGet" ==> { emit(nice, wasHostMakeSpec(812, 1), "ok") }
+                  fnm == "stdThreadAtomicSet" ==> { emit(nice, wasHostMakeSpec(813, 2), "ok") }
+                  fnm == "stdThreadAtomicAdd" ==> { emit(nice, wasHostMakeSpec(814, 2), "ok") }
+                  fnm == "stdThreadAtomicCas" ==> { emit(nice, wasHostMakeSpec(815, 3), "ok") }
+                  fnm == "stdThreadAtomicDestroy" ==> { emit(nice, wasHostMakeSpec(816, 1), "ok") }
+                  fnm == "stdThreadWaitGroupCreate" ==> { emit(nice, wasHostMakeSpec(817, 0), "ok") }
+                  fnm == "stdThreadWaitGroupAdd" ==> { emit(nice, wasHostMakeSpec(818, 2), "ok") }
+                  fnm == "stdThreadWaitGroupDone" ==> { emit(nice, wasHostMakeSpec(819, 1), "ok") }
+                  fnm == "stdThreadWaitGroupWait" ==> { emit(nice, wasHostMakeSpec(820, 1), "ok") }
+                  fnm == "stdThreadWaitGroupDestroy" ==> { emit(nice, wasHostMakeSpec(821, 1), "ok") }
+                  fnm == "stdThreadHardwareConcurrency" ==> { emit(nice, wasHostMakeSpec(822, 0), "ok") }
+                  fnm == "stdThreadSleep" ==> { emit(nice, wasHostMakeSpec(823, 1), "ok") }
+                  fnm == "stdThreadSleepMs" ==> { emit(nice, wasHostMakeSpec(824, 1), "ok") }
+                  fnm == "stdThreadYield" ==> { emit(nice, wasHostMakeSpec(825, 0), "ok") }
+
+                  #L --- Channel (901..911) ---
+                  fnm == "stdChannelCreate" ==> { emit(nice, wasHostMakeSpec(901, 0), "ok") }
+                  fnm == "stdChannelCreateWithCapacity" ==> { emit(nice, wasHostMakeSpec(902, 1), "ok") }
+                  fnm == "stdChannelSend" ==> { emit(nice, wasHostMakeSpec(903, 2), "ok") }
+                  fnm == "stdChannelRecv" ==> { emit(nice, wasHostMakeSpec(904, 1), "ok") }
+                  fnm == "stdChannelTrySend" ==> { emit(nice, wasHostMakeSpec(905, 2), "ok") }
+                  fnm == "stdChannelTryRecv" ==> { emit(nice, wasHostMakeSpec(906, 1), "ok") }
+                  fnm == "stdChannelClose" ==> { emit(nice, wasHostMakeSpec(907, 1), "ok") }
+                  fnm == "stdChannelIsClosed" ==> { emit(nice, wasHostMakeSpec(908, 1), "ok") }
+                  fnm == "stdChannelIsEmpty" ==> { emit(nice, wasHostMakeSpec(909, 1), "ok") }
+                  fnm == "stdChannelLength" ==> { emit(nice, wasHostMakeSpec(910, 1), "ok") }
+                  fnm == "stdChannelCapacity" ==> { emit(nice, wasHostMakeSpec(911, 1), "ok") }
+
+                  _ ==> {
+                        mut as map: nf = map{}
+                        nf["found"] = false
+                        emit(nice, nf, "ok")
+                  }
+            }
+      }
+
+      #L ======================================================================
+      #L Wasm-Side Codegen Helpers ($flux_host_invoke & $flux_host_c0..c8)
+      #L ======================================================================
+      op wasHostEmitBridgeFuncs (as map: mod, as map: rt, as map: needs, as int64: was_ver) as map ==> {
+            mut as map: cur = map{}
+            cur["module"] = mod
+            cur["rt"] = rt
+            route {
+                  not (stdMapContainsKey(needs, "flux_host") and needs["flux_host"] == true) ==> {
+                        emit(nice, cur, "ok")
+                  }
+                  _ ==> {}
+            }
+            mut as int64: fn_host_call = -1
+            route {
+                  stdMapContainsKey(rt, "fn_host_call") ==> { fn_host_call = rt["fn_host_call"] as int64 }
+                  _ ==> {}
+            }
+            route {
+                  fn_host_call < 0 ==> { emit(nice, cur, "ok") }
+                  _ ==> {}
+            }
+
+            mut as int64: glob_arena = rt["glob_arena_ptr"] as int64
+            mut as int64: fn_alloc = rt["fn_alloc"] as int64
+
+            mut as list of data: inv_body = [
+                  wasShI("local.get", 0, 0, 0),
+                  wasShI("local.get", 1, 0, 0),
+                  wasShI("global.get", glob_arena, 0, 0),
+                  wasShI("call", fn_host_call, 0, 0),
+                  wasShI("local.tee", 2, 0, 0),
+                  wasShI("i64.const", 32, 0, 0),
+                  wasShI("i64.shr_u", 0, 0, 0),
+                  wasShI("i32.wrap_i64", 0, 0, 0),
+                  wasShI("local.tee", 3, 0, 0),
+                  wasShI("i32.const", 0, 0, 0),
+                  wasShI("i32.ne", 0, 0, 0),
+                  wasShI("if", "empty", [
+                        wasShI("local.get", 3, 0, 0),
+                        wasShI("global.set", glob_arena, 0, 0)
+                  ], []),
+                  wasShI("local.get", 2, 0, 0),
+                  wasShI("i32.wrap_i64", 0, 0, 0)
+            ]
+            cur = wasShAddFn(cur, "fn_host_invoke", "flux_host_invoke", ["i32", "i32"], ["$op_id", "$req_ptr"], ["i32"], [
+                  wasShLoc("$ret", "i64"), wasShLoc("$ntop", "i32")
+            ], inv_body)
+
+            mut as int64: fn_invoke = cur["rt"]["fn_host_invoke"] as int64
+            mut as int64: k = 0
+            infinite {
+                  route {
+                        k > 8 ==> { break }
+                        _ ==> {
+                              mut as list of data: p_tys = ["i32"]
+                              mut as list of data: p_nms = ["$op_id"]
+                              mut as int64: j = 0
+                              infinite {
+                                    route {
+                                          j >= k ==> { break }
+                                          _ ==> {
+                                                p_tys = stdListPushBack(p_tys, "i32")
+                                                p_nms = stdListPushBack(p_nms, "$a" + j)
+                                                j = j + 1
+                                          }
+                                    }
+                              }
+                              mut as int64: req_loc = k + 1
+                              mut as int64: sz8 = (((k + 1) * 4 + 7) /i 8) * 8
+                              route { sz8 < 8 ==> { sz8 = 8 } _ ==> {} }
+                              mut as list of data: wb = [
+                                    wasShI("i32.const", sz8, 0, 0),
+                                    wasShI("call", fn_alloc, 0, 0),
+                                    wasShI("local.tee", req_loc, 0, 0),
+                                    wasShI("i32.const", k, 0, 0),
+                                    wasShI("i32.store", 0, 0, 2)
+                              ]
+                              j = 0
+                              infinite {
+                                    route {
+                                          j >= k ==> { break }
+                                          _ ==> {
+                                                wb = stdListPushBack(wb, wasShI("local.get", req_loc, 0, 0))
+                                                wb = stdListPushBack(wb, wasShI("local.get", j + 1, 0, 0))
+                                                wb = stdListPushBack(wb, wasShI("i32.store", 0, (j + 1) * 4, 2))
+                                                j = j + 1
+                                          }
+                                    }
+                              }
+                              wb = stdListPushBack(wb, wasShI("local.get", 0, 0, 0))
+                              wb = stdListPushBack(wb, wasShI("local.get", req_loc, 0, 0))
+                              wb = stdListPushBack(wb, wasShI("call", fn_invoke, 0, 0))
+                              cur = wasShAddFn(cur, "fn_host_c" + k, "flux_host_c" + k, p_tys, p_nms, ["i32"], [wasShLoc("$req", "i32")], wb)
+                              k = k + 1
+                        }
+                  }
+            }
+            emit(nice, cur, "ok")
+      }
+
+      op wasHostEmitCall (as string: fnm, as list of data: cargs, as map: loc_map, as map: rt) as map ==> {
+            mut as map: out = map{}
+            out["handled"] = false
+            out["instrs"] = []
+            mut as map: spec = wasHostOpSpec(fnm)
+            route {
+                  spec["found"] != true ==> { emit(nice, out, "ok") }
+                  _ ==> {}
+            }
+            mut as string: ckey = "fn_host_c" + (spec["argc"] as int64)
+            route {
+                  not stdMapContainsKey(rt, ckey) ==> { emit(nice, out, "ok") }
+                  _ ==> {}
+            }
+            mut as int64: fn_idx = rt[ckey] as int64
+            mut as int64: op_id = spec["id"] as int64
+            mut as int64: argc = spec["argc"] as int64
+            mut as int64: nca = stdCollectionLength(cargs)
+            mut as list of data: ins = [wasShI("i32.const", op_id, 0, 0)]
+            mut as int64: i = 0
+            infinite {
+                  route {
+                        i >= argc ==> { break }
+                        _ ==> {
+                              route {
+                                    i < nca ==> {
+                                          mut as string: sym = wat30SanitizeSym("" + cargs[i + 1])
+                                          route {
+                                                stdMapContainsKey(loc_map, sym) ==> {
+                                                      ins = stdListPushBack(ins, wasShI("local.get", loc_map[sym] as int64, 0, 0))
+                                                }
+                                                _ ==> {
+                                                      ins = stdListPushBack(ins, wasShI("i32.const", rt["addr_none"] as int64, 0, 0))
+                                                }
+                                          }
+                                    }
+                                    _ ==> {
+                                          ins = stdListPushBack(ins, wasShI("i32.const", rt["addr_none"] as int64, 0, 0))
+                                    }
+                              }
+                              i = i + 1
+                        }
+                  }
+            }
+            ins = stdListPushBack(ins, wasShI("call", fn_idx, 0, 0))
+            out["handled"] = true
+            out["instrs"] = ins
+            emit(nice, out, "ok")
+      }
+
+      #L ======================================================================
+      #L Host-Side Boxed Value Unpacking (mem0 -> Flux value)
+      #L ======================================================================
+      op wasHostUnwrapPtr (as map: mem0, as int64: raw_ptr) as int64 ==> {
+            mut as int64: ptr = raw_ptr & 4294967295
+            mut as int64: steps = 0
+            infinite {
+                  route {
+                        ptr <= 0 or steps >= 16 ==> { break }
+                        _ ==> {
+                              mut as int64: tag = was3MemReadI32(mem0, ptr)
+                              mut as int64: sta = was3MemReadI32(mem0, ptr + 4)
+                              route {
+                                    tag == 6 and sta != 0 ==> {
+                                          ptr = was3MemReadI32(mem0, ptr + 8) & 4294967295
+                                          steps = steps + 1
+                                    }
+                                    _ ==> { break }
+                              }
+                        }
+                  }
+            }
+            emit(nice, ptr, "ok")
+      }
+
+      op wasHostReadStr (as map: mem0, as int64: raw_ptr) as string ==> {
+            mut as int64: ptr = wasHostUnwrapPtr(mem0, raw_ptr)
+            route { ptr <= 0 ==> { emit(nice, "", "ok") } _ ==> {} }
+            mut as int64: tag = was3MemReadI32(mem0, ptr)
+            route {
+                  tag == 3 ==> {
+                        mut as int64: slen = was3MemReadI32(mem0, ptr + 4)
+                        route { slen <= 0 ==> { emit(nice, "", "ok") } _ ==> {} }
+                        mut as list of data: bs = []
+                        mut as int64: i = 0
+                        infinite {
+                              route {
+                                    i >= slen ==> { break }
+                                    _ ==> {
+                                          bs = stdListPushBack(bs, was3MemReadByte(mem0, ptr + 8 + i))
+                                          i = i + 1
+                                    }
+                              }
+                        }
+                        emit(nice, was3BytesToUtf8(bs), "ok")
+                  }
+                  tag == 1 ==> { emit(nice, "" + was3MemReadI64(mem0, ptr + 8), "ok") }
+                  tag == 7 ==> {
+                        route {
+                              was3MemReadI64(mem0, ptr + 8) != 0 ==> { emit(nice, "true", "ok") }
+                              _ ==> { emit(nice, "false", "ok") }
+                        }
+                  }
+                  tag == 2 ==> { emit(nice, "" + was2BitsToF64(was3MemReadI64(mem0, ptr + 8)), "ok") }
+                  _ ==> { emit(nice, "", "ok") }
+            }
+      }
+
+      op wasHostReadI64 (as map: mem0, as int64: raw_ptr) as int64 ==> {
+            mut as int64: ptr = wasHostUnwrapPtr(mem0, raw_ptr)
+            route { ptr <= 0 ==> { emit(nice, 0, "ok") } _ ==> {} }
+            mut as int64: tag = was3MemReadI32(mem0, ptr)
+            route {
+                  tag == 1 ==> { emit(nice, was3MemReadI64(mem0, ptr + 8), "ok") }
+                  tag == 7 ==> {
+                        route {
+                              was3MemReadI64(mem0, ptr + 8) != 0 ==> { emit(nice, 1, "ok") }
+                              _ ==> { emit(nice, 0, "ok") }
+                        }
+                  }
+                  tag == 2 ==> { emit(nice, was2BitsToF64(was3MemReadI64(mem0, ptr + 8)) as int64, "ok") }
+                  tag == 3 ==> { emit(nice, was3ParseInt(wasHostReadStr(mem0, ptr)), "ok") }
+                  _ ==> { emit(nice, 0, "ok") }
+            }
+      }
+
+      op wasHostReadData (as map: mem0, as int64: raw_ptr, as int64: depth) as data ==> {
+            route { depth >= 16 ==> { emit(nice, "", "ok") } _ ==> {} }
+            mut as int64: ptr = wasHostUnwrapPtr(mem0, raw_ptr)
+            route {
+                  ptr <= 0 ==> {
+                        mut as data: z = 0
+                        emit(nice, z, "ok")
+                  }
+                  _ ==> {}
+            }
+            mut as int64: tag = was3MemReadI32(mem0, ptr)
+            route {
+                  tag == 0 ==> {
+                        mut as data: z0 = 0
+                        emit(nice, z0, "ok")
+                  }
+                  tag == 1 ==> { emit(nice, was3MemReadI64(mem0, ptr + 8), "ok") }
+                  tag == 2 ==> { emit(nice, was2BitsToF64(was3MemReadI64(mem0, ptr + 8)), "ok") }
+                  tag == 3 ==> { emit(nice, wasHostReadStr(mem0, ptr), "ok") }
+                  tag == 7 ==> { emit(nice, was3MemReadI64(mem0, ptr + 8) != 0, "ok") }
+                  tag == 4 ==> { emit(nice, wasHostReadListDepth(mem0, ptr, depth + 1), "ok") }
+                  tag == 5 ==> { emit(nice, wasHostReadMapDepth(mem0, ptr, depth + 1), "ok") }
+                  _ ==> {
+                        mut as data: zd = 0
+                        emit(nice, zd, "ok")
+                  }
+            }
+      }
+
+      op wasHostReadListDepth (as map: mem0, as int64: raw_ptr, as int64: depth) as list of data ==> {
+            mut as list of data: out = []
+            route { depth >= 16 ==> { emit(nice, out, "ok") } _ ==> {} }
+            mut as int64: ptr = wasHostUnwrapPtr(mem0, raw_ptr)
+            route { ptr <= 0 ==> { emit(nice, out, "ok") } _ ==> {} }
+            mut as int64: tag = was3MemReadI32(mem0, ptr)
+            route { tag != 4 ==> { emit(nice, out, "ok") } _ ==> {} }
+            mut as int64: len_v = was3MemReadI32(mem0, ptr + 4)
+            mut as int64: dp = was3MemReadI32(mem0, ptr + 12) & 4294967295
+            mut as int64: i = 0
+            infinite {
+                  route {
+                        i >= len_v ==> { break }
+                        _ ==> {
+                              mut as int64: ep = was3MemReadI32(mem0, dp + i * 4) & 4294967295
+                              out = stdListPushBack(out, wasHostReadData(mem0, ep, depth + 1))
+                              i = i + 1
+                        }
+                  }
+            }
+            emit(nice, out, "ok")
+      }
+
+      op wasHostReadMapDepth (as map: mem0, as int64: raw_ptr, as int64: depth) as map ==> {
+            mut as map: out = map{}
+            route { depth >= 16 ==> { emit(nice, out, "ok") } _ ==> {} }
+            mut as int64: ptr = wasHostUnwrapPtr(mem0, raw_ptr)
+            route { ptr <= 0 ==> { emit(nice, out, "ok") } _ ==> {} }
+            mut as int64: tag = was3MemReadI32(mem0, ptr)
+            route { tag != 5 ==> { emit(nice, out, "ok") } _ ==> {} }
+            mut as int64: len_v = was3MemReadI32(mem0, ptr + 4)
+            mut as int64: kv = was3MemReadI32(mem0, ptr + 12) & 4294967295
+            mut as int64: i = 0
+            infinite {
+                  route {
+                        i >= len_v ==> { break }
+                        _ ==> {
+                              mut as int64: kp = was3MemReadI32(mem0, kv + i * 8) & 4294967295
+                              mut as int64: vp = was3MemReadI32(mem0, kv + i * 8 + 4) & 4294967295
+                              out[wasHostReadStr(mem0, kp)] = wasHostReadData(mem0, vp, depth + 1)
+                              i = i + 1
+                        }
+                  }
+            }
+            emit(nice, out, "ok")
+      }
+
+      #L ======================================================================
+      #L Host-Side Flux Value Packing (Flux value -> mem0)
+      #L wb = { "mem0": map, "arena": int64, "ptr": int64 }
+      #L ======================================================================
+      op wasHostAlloc (as map: wb_in, as int64: sz) as map ==> {
+            mut as map: wb = wb_in
+            mut as int64: sz8 = ((sz + 7) /i 8) * 8
+            route { sz8 < 8 ==> { sz8 = 8 } _ ==> {} }
+            mut as int64: p = wb["arena"] as int64
+            wb["arena"] = p + sz8
+            wb["ptr"] = p
+            emit(nice, wb, "ok")
+      }
+
+      op wasHostBoxI64 (as map: wb_in, as int64: v) as map ==> {
+            mut as map: wb = wasHostAlloc(wb_in, 16)
+            mut as int64: p = wb["ptr"] as int64
+            mut as map: mem0 = wb["mem0"]
+            mem0 = was3MemWriteI32(mem0, p, 1)
+            mem0 = was3MemWriteI32(mem0, p + 4, 0)
+            mem0 = was3MemWriteI64(mem0, p + 8, v)
+            wb["mem0"] = mem0
+            wb["ptr"] = p
+            emit(nice, wb, "ok")
+      }
+
+      op wasHostBoxF64 (as map: wb_in, as float64: f) as map ==> {
+            mut as map: wb = wasHostAlloc(wb_in, 16)
+            mut as int64: p = wb["ptr"] as int64
+            mut as map: mem0 = wb["mem0"]
+            mem0 = was3MemWriteI32(mem0, p, 2)
+            mem0 = was3MemWriteI32(mem0, p + 4, 0)
+            mem0 = was3MemWriteI64(mem0, p + 8, was2F64ToBits(f))
+            wb["mem0"] = mem0
+            wb["ptr"] = p
+            emit(nice, wb, "ok")
+      }
+
+      op wasHostBoxBool (as map: wb_in, as bool: b) as map ==> {
+            mut as map: wb = wasHostAlloc(wb_in, 16)
+            mut as int64: p = wb["ptr"] as int64
+            mut as int64: bi = 0
+            route { b ==> { bi = 1 } _ ==> {} }
+            mut as map: mem0 = wb["mem0"]
+            mem0 = was3MemWriteI32(mem0, p, 7)
+            mem0 = was3MemWriteI32(mem0, p + 4, bi)
+            mem0 = was3MemWriteI64(mem0, p + 8, bi)
+            wb["mem0"] = mem0
+            wb["ptr"] = p
+            emit(nice, wb, "ok")
+      }
+
+      op wasHostBoxNone (as map: wb_in) as map ==> {
+            mut as map: wb = wasHostAlloc(wb_in, 16)
+            mut as int64: p = wb["ptr"] as int64
+            mut as map: mem0 = wb["mem0"]
+            mem0 = was3MemWriteI32(mem0, p, 0)
+            mem0 = was3MemWriteI32(mem0, p + 4, 0)
+            mem0 = was3MemWriteI64(mem0, p + 8, 0)
+            wb["mem0"] = mem0
+            wb["ptr"] = p
+            emit(nice, wb, "ok")
+      }
+
+      op wasHostBoxStr (as map: wb_in, as string: s) as map ==> {
+            mut as list of data: bs = was3StringToBytes(s)
+            mut as int64: n = stdCollectionLength(bs)
+            mut as map: wb = wasHostAlloc(wb_in, 8 + n + 1)
+            mut as int64: p = wb["ptr"] as int64
+            mut as map: mem0 = wb["mem0"]
+            mem0 = was3MemWriteI32(mem0, p, 3)
+            mem0 = was3MemWriteI32(mem0, p + 4, n)
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > n ==> { break }
+                        _ ==> {
+                              mem0 = was3MemWriteByte(mem0, p + 8 + i - 1, bs[i] as int64)
+                              i = i + 1
+                        }
+                  }
+            }
+            mem0 = was3MemWriteByte(mem0, p + 8 + n, 0)
+            wb["mem0"] = mem0
+            wb["ptr"] = p
+            emit(nice, wb, "ok")
+      }
+
+      op wasHostBoxList (as map: wb_in, as list of data: xs) as map ==> {
+            mut as map: wb = wb_in
+            mut as int64: n = stdCollectionLength(xs)
+            mut as list of data: ptrs = []
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > n ==> { break }
+                        _ ==> {
+                              wb = wasHostBoxData(wb, xs[i])
+                              ptrs = stdListPushBack(ptrs, wb["ptr"] as int64)
+                              i = i + 1
+                        }
+                  }
+            }
+            mut as int64: cap = n
+            route { cap < 4 ==> { cap = 4 } _ ==> {} }
+            wb = wasHostAlloc(wb, cap * 4)
+            mut as int64: dp = wb["ptr"] as int64
+            mut as map: mem0 = wb["mem0"]
+            i = 1
+            infinite {
+                  route {
+                        i > n ==> { break }
+                        _ ==> {
+                              mem0 = was3MemWriteI32(mem0, dp + (i - 1) * 4, ptrs[i] as int64)
+                              i = i + 1
+                        }
+                  }
+            }
+            wb["mem0"] = mem0
+            wb = wasHostAlloc(wb, 16)
+            mut as int64: p = wb["ptr"] as int64
+            mem0 = wb["mem0"]
+            mem0 = was3MemWriteI32(mem0, p, 4)
+            mem0 = was3MemWriteI32(mem0, p + 4, n)
+            mem0 = was3MemWriteI32(mem0, p + 8, cap)
+            mem0 = was3MemWriteI32(mem0, p + 12, dp)
+            wb["mem0"] = mem0
+            wb["ptr"] = p
+            emit(nice, wb, "ok")
+      }
+
+      op wasHostBoxMap (as map: wb_in, as map: mp) as map ==> {
+            mut as map: wb = wb_in
+            mut as list of data: ks = []
+            infinite (k in mp) {
+                  ks = stdListPushBack(ks, k)
+            }
+            mut as int64: n = stdCollectionLength(ks)
+            mut as list of data: kptrs = []
+            mut as list of data: vptrs = []
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > n ==> { break }
+                        _ ==> {
+                              mut as string: k = "" + ks[i]
+                              wb = wasHostBoxStr(wb, k)
+                              kptrs = stdListPushBack(kptrs, wb["ptr"] as int64)
+                              wb = wasHostBoxData(wb, mp[k])
+                              vptrs = stdListPushBack(vptrs, wb["ptr"] as int64)
+                              i = i + 1
+                        }
+                  }
+            }
+            mut as int64: cap = n
+            route { cap < 4 ==> { cap = 4 } _ ==> {} }
+            wb = wasHostAlloc(wb, cap * 8)
+            mut as int64: kv = wb["ptr"] as int64
+            mut as map: mem0 = wb["mem0"]
+            i = 1
+            infinite {
+                  route {
+                        i > n ==> { break }
+                        _ ==> {
+                              mem0 = was3MemWriteI32(mem0, kv + (i - 1) * 8, kptrs[i] as int64)
+                              mem0 = was3MemWriteI32(mem0, kv + (i - 1) * 8 + 4, vptrs[i] as int64)
+                              i = i + 1
+                        }
+                  }
+            }
+            wb["mem0"] = mem0
+            wb = wasHostAlloc(wb, 16)
+            mut as int64: p = wb["ptr"] as int64
+            mem0 = wb["mem0"]
+            mem0 = was3MemWriteI32(mem0, p, 5)
+            mem0 = was3MemWriteI32(mem0, p + 4, n)
+            mem0 = was3MemWriteI32(mem0, p + 8, cap)
+            mem0 = was3MemWriteI32(mem0, p + 12, kv)
+            wb["mem0"] = mem0
+            wb["ptr"] = p
+            emit(nice, wb, "ok")
+      }
+
+      op wasHostBoxData (as map: wb_in, as data: v) as map ==> {
+            mut as string: t = stdRuntimeGetTypeName(v)
+            route {
+                  t == "bool" ==> { emit(nice, wasHostBoxBool(wb_in, v == true), "ok") }
+                  t == "float64" ==> { emit(nice, wasHostBoxF64(wb_in, v as float64), "ok") }
+                  t == "string" ==> { emit(nice, wasHostBoxStr(wb_in, "" + v), "ok") }
+                  t == "list" ==> { emit(nice, wasHostBoxList(wb_in, v as list of data), "ok") }
+                  t == "map" ==> { emit(nice, wasHostBoxMap(wb_in, v as map), "ok") }
+                  t == "set" ==> { emit(nice, wasHostBoxList(wb_in, stdSetToList(v as set of data)), "ok") }
+                  _ ==> { emit(nice, wasHostBoxI64(wb_in, v as int64), "ok") }
+            }
+      }
+
+      #L ======================================================================
+      #L Per-Domain Real Native Dispatchers
+      #L ======================================================================
+      op wasHostExecIo (as map: wb, as map: m0, as int64: op_id, as list of data: ap) as map ==> {
+            route {
+                  op_id == 101 ==> { emit(nice, wasHostBoxBool(wb, stdIoFileExists(wasHostReadStr(m0, ap[1] as int64))), "ok") }
+                  op_id == 102 ==> { emit(nice, wasHostBoxBool(wb, stdIoDirExists(wasHostReadStr(m0, ap[1] as int64))), "ok") }
+                  op_id == 103 ==> { emit(nice, wasHostBoxBool(wb, stdIoCreateDir(wasHostReadStr(m0, ap[1] as int64))), "ok") }
+                  op_id == 104 ==> { emit(nice, wasHostBoxBool(wb, stdIoRemoveDir(wasHostReadStr(m0, ap[1] as int64))), "ok") }
+                  op_id == 105 ==> { emit(nice, wasHostBoxBool(wb, stdIoDeleteFile(wasHostReadStr(m0, ap[1] as int64))), "ok") }
+                  op_id == 106 ==> { emit(nice, wasHostBoxBool(wb, stdIoCopyFile(wasHostReadStr(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64))), "ok") }
+                  op_id == 107 ==> { emit(nice, wasHostBoxBool(wb, stdIoMoveFile(wasHostReadStr(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64))), "ok") }
+                  op_id == 108 ==> { emit(nice, wasHostBoxI64(wb, stdIoFileSize(wasHostReadStr(m0, ap[1] as int64))), "ok") }
+                  op_id == 109 ==> { emit(nice, wasHostBoxStr(wb, stdIoReadFile(wasHostReadStr(m0, ap[1] as int64))), "ok") }
+                  op_id == 110 ==> { emit(nice, wasHostBoxStr(wb, stdIoWriteFile(wasHostReadStr(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64))), "ok") }
+                  op_id == 111 ==> { emit(nice, wasHostBoxStr(wb, stdIoAppendFile(wasHostReadStr(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64))), "ok") }
+                  op_id == 112 ==> { emit(nice, wasHostBoxList(wb, stdIoReadLines(wasHostReadStr(m0, ap[1] as int64))), "ok") }
+                  op_id == 113 ==> { emit(nice, wasHostBoxStr(wb, stdIoWriteLines(wasHostReadStr(m0, ap[1] as int64), wasHostReadListDepth(m0, ap[2] as int64, 0))), "ok") }
+                  op_id == 114 ==> { emit(nice, wasHostBoxStr(wb, stdIoAppendLines(wasHostReadStr(m0, ap[1] as int64), wasHostReadListDepth(m0, ap[2] as int64, 0))), "ok") }
+                  op_id == 115 ==> { emit(nice, wasHostBoxList(wb, stdIoListDir(wasHostReadStr(m0, ap[1] as int64))), "ok") }
+                  op_id == 116 ==> { emit(nice, wasHostBoxStr(wb, stdIoReadBinaryFile(wasHostReadStr(m0, ap[1] as int64))), "ok") }
+                  op_id == 117 ==> { emit(nice, wasHostBoxStr(wb, stdIoWriteBinaryFile(wasHostReadStr(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64))), "ok") }
+                  op_id == 118 ==> { emit(nice, wasHostBoxStr(wb, stdIoReadHexFile(wasHostReadStr(m0, ap[1] as int64))), "ok") }
+                  op_id == 119 ==> { emit(nice, wasHostBoxStr(wb, stdIoWriteHexFile(wasHostReadStr(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64))), "ok") }
+                  op_id == 120 ==> { emit(nice, wasHostBoxStr(wb, stdIoReadBase64File(wasHostReadStr(m0, ap[1] as int64))), "ok") }
+                  op_id == 121 ==> { emit(nice, wasHostBoxStr(wb, stdIoWriteBase64File(wasHostReadStr(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64))), "ok") }
+                  _ ==> { emit(nice, wasHostBoxNone(wb), "ok") }
+            }
+      }
+
+      op wasHostExecArchive (as map: wb, as map: m0, as int64: op_id, as list of data: ap) as map ==> {
+            route {
+                  op_id == 201 ==> { emit(nice, wasHostBoxBool(wb, stdArchiveZip(wasHostReadStr(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64))), "ok") }
+                  op_id == 202 ==> { emit(nice, wasHostBoxBool(wb, stdArchiveUnzip(wasHostReadStr(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64))), "ok") }
+                  op_id == 203 ==> { emit(nice, wasHostBoxBool(wb, stdArchiveTar(wasHostReadStr(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64))), "ok") }
+                  op_id == 204 ==> { emit(nice, wasHostBoxBool(wb, stdArchiveExtractTar(wasHostReadStr(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64))), "ok") }
+                  op_id == 205 ==> { emit(nice, wasHostBoxBool(wb, stdArchiveTarGz(wasHostReadStr(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64))), "ok") }
+                  op_id == 206 ==> { emit(nice, wasHostBoxBool(wb, stdArchiveExtractTarGz(wasHostReadStr(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64))), "ok") }
+                  op_id == 207 ==> { emit(nice, wasHostBoxBool(wb, stdArchiveTarBz2(wasHostReadStr(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64))), "ok") }
+                  op_id == 208 ==> { emit(nice, wasHostBoxBool(wb, stdArchiveExtractTarBz2(wasHostReadStr(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64))), "ok") }
+                  op_id == 209 ==> { emit(nice, wasHostBoxBool(wb, stdArchiveTarXz(wasHostReadStr(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64))), "ok") }
+                  op_id == 210 ==> { emit(nice, wasHostBoxBool(wb, stdArchiveExtractTarXz(wasHostReadStr(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64))), "ok") }
+                  op_id == 211 ==> { emit(nice, wasHostBoxBool(wb, stdArchiveTarZst(wasHostReadStr(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64))), "ok") }
+                  op_id == 212 ==> { emit(nice, wasHostBoxBool(wb, stdArchiveExtractTarZst(wasHostReadStr(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64))), "ok") }
+                  op_id == 213 ==> { emit(nice, wasHostBoxBool(wb, stdArchiveCreate7z(wasHostReadStr(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64))), "ok") }
+                  op_id == 214 ==> { emit(nice, wasHostBoxBool(wb, stdArchiveExtract7z(wasHostReadStr(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64))), "ok") }
+                  op_id == 215 ==> { emit(nice, wasHostBoxBool(wb, stdArchiveExtractRar(wasHostReadStr(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64))), "ok") }
+                  op_id == 216 ==> { emit(nice, wasHostBoxBool(wb, stdArchiveExtractFile(wasHostReadStr(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64), wasHostReadStr(m0, ap[3] as int64))), "ok") }
+                  op_id == 217 ==> { emit(nice, wasHostBoxBool(wb, stdArchiveIsArchive(wasHostReadStr(m0, ap[1] as int64))), "ok") }
+                  op_id == 218 ==> { emit(nice, wasHostBoxStr(wb, stdArchiveDetectFormat(wasHostReadStr(m0, ap[1] as int64))), "ok") }
+                  op_id == 219 ==> { emit(nice, wasHostBoxList(wb, stdArchiveListFiles(wasHostReadStr(m0, ap[1] as int64))), "ok") }
+                  _ ==> { emit(nice, wasHostBoxNone(wb), "ok") }
+            }
+      }
+
+      op wasHostExecFile (as map: wb, as map: m0, as int64: op_id, as list of data: ap) as map ==> {
+            route {
+                  op_id == 301 ==> { emit(nice, wasHostBoxI64(wb, stdFileCrc32(wasHostReadStr(m0, ap[1] as int64))), "ok") }
+                  op_id == 302 ==> { emit(nice, wasHostBoxStr(wb, stdFileDetectType(wasHostReadStr(m0, ap[1] as int64))), "ok") }
+                  op_id == 303 ==> { emit(nice, wasHostBoxStr(wb, stdFileHmacMd5(wasHostReadStr(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64))), "ok") }
+                  op_id == 304 ==> { emit(nice, wasHostBoxStr(wb, stdFileHmacSha256(wasHostReadStr(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64))), "ok") }
+                  op_id == 305 ==> { emit(nice, wasHostBoxBool(wb, stdFileIsBinary(wasHostReadStr(m0, ap[1] as int64))), "ok") }
+                  op_id == 306 ==> { emit(nice, wasHostBoxStr(wb, stdFileMagicBytes(wasHostReadStr(m0, ap[1] as int64), wasHostReadI64(m0, ap[2] as int64))), "ok") }
+                  op_id == 307 ==> { emit(nice, wasHostBoxStr(wb, stdFileMd5(wasHostReadStr(m0, ap[1] as int64))), "ok") }
+                  op_id == 308 ==> { emit(nice, wasHostBoxStr(wb, stdFileSha1(wasHostReadStr(m0, ap[1] as int64))), "ok") }
+                  op_id == 309 ==> { emit(nice, wasHostBoxStr(wb, stdFileSha256(wasHostReadStr(m0, ap[1] as int64))), "ok") }
+                  _ ==> { emit(nice, wasHostBoxNone(wb), "ok") }
+            }
+      }
+
+      op wasHostExecDb (as map: wb, as map: m0, as int64: op_id, as list of data: ap) as map ==> {
+            route {
+                  op_id == 401 ==> { emit(nice, wasHostBoxI64(wb, stdDbColumnOpen(wasHostReadStr(m0, ap[1] as int64))), "ok") }
+                  op_id == 402 ==> { emit(nice, wasHostBoxBool(wb, stdDbColumnExecute(wasHostReadI64(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64))), "ok") }
+                  op_id == 403 ==> { emit(nice, wasHostBoxList(wb, stdDbColumnQuery(wasHostReadI64(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64))), "ok") }
+                  op_id == 404 ==> { emit(nice, wasHostBoxI64(wb, stdDbColumnRowCount(wasHostReadI64(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64))), "ok") }
+                  op_id == 405 ==> { emit(nice, wasHostBoxI64(wb, stdDbColumnScalar(wasHostReadI64(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64))), "ok") }
+                  op_id == 406 ==> { emit(nice, wasHostBoxBool(wb, stdDbColumnClose(wasHostReadI64(m0, ap[1] as int64))), "ok") }
+                  op_id == 407 ==> { emit(nice, wasHostBoxI64(wb, stdDbDocOpen(wasHostReadStr(m0, ap[1] as int64))), "ok") }
+                  op_id == 408 ==> { emit(nice, wasHostBoxStr(wb, stdDbDocStore(wasHostReadI64(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64), wasHostReadMapDepth(m0, ap[3] as int64, 0))), "ok") }
+                  op_id == 409 ==> { emit(nice, wasHostBoxMap(wb, stdDbDocFetch(wasHostReadI64(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64), wasHostReadStr(m0, ap[3] as int64))), "ok") }
+                  op_id == 410 ==> { emit(nice, wasHostBoxBool(wb, stdDbDocDelete(wasHostReadI64(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64), wasHostReadStr(m0, ap[3] as int64))), "ok") }
+                  op_id == 411 ==> { emit(nice, wasHostBoxList(wb, stdDbDocQuery(wasHostReadI64(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64), wasHostReadStr(m0, ap[3] as int64), wasHostReadStr(m0, ap[4] as int64))), "ok") }
+                  op_id == 412 ==> { emit(nice, wasHostBoxI64(wb, stdDbDocCount(wasHostReadI64(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64))), "ok") }
+                  op_id == 413 ==> { emit(nice, wasHostBoxBool(wb, stdDbDocClose(wasHostReadI64(m0, ap[1] as int64))), "ok") }
+                  op_id == 414 ==> { emit(nice, wasHostBoxI64(wb, stdDbGraphOpen(wasHostReadStr(m0, ap[1] as int64))), "ok") }
+                  op_id == 415 ==> { emit(nice, wasHostBoxBool(wb, stdDbGraphExecute(wasHostReadI64(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64))), "ok") }
+                  op_id == 416 ==> { emit(nice, wasHostBoxList(wb, stdDbGraphQuery(wasHostReadI64(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64))), "ok") }
+                  op_id == 417 ==> { emit(nice, wasHostBoxI64(wb, stdDbGraphNodeCount(wasHostReadI64(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64))), "ok") }
+                  op_id == 418 ==> { emit(nice, wasHostBoxI64(wb, stdDbGraphRelCount(wasHostReadI64(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64))), "ok") }
+                  op_id == 419 ==> { emit(nice, wasHostBoxBool(wb, stdDbGraphClose(wasHostReadI64(m0, ap[1] as int64))), "ok") }
+                  op_id == 420 ==> { emit(nice, wasHostBoxI64(wb, stdDbKvOpen(wasHostReadStr(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64))), "ok") }
+                  op_id == 421 ==> { emit(nice, wasHostBoxBool(wb, stdDbKvPut(wasHostReadI64(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64), wasHostReadStr(m0, ap[3] as int64))), "ok") }
+                  op_id == 422 ==> { emit(nice, wasHostBoxStr(wb, stdDbKvGet(wasHostReadI64(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64))), "ok") }
+                  op_id == 423 ==> { emit(nice, wasHostBoxBool(wb, stdDbKvDelete(wasHostReadI64(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64))), "ok") }
+                  op_id == 424 ==> { emit(nice, wasHostBoxBool(wb, stdDbKvExists(wasHostReadI64(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64))), "ok") }
+                  op_id == 425 ==> { emit(nice, wasHostBoxBool(wb, stdDbKvClose(wasHostReadI64(m0, ap[1] as int64))), "ok") }
+                  op_id == 426 ==> { emit(nice, wasHostBoxI64(wb, stdDbSqlOpen(wasHostReadStr(m0, ap[1] as int64))), "ok") }
+                  op_id == 427 ==> { emit(nice, wasHostBoxBool(wb, stdDbSqlExecute(wasHostReadI64(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64), wasHostReadListDepth(m0, ap[3] as int64, 0))), "ok") }
+                  op_id == 428 ==> { emit(nice, wasHostBoxList(wb, stdDbSqlQuery(wasHostReadI64(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64), wasHostReadListDepth(m0, ap[3] as int64, 0))), "ok") }
+                  op_id == 429 ==> { emit(nice, wasHostBoxBool(wb, stdDbSqlBegin(wasHostReadI64(m0, ap[1] as int64))), "ok") }
+                  op_id == 430 ==> { emit(nice, wasHostBoxBool(wb, stdDbSqlCommit(wasHostReadI64(m0, ap[1] as int64))), "ok") }
+                  op_id == 431 ==> { emit(nice, wasHostBoxBool(wb, stdDbSqlRollback(wasHostReadI64(m0, ap[1] as int64))), "ok") }
+                  op_id == 432 ==> { emit(nice, wasHostBoxI64(wb, stdDbSqlLastInsertId(wasHostReadI64(m0, ap[1] as int64))), "ok") }
+                  op_id == 433 ==> { emit(nice, wasHostBoxI64(wb, stdDbSqlChanges(wasHostReadI64(m0, ap[1] as int64))), "ok") }
+                  op_id == 434 ==> { emit(nice, wasHostBoxBool(wb, stdDbSqlTableExists(wasHostReadI64(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64))), "ok") }
+                  op_id == 435 ==> { emit(nice, wasHostBoxBool(wb, stdDbSqlClose(wasHostReadI64(m0, ap[1] as int64))), "ok") }
+                  op_id == 436 ==> { emit(nice, wasHostBoxI64(wb, stdDbVectorOpen(wasHostReadStr(m0, ap[1] as int64), wasHostReadI64(m0, ap[2] as int64), wasHostReadStr(m0, ap[3] as int64))), "ok") }
+                  op_id == 437 ==> { emit(nice, wasHostBoxBool(wb, stdDbVectorInsert(wasHostReadI64(m0, ap[1] as int64), wasHostReadI64(m0, ap[2] as int64), wasHostReadListDepth(m0, ap[3] as int64, 0), wasHostReadStr(m0, ap[4] as int64))), "ok") }
+                  op_id == 438 ==> { emit(nice, wasHostBoxList(wb, stdDbVectorSearch(wasHostReadI64(m0, ap[1] as int64), wasHostReadListDepth(m0, ap[2] as int64, 0), wasHostReadI64(m0, ap[3] as int64))), "ok") }
+                  op_id == 439 ==> { emit(nice, wasHostBoxBool(wb, stdDbVectorDelete(wasHostReadI64(m0, ap[1] as int64), wasHostReadI64(m0, ap[2] as int64))), "ok") }
+                  op_id == 440 ==> { emit(nice, wasHostBoxI64(wb, stdDbVectorCount(wasHostReadI64(m0, ap[1] as int64))), "ok") }
+                  op_id == 441 ==> { emit(nice, wasHostBoxBool(wb, stdDbVectorClose(wasHostReadI64(m0, ap[1] as int64))), "ok") }
+                  op_id == 442 ==> { emit(nice, wasHostBoxBool(wb, stdDbIsValidRecord(wasHostReadMapDepth(m0, ap[1] as int64, 0), wasHostReadMapDepth(m0, ap[2] as int64, 0))), "ok") }
+                  op_id == 443 ==> { emit(nice, wasHostBoxStr(wb, stdDbEscapeString(wasHostReadStr(m0, ap[1] as int64))), "ok") }
+                  op_id == 444 ==> { emit(nice, wasHostBoxStr(wb, stdDbSanitizeIdentifier(wasHostReadStr(m0, ap[1] as int64))), "ok") }
+                  _ ==> { emit(nice, wasHostBoxNone(wb), "ok") }
+            }
+      }
+
+      op wasHostExecNet (as map: wb, as map: m0, as int64: op_id, as list of data: ap) as map ==> {
+            route {
+                  op_id == 501 ==> { emit(nice, wasHostBoxStr(wb, stdNetHttpGet(wasHostReadStr(m0, ap[1] as int64))), "ok") }
+                  op_id == 502 ==> { emit(nice, wasHostBoxI64(wb, stdNetHttpGetStatus(wasHostReadStr(m0, ap[1] as int64))), "ok") }
+                  op_id == 503 ==> { emit(nice, wasHostBoxStr(wb, stdNetHttpPost(wasHostReadStr(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64), wasHostReadStr(m0, ap[3] as int64))), "ok") }
+                  op_id == 504 ==> { emit(nice, wasHostBoxStr(wb, stdNetHttpPut(wasHostReadStr(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64), wasHostReadStr(m0, ap[3] as int64))), "ok") }
+                  op_id == 505 ==> { emit(nice, wasHostBoxI64(wb, stdNetHttpDelete(wasHostReadStr(m0, ap[1] as int64))), "ok") }
+                  op_id == 506 ==> { emit(nice, wasHostBoxStr(wb, stdNetResolveHost(wasHostReadStr(m0, ap[1] as int64))), "ok") }
+                  op_id == 507 ==> { emit(nice, wasHostBoxStr(wb, stdNetResolveIp(wasHostReadStr(m0, ap[1] as int64))), "ok") }
+                  op_id == 508 ==> { emit(nice, wasHostBoxStr(wb, stdNetLocalIp()), "ok") }
+                  op_id == 509 ==> { emit(nice, wasHostBoxBool(wb, stdNetPing(wasHostReadStr(m0, ap[1] as int64))), "ok") }
+                  op_id == 510 ==> { emit(nice, wasHostBoxBool(wb, stdNetPortIsAvailable(wasHostReadI64(m0, ap[1] as int64))), "ok") }
+                  op_id == 511 ==> { emit(nice, wasHostBoxBool(wb, stdNetTcpPing(wasHostReadStr(m0, ap[1] as int64), wasHostReadI64(m0, ap[2] as int64), wasHostReadI64(m0, ap[3] as int64))), "ok") }
+                  _ ==> { emit(nice, wasHostBoxNone(wb), "ok") }
+            }
+      }
+
+      op wasHostExecOs (as map: wb, as map: m0, as int64: op_id, as list of data: ap) as map ==> {
+            route {
+                  op_id == 601 ==> { emit(nice, wasHostBoxStr(wb, stdOsArch()), "ok") }
+                  op_id == 602 ==> { emit(nice, wasHostBoxBool(wb, stdOsChdir(wasHostReadStr(m0, ap[1] as int64))), "ok") }
+                  op_id == 603 ==> { emit(nice, wasHostBoxI64(wb, stdOsCpuCount()), "ok") }
+                  op_id == 604 ==> { emit(nice, wasHostBoxStr(wb, stdOsCwd()), "ok") }
+                  op_id == 605 ==> { emit(nice, wasHostBoxStr(wb, stdOsDirSeparator()), "ok") }
+                  op_id == 606 ==> { emit(nice, wasHostBoxI64(wb, stdOsExec(wasHostReadStr(m0, ap[1] as int64))), "ok") }
+                  op_id == 607 ==> { emit(nice, wasHostBoxStr(wb, stdOsExecOutput(wasHostReadStr(m0, ap[1] as int64))), "ok") }
+                  op_id == 608 ==> { emit(nice, wasHostBoxStr(wb, stdOsFamily()), "ok") }
+                  op_id == 609 ==> { emit(nice, wasHostBoxStr(wb, stdOsGetEnv(wasHostReadStr(m0, ap[1] as int64))), "ok") }
+                  op_id == 610 ==> { emit(nice, wasHostBoxStr(wb, stdOsGetEnvOrDefault(wasHostReadStr(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64))), "ok") }
+                  op_id == 611 ==> { emit(nice, wasHostBoxI64(wb, stdOsGetParentPid()), "ok") }
+                  op_id == 612 ==> { emit(nice, wasHostBoxI64(wb, stdOsGetPid()), "ok") }
+                  op_id == 613 ==> { emit(nice, wasHostBoxBool(wb, stdOsHasEnv(wasHostReadStr(m0, ap[1] as int64))), "ok") }
+                  op_id == 614 ==> { emit(nice, wasHostBoxStr(wb, stdOsHomeDir()), "ok") }
+                  op_id == 615 ==> { emit(nice, wasHostBoxStr(wb, stdOsHostname()), "ok") }
+                  op_id == 616 ==> { emit(nice, wasHostBoxStr(wb, stdOsLineSeparator()), "ok") }
+                  op_id == 617 ==> { emit(nice, wasHostBoxList(wb, stdOsListEnv()), "ok") }
+                  op_id == 618 ==> { emit(nice, wasHostBoxI64(wb, stdOsMemoryFree()), "ok") }
+                  op_id == 619 ==> { emit(nice, wasHostBoxI64(wb, stdOsMemoryTotal()), "ok") }
+                  op_id == 620 ==> { emit(nice, wasHostBoxStr(wb, stdOsPathSeparator()), "ok") }
+                  op_id == 621 ==> { emit(nice, wasHostBoxStr(wb, stdOsPlatform()), "ok") }
+                  op_id == 622 ==> { emit(nice, wasHostBoxBool(wb, stdOsSetEnv(wasHostReadStr(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64))), "ok") }
+                  op_id == 623 ==> { emit(nice, wasHostBoxBool(wb, stdOsSleep(wasHostReadI64(m0, ap[1] as int64))), "ok") }
+                  op_id == 624 ==> { emit(nice, wasHostBoxStr(wb, stdOsTempDir()), "ok") }
+                  op_id == 625 ==> { emit(nice, wasHostBoxBool(wb, stdOsUnsetEnv(wasHostReadStr(m0, ap[1] as int64))), "ok") }
+                  op_id == 626 ==> { emit(nice, wasHostBoxI64(wb, stdOsUptime()), "ok") }
+                  op_id == 627 ==> { emit(nice, wasHostBoxStr(wb, stdOsUserName()), "ok") }
+                  op_id == 628 ==> {
+                        mut as map: eb = wasHostBoxNone(wb)
+                        eb["ctl_exit"] = true
+                        eb["exit_code"] = wasHostReadI64(m0, ap[1] as int64)
+                        emit(nice, eb, "ok")
+                  }
+                  _ ==> { emit(nice, wasHostBoxNone(wb), "ok") }
+            }
+      }
+
+      op wasHostExecGfx (as map: wb, as map: m0, as int64: op_id, as list of data: ap) as map ==> {
+            route {
+                  op_id == 701 ==> { emit(nice, wasHostBoxI64(wb, stdGfxWindowCreate(wasHostReadI64(m0, ap[1] as int64), wasHostReadI64(m0, ap[2] as int64), wasHostReadStr(m0, ap[3] as int64))), "ok") }
+                  op_id == 702 ==> { emit(nice, wasHostBoxBool(wb, stdGfxWindowClose(wasHostReadI64(m0, ap[1] as int64))), "ok") }
+                  op_id == 703 ==> { emit(nice, wasHostBoxBool(wb, stdGfxWindowFlush(wasHostReadI64(m0, ap[1] as int64))), "ok") }
+                  op_id == 704 ==> { emit(nice, wasHostBoxBool(wb, stdGfxWindowClosed(wasHostReadI64(m0, ap[1] as int64))), "ok") }
+                  op_id == 705 ==> { emit(nice, wasHostBoxI64(wb, stdGfxWindowWidth(wasHostReadI64(m0, ap[1] as int64))), "ok") }
+                  op_id == 706 ==> { emit(nice, wasHostBoxI64(wb, stdGfxWindowHeight(wasHostReadI64(m0, ap[1] as int64))), "ok") }
+                  op_id == 707 ==> { emit(nice, wasHostBoxBool(wb, stdGfxWindowWait(wasHostReadI64(m0, ap[1] as int64), wasHostReadI64(m0, ap[2] as int64))), "ok") }
+                  op_id == 708 ==> { emit(nice, wasHostBoxBool(wb, stdGfxClear(wasHostReadI64(m0, ap[1] as int64), wasHostReadI64(m0, ap[2] as int64), wasHostReadI64(m0, ap[3] as int64), wasHostReadI64(m0, ap[4] as int64))), "ok") }
+                  op_id == 709 ==> { emit(nice, wasHostBoxBool(wb, stdGfxFillRect(wasHostReadI64(m0, ap[1] as int64), wasHostReadI64(m0, ap[2] as int64), wasHostReadI64(m0, ap[3] as int64), wasHostReadI64(m0, ap[4] as int64), wasHostReadI64(m0, ap[5] as int64), wasHostReadI64(m0, ap[6] as int64), wasHostReadI64(m0, ap[7] as int64), wasHostReadI64(m0, ap[8] as int64))), "ok") }
+                  op_id == 710 ==> { emit(nice, wasHostBoxBool(wb, stdGfxDrawRect(wasHostReadI64(m0, ap[1] as int64), wasHostReadI64(m0, ap[2] as int64), wasHostReadI64(m0, ap[3] as int64), wasHostReadI64(m0, ap[4] as int64), wasHostReadI64(m0, ap[5] as int64), wasHostReadI64(m0, ap[6] as int64), wasHostReadI64(m0, ap[7] as int64), wasHostReadI64(m0, ap[8] as int64))), "ok") }
+                  op_id == 711 ==> { emit(nice, wasHostBoxBool(wb, stdGfxDrawLine(wasHostReadI64(m0, ap[1] as int64), wasHostReadI64(m0, ap[2] as int64), wasHostReadI64(m0, ap[3] as int64), wasHostReadI64(m0, ap[4] as int64), wasHostReadI64(m0, ap[5] as int64), wasHostReadI64(m0, ap[6] as int64), wasHostReadI64(m0, ap[7] as int64), wasHostReadI64(m0, ap[8] as int64))), "ok") }
+                  op_id == 712 ==> { emit(nice, wasHostBoxBool(wb, stdGfxDrawCircle(wasHostReadI64(m0, ap[1] as int64), wasHostReadI64(m0, ap[2] as int64), wasHostReadI64(m0, ap[3] as int64), wasHostReadI64(m0, ap[4] as int64), wasHostReadI64(m0, ap[5] as int64), wasHostReadI64(m0, ap[6] as int64), wasHostReadI64(m0, ap[7] as int64))), "ok") }
+                  op_id == 713 ==> { emit(nice, wasHostBoxBool(wb, stdGfxFillCircle(wasHostReadI64(m0, ap[1] as int64), wasHostReadI64(m0, ap[2] as int64), wasHostReadI64(m0, ap[3] as int64), wasHostReadI64(m0, ap[4] as int64), wasHostReadI64(m0, ap[5] as int64), wasHostReadI64(m0, ap[6] as int64), wasHostReadI64(m0, ap[7] as int64))), "ok") }
+                  op_id == 714 ==> { emit(nice, wasHostBoxBool(wb, stdGfxDrawText(wasHostReadI64(m0, ap[1] as int64), wasHostReadI64(m0, ap[2] as int64), wasHostReadI64(m0, ap[3] as int64), wasHostReadStr(m0, ap[4] as int64), wasHostReadI64(m0, ap[5] as int64), wasHostReadI64(m0, ap[6] as int64), wasHostReadI64(m0, ap[7] as int64))), "ok") }
+                  op_id == 715 ==> { emit(nice, wasHostBoxI64(wb, stdGfxEventPoll(wasHostReadI64(m0, ap[1] as int64))), "ok") }
+                  op_id == 716 ==> { emit(nice, wasHostBoxI64(wb, stdGfxEventX()), "ok") }
+                  op_id == 717 ==> { emit(nice, wasHostBoxI64(wb, stdGfxEventY()), "ok") }
+                  op_id == 718 ==> { emit(nice, wasHostBoxI64(wb, stdGfxEventKey()), "ok") }
+                  op_id == 719 ==> { emit(nice, wasHostBoxBool(wb, stdGfxExportHtml(wasHostReadI64(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64))), "ok") }
+                  _ ==> { emit(nice, wasHostBoxNone(wb), "ok") }
+            }
+      }
+
+      op wasHostExecThread (as map: wb, as map: m0, as int64: op_id, as list of data: ap) as map ==> {
+            route {
+                  op_id == 801 ==> { emit(nice, wasHostBoxI64(wb, stdThreadSpawn(wasHostReadStr(m0, ap[1] as int64), wasHostReadStr(m0, ap[2] as int64), wasHostReadData(m0, ap[3] as int64, 0))), "ok") }
+                  op_id == 802 ==> { emit(nice, wasHostBoxData(wb, stdThreadJoin(wasHostReadI64(m0, ap[1] as int64))), "ok") }
+                  op_id == 803 ==> { emit(nice, wasHostBoxBool(wb, stdThreadDetach(wasHostReadI64(m0, ap[1] as int64))), "ok") }
+                  op_id == 804 ==> { emit(nice, wasHostBoxBool(wb, stdThreadIsAlive(wasHostReadI64(m0, ap[1] as int64))), "ok") }
+                  op_id == 805 ==> { emit(nice, wasHostBoxI64(wb, stdThreadCurrentId()), "ok") }
+                  op_id == 806 ==> { emit(nice, wasHostBoxI64(wb, stdThreadMutexCreate()), "ok") }
+                  op_id == 807 ==> { emit(nice, wasHostBoxBool(wb, stdThreadMutexLock(wasHostReadI64(m0, ap[1] as int64))), "ok") }
+                  op_id == 808 ==> { emit(nice, wasHostBoxBool(wb, stdThreadMutexUnlock(wasHostReadI64(m0, ap[1] as int64))), "ok") }
+                  op_id == 809 ==> { emit(nice, wasHostBoxBool(wb, stdThreadMutexTryLock(wasHostReadI64(m0, ap[1] as int64))), "ok") }
+                  op_id == 810 ==> { emit(nice, wasHostBoxBool(wb, stdThreadMutexDestroy(wasHostReadI64(m0, ap[1] as int64))), "ok") }
+                  op_id == 811 ==> { emit(nice, wasHostBoxI64(wb, stdThreadAtomicCreate(wasHostReadI64(m0, ap[1] as int64))), "ok") }
+                  op_id == 812 ==> { emit(nice, wasHostBoxI64(wb, stdThreadAtomicGet(wasHostReadI64(m0, ap[1] as int64))), "ok") }
+                  op_id == 813 ==> { emit(nice, wasHostBoxBool(wb, stdThreadAtomicSet(wasHostReadI64(m0, ap[1] as int64), wasHostReadI64(m0, ap[2] as int64))), "ok") }
+                  op_id == 814 ==> { emit(nice, wasHostBoxI64(wb, stdThreadAtomicAdd(wasHostReadI64(m0, ap[1] as int64), wasHostReadI64(m0, ap[2] as int64))), "ok") }
+                  op_id == 815 ==> { emit(nice, wasHostBoxBool(wb, stdThreadAtomicCas(wasHostReadI64(m0, ap[1] as int64), wasHostReadI64(m0, ap[2] as int64), wasHostReadI64(m0, ap[3] as int64))), "ok") }
+                  op_id == 816 ==> { emit(nice, wasHostBoxBool(wb, stdThreadAtomicDestroy(wasHostReadI64(m0, ap[1] as int64))), "ok") }
+                  op_id == 817 ==> { emit(nice, wasHostBoxI64(wb, stdThreadWaitGroupCreate()), "ok") }
+                  op_id == 818 ==> { emit(nice, wasHostBoxBool(wb, stdThreadWaitGroupAdd(wasHostReadI64(m0, ap[1] as int64), wasHostReadI64(m0, ap[2] as int64))), "ok") }
+                  op_id == 819 ==> { emit(nice, wasHostBoxBool(wb, stdThreadWaitGroupDone(wasHostReadI64(m0, ap[1] as int64))), "ok") }
+                  op_id == 820 ==> { emit(nice, wasHostBoxBool(wb, stdThreadWaitGroupWait(wasHostReadI64(m0, ap[1] as int64))), "ok") }
+                  op_id == 821 ==> { emit(nice, wasHostBoxBool(wb, stdThreadWaitGroupDestroy(wasHostReadI64(m0, ap[1] as int64))), "ok") }
+                  op_id == 822 ==> { emit(nice, wasHostBoxI64(wb, stdThreadHardwareConcurrency()), "ok") }
+                  op_id == 823 ==> { emit(nice, wasHostBoxBool(wb, stdThreadSleep(wasHostReadI64(m0, ap[1] as int64))), "ok") }
+                  op_id == 824 ==> { emit(nice, wasHostBoxBool(wb, stdThreadSleepMs(wasHostReadI64(m0, ap[1] as int64))), "ok") }
+                  op_id == 825 ==> { emit(nice, wasHostBoxBool(wb, stdThreadYield()), "ok") }
+                  _ ==> { emit(nice, wasHostBoxNone(wb), "ok") }
+            }
+      }
+
+      op wasHostExecChannel (as map: wb, as map: m0, as int64: op_id, as list of data: ap) as map ==> {
+            route {
+                  op_id == 901 ==> { emit(nice, wasHostBoxMap(wb, stdChannelCreate()), "ok") }
+                  op_id == 902 ==> { emit(nice, wasHostBoxMap(wb, stdChannelCreateWithCapacity(wasHostReadI64(m0, ap[1] as int64))), "ok") }
+                  op_id == 903 ==> { emit(nice, wasHostBoxBool(wb, stdChannelSend(wasHostReadI64(m0, ap[1] as int64), wasHostReadData(m0, ap[2] as int64, 0))), "ok") }
+                  op_id == 904 ==> { emit(nice, wasHostBoxData(wb, stdChannelRecv(wasHostReadI64(m0, ap[1] as int64))), "ok") }
+                  op_id == 905 ==> { emit(nice, wasHostBoxBool(wb, stdChannelTrySend(wasHostReadI64(m0, ap[1] as int64), wasHostReadData(m0, ap[2] as int64, 0))), "ok") }
+                  op_id == 906 ==> {
+                        mut as map: trm = stdChannelTryRecv(wasHostReadI64(m0, ap[1] as int64))
+                        mut as bool: trok = ((trm["ok"] as int64) != 0)
+                        trm["ok"] = trok
+                        emit(nice, wasHostBoxMap(wb, trm), "ok")
+                  }
+                  op_id == 907 ==> { emit(nice, wasHostBoxBool(wb, stdChannelClose(wasHostReadI64(m0, ap[1] as int64))), "ok") }
+                  op_id == 908 ==> { emit(nice, wasHostBoxBool(wb, stdChannelIsClosed(wasHostReadI64(m0, ap[1] as int64))), "ok") }
+                  op_id == 909 ==> { emit(nice, wasHostBoxBool(wb, stdChannelIsEmpty(wasHostReadI64(m0, ap[1] as int64))), "ok") }
+                  op_id == 910 ==> { emit(nice, wasHostBoxI64(wb, stdChannelLength(wasHostReadI64(m0, ap[1] as int64))), "ok") }
+                  op_id == 911 ==> { emit(nice, wasHostBoxI64(wb, stdChannelCapacity(wasHostReadI64(m0, ap[1] as int64))), "ok") }
+                  _ ==> { emit(nice, wasHostBoxNone(wb), "ok") }
+            }
+      }
+
+      #L ======================================================================
+      #L Top-level VM Hook for "flux_host" imports
+      #L ======================================================================
+      op wasHostBridgeInvoke (as map: store, as string: field_nm, as list of data: args) as map ==> {
+            mut as map: st = store
+            mut as map: res = map{}
+            res["ctl"] = "normal"
+            res["exit_code"] = 0
+            res["trap_msg"] = ""
+            route {
+                  field_nm == "make_extern" and stdCollectionLength(args) >= 1 ==> {
+                        res["ret_vals"] = [was2ValExt(was3ValInt(args[1]))]
+                        res["store"] = st
+                        emit(nice, res, "ok")
+                  }
+                  field_nm == "extern_id" and stdCollectionLength(args) >= 1 ==> {
+                        mut as data: av = args[1]
+                        route {
+                              was3ValKind(av) == "null" ==> { res["ret_vals"] = [was3ValI32(-1)] }
+                              _ ==> { res["ret_vals"] = [was3ValI32(was3ValInt(av))] }
+                        }
+                        res["store"] = st
+                        emit(nice, res, "ok")
+                  }
+                  field_nm != "call" or stdCollectionLength(args) < 3 ==> {
+                        res["ret_vals"] = [was3ValI64(0)]
+                        res["store"] = st
+                        emit(nice, res, "ok")
+                  }
+                  _ ==> {}
+            }
+
+            mut as int64: op_id = was3ValInt(args[1])
+            mut as int64: req_ptr = was3ValInt(args[2]) & 4294967295
+            mut as int64: arena_top = was3ValInt(args[3]) & 4294967295
+            mut as list of data: mems = st["memories"]
+            mut as map: mem0 = mems[1]
+
+            mut as int64: nargs = was3MemReadI32(mem0, req_ptr)
+            route { nargs < 0 ==> { nargs = 0 } nargs > 16 ==> { nargs = 16 } _ ==> {} }
+            mut as list of data: ap = []
+            mut as int64: i = 0
+            infinite {
+                  route {
+                        i >= nargs ==> { break }
+                        _ ==> {
+                              ap = stdListPushBack(ap, was3MemReadI32(mem0, req_ptr + 4 + i * 4) & 4294967295)
+                              i = i + 1
+                        }
+                  }
+            }
+
+            mut as map: wb_in = map{}
+            wb_in["mem0"] = mem0
+            wb_in["arena"] = arena_top
+            wb_in["ptr"] = 0
+
+            mut as int64: dom = op_id /i 100
+            mut as map: wb_out = wb_in
+            route {
+                  dom == 1 ==> { wb_out = wasHostExecIo(wb_in, mem0, op_id, ap) }
+                  dom == 2 ==> { wb_out = wasHostExecArchive(wb_in, mem0, op_id, ap) }
+                  dom == 3 ==> { wb_out = wasHostExecFile(wb_in, mem0, op_id, ap) }
+                  dom == 4 ==> { wb_out = wasHostExecDb(wb_in, mem0, op_id, ap) }
+                  dom == 5 ==> { wb_out = wasHostExecNet(wb_in, mem0, op_id, ap) }
+                  dom == 6 ==> { wb_out = wasHostExecOs(wb_in, mem0, op_id, ap) }
+                  dom == 7 ==> { wb_out = wasHostExecGfx(wb_in, mem0, op_id, ap) }
+                  dom == 8 ==> { wb_out = wasHostExecThread(wb_in, mem0, op_id, ap) }
+                  dom == 9 ==> { wb_out = wasHostExecChannel(wb_in, mem0, op_id, ap) }
+                  _ ==> { wb_out = wasHostBoxNone(wb_in) }
+            }
+
+            mut as map: mem_out = wb_out["mem0"]
+            mut as int64: new_arena = wb_out["arena"] as int64
+            mut as int64: res_ptr = wb_out["ptr"] as int64
+            mut as int64: need_pages = (new_arena + 65535) /i 65536
+            mut as int64: cur_pages = mem_out["pages"] as int64
+            route {
+                  need_pages > cur_pages ==> { mem_out["pages"] = need_pages }
+                  _ ==> {}
+            }
+            mems[1] = mem_out
+            st["memories"] = mems
+            st["mem0"] = mem_out
+            res["store"] = st
+
+            route {
+                  stdMapContainsKey(wb_out, "ctl_exit") and wb_out["ctl_exit"] == true ==> {
+                        res["ctl"] = "exit"
+                        res["exit_code"] = wb_out["exit_code"] as int64
+                        res["ret_vals"] = [was3ValI64(0)]
+                        emit(nice, res, "ok")
+                  }
+                  _ ==> {}
+            }
+
+            mut as int64: packed = (new_arena << 32) | (res_ptr & 4294967295)
+            res["ret_vals"] = [was3ValI64(packed)]
+            emit(nice, res, "ok")
+      }
+}

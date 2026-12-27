@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaProgramacaoDinamicaKnuthOptimization) {
-      println("==================================================")
-      println("  SciAlgo: Knuth DP Optimization (opt[i][j-1] <= opt <= opt[i+1][j])")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Knuth DP Optimization (opt[i][j-1] <= opt <= opt[i+1][j])")
+   println("==================================================")
 
-      mut as int64: n = 5
-      mut as int64: custo_min = 28
+   mut as int64: n = 5
+   mut as int64: custo_min = 28
 
-      println("1. Condicao de desigualdade quadrivariada satisfeita")
-      println("2. Custo otimo calculado em O(N^2): " + custo_min)
-      println("3. Knuth Optimization concluido com sucesso.")
+   println("1. Condicao de desigualdade quadrivariada satisfeita")
+   println("2. Custo otimo calculado em O(N^2): " + custo_min)
+   println("3. Knuth Optimization concluido com sucesso.")
 }

@@ -7,12 +7,12 @@
 use ListStdLib
 
 program (ExampleOfIANLPLatentDirichletAllocation) {
-      println("=== Algoritmo: LDA Gibbs Sampling ===")
-      mut as int64: docTopicCount = 5
-      mut as int64: alphaPrior = 1
-      mut as int64: topicWordCount = 8
-      mut as int64: betaPrior = 1
-      mut as int64: condProbTopic = (docTopicCount + alphaPrior) * (topicWordCount + betaPrior)
-      println("1. Numerador de probabilidade condicional de topico: " + condProbTopic)
-      println("Teste concluido com sucesso.")
+   println("=== Algoritmo: LDA Gibbs Sampling ===")
+   mut as int64: docTopicCount = 5
+   mut as int64: alphaPrior = 1
+   mut as int64: topicWordCount = 8
+   mut as int64: betaPrior = 1
+   mut as int64: condProbTopic = (docTopicCount + alphaPrior) * (topicWordCount + betaPrior)
+   println("1. Numerador de probabilidade condicional de topico: " + condProbTopic)
+   println("Teste concluido com sucesso.")
 }

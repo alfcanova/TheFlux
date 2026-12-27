@@ -8,15 +8,15 @@
 use ListStdLib
 
 program (ExampleOfStringsCasamentoDoubleHashing) {
-      println("==================================================")
-      println("  SciAlgo: Double Hashing String Verification")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Double Hashing String Verification")
+   println("==================================================")
 
-      mut as int64: h1 = 458921
-      mut as int64: h2 = 891230
+   mut as int64: h1 = 458921
+   mut as int64: h2 = 891230
 
-      println("1. Hash primario (modulo 10^9+7): " + h1)
-      println("2. Hash secundario (modulo 10^9+9): " + h2)
-      println("3. Probabilidade de colisao: praticamente nula")
-      println("4. Double Hashing concluido com sucesso.")
+   println("1. Hash primario (modulo 10^9+7): " + h1)
+   println("2. Hash secundario (modulo 10^9+9): " + h2)
+   println("3. Probabilidade de colisao: praticamente nula")
+   println("4. Double Hashing concluido com sucesso.")
 }

@@ -51,6 +51,7 @@ echo "[OK] Portao Boot-1 Aprovado."
 
 # 4. Boot-2: Fixpoint
 echo "[+] [Boot-2] Iniciando Certificacao de Fixpoint..."
+rm -f build/intermediates/stage2.* build/intermediates/stage3.* build/intermediates/stage4.*
 ${FLUXC_BIN} --no-run --target llvm -o build/intermediates/stage2 src/main.flux
 
 STAGE2_BIN="./build/intermediates/stage2.exe"
@@ -58,17 +59,32 @@ STAGE2_BIN="./build/intermediates/stage2.exe"
 
 ${STAGE2_BIN} --no-run --target llvm -o build/intermediates/stage3 src/main.flux
 
+STAGE3_BIN="./build/intermediates/stage3.exe"
+[ -f "./build/intermediates/stage3" ] && STAGE3_BIN="./build/intermediates/stage3"
+
+PROMOTE_BIN="${STAGE2_BIN}"
 if cmp -s build/intermediates/stage2.ll build/intermediates/stage3.ll; then
     echo "=============================================================================="
-    echo "[SUCESSO] FIXPOINT DETERMINISTICO ATINGIDO COM ZERO BYTES DE DIVERGENCIA!"
+    echo "[SUCESSO] FIXPOINT DETERMINISTICO ATINGIDO (stage2.ll == stage3.ll)!"
     echo "=============================================================================="
-    cp -f "${STAGE2_BIN}" "${FLUXC_BIN}"
-    mkdir -p build/lkg/last-good
-    cp -f "${FLUXC_BIN}" build/lkg/last-good/
 else
-    echo "[ERRO] DIVERGENCIA DETECTADA entre stage2.ll e stage3.ll."
-    exit 1
+    echo "[!] stage2.ll (Stage 1 anterior) difere de stage3.ll (evolucao no gerador LLVM IR)."
+    echo "[*] Executando Stage 3 -> Stage 4 para certificar fixpoint da nova geracao..."
+    ${STAGE3_BIN} --no-run --target llvm -o build/intermediates/stage4 src/main.flux
+    if cmp -s build/intermediates/stage3.ll build/intermediates/stage4.ll; then
+        echo "=============================================================================="
+        echo "[SUCESSO] FIXPOINT DETERMINISTICO ATINGIDO (stage3.ll == stage4.ll)!"
+        echo "=============================================================================="
+        PROMOTE_BIN="${STAGE3_BIN}"
+    else
+        echo "[ERRO] DIVERGENCIA DETECTADA entre stage3.ll e stage4.ll."
+        exit 1
+    fi
 fi
+
+cp -f "${PROMOTE_BIN}" "${FLUXC_BIN}"
+mkdir -p build/lkg/last-good
+cp -f "${FLUXC_BIN}" build/lkg/last-good/
 
 # 5. FluxVM
 echo "[+] Compilando bin/fluxvm..."

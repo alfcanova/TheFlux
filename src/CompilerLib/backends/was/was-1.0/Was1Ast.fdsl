@@ -1,0 +1,327 @@
+#L ==============================================================================
+#L TheFlux WebAssembly 1.0 Pure Engine (Was1)
+#L Modulo: Was1Ast.fdsl
+#L Sintaxe Abstrata Tipada de Modulos W3C WebAssembly 1.0 (docs/WebAssembly-1.0.pdf Cap. 2.5):
+#L   - types, imports, funcs, tables (<= 1, funcref), memories (<= 1, 32-bit),
+#L     globals (const/var), exports, start, elems (ativos em table 0), datas (ativos em mem 0)
+#L   - Suporte a Name Section (Ap. 7.4) e rastreamento de rejected_post10_features
+#L ==============================================================================
+
+contract (Was1AstContract) {
+      op was1NewModule (as string: mod_name) as map
+      op was1AddRejectedPost10 (as map: mod, as string: msg) as map
+      op was1MakeFuncType (as string: name, as list of data: params, as list of data: results) as map
+      op was1AddType (as map: mod, as map: ft) as map
+      op was1FindOrAddFuncType (as map: mod, as string: name, as list of data: params, as list of data: results) as map
+      op was1AddImport (as map: mod, as string: module_nm, as string: field_nm, as string: kind, as map: desc) as map
+      op was1AddMemory (as map: mod, as string: name, as int64: min_pages, as int64: max_pages, as string: export_nm) as map
+      op was1AddTable (as map: mod, as string: name, as string: elem_type, as int64: min_sz, as int64: max_sz, as string: export_nm) as map
+      op was1AddGlobal (as map: mod, as string: name, as string: val_type, as bool: is_mut, as list of data: init_expr, as string: export_nm) as map
+      op was1AddExport (as map: mod, as string: export_nm, as string: kind, as int64: idx) as map
+      op was1SetStart (as map: mod, as int64: func_idx) as map
+      op was1AddElemActive (as map: mod, as int64: table_idx, as list of data: offset_expr, as list of data: func_indices) as map
+      op was1AddDataActive (as map: mod, as int64: mem_idx, as list of data: offset_expr, as string: hex_bytes) as map
+      op was1AddFunc (as map: mod, as string: name, as int64: type_idx, as list of data: param_names, as list of data: locals, as list of data: body_instrs, as string: export_nm) as map
+      op was1Loc (as string: nm, as string: ty) as map
+      op was1Instr (as string: op_name, as data: a1, as data: a2, as data: a3) as map
+}
+
+agent (CompilerLib) impl Was1AstContract {
+      op was1NewModule (as string: mod_name) as map ==> {
+            mut as map: m = map{}
+            m["name"] = mod_name
+            m["emit_names"] = true
+            m["types"] = []
+            m["imports"] = []
+            m["memories"] = []
+            m["tables"] = []
+            m["globals"] = []
+            m["exports"] = []
+            m["start_func"] = -1
+            m["elems"] = []
+            m["datas"] = []
+            m["funcs"] = []
+            m["rejected_post10_features"] = []
+            emit(nice, m, "ok")
+      }
+
+      op was1AddRejectedPost10 (as map: mod, as string: msg) as map ==> {
+            mut as map: m = mod
+            mut as list of data: r = m["rejected_post10_features"]
+            r = stdListPushBack(r, msg)
+            m["rejected_post10_features"] = r
+            emit(nice, m, "ok")
+      }
+
+      op was1MakeFuncType (as string: name, as list of data: params, as list of data: results) as map ==> {
+            mut as map: t = map{}
+            t["kind"] = "func"
+            t["name"] = name
+            t["params"] = params
+            t["results"] = results
+            emit(nice, t, "ok")
+      }
+
+      op was1AddType (as map: mod, as map: ft) as map ==> {
+            mut as map: m = mod
+            mut as list of data: ts = m["types"]
+            ts = stdListPushBack(ts, ft)
+            m["types"] = ts
+            emit(nice, m, "ok")
+      }
+
+      op was1FindOrAddFuncType (as map: mod, as string: name, as list of data: params, as list of data: results) as map ==> {
+            mut as map: m = mod
+            mut as list of data: ts = m["types"]
+            mut as int64: nt = stdCollectionLength(ts)
+            mut as int64: np = stdCollectionLength(params)
+            mut as int64: nr = stdCollectionLength(results)
+            mut as int64: found = -1
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > nt ==> { break }
+                        _ ==> {
+                              mut as map: cand = ts[i]
+                              mut as list of data: cps = cand["params"]
+                              mut as list of data: crs = cand["results"]
+                              route {
+                                    stdCollectionLength(cps) == np and stdCollectionLength(crs) == nr ==> {
+                                          mut as bool: eq = true
+                                          mut as int64: k = 1
+                                          infinite {
+                                                route {
+                                                      k > np ==> { break }
+                                                      ("" + cps[k]) != ("" + params[k]) ==> { eq = false; break }
+                                                      _ ==> { k = k + 1 }
+                                                }
+                                          }
+                                          k = 1
+                                          infinite {
+                                                route {
+                                                      not eq or k > nr ==> { break }
+                                                      ("" + crs[k]) != ("" + results[k]) ==> { eq = false; break }
+                                                      _ ==> { k = k + 1 }
+                                                }
+                                          }
+                                          route {
+                                                eq ==> { found = i - 1; break }
+                                                _ ==> {}
+                                          }
+                                    }
+                                    _ ==> {}
+                              }
+                              i = i + 1
+                        }
+                  }
+            }
+            route {
+                  found < 0 ==> {
+                        found = nt
+                        m = was1AddType(m, was1MakeFuncType(name, params, results))
+                  }
+                  _ ==> {}
+            }
+            mut as map: out = map{}
+            out["module"] = m
+            out["type_idx"] = found
+            emit(nice, out, "ok")
+      }
+
+      op was1AddImport (as map: mod, as string: module_nm, as string: field_nm, as string: kind, as map: desc) as map ==> {
+            mut as map: m = mod
+            mut as list of data: imps = m["imports"]
+            mut as map: imp = map{}
+            imp["module"] = module_nm
+            imp["field"] = field_nm
+            imp["kind"] = kind
+            imp["desc"] = desc
+            imps = stdListPushBack(imps, imp)
+            m["imports"] = imps
+            emit(nice, m, "ok")
+      }
+
+      op was1AddExport (as map: mod, as string: export_nm, as string: kind, as int64: idx) as map ==> {
+            mut as map: m = mod
+            mut as list of data: exps = m["exports"]
+            mut as map: ex = map{}
+            ex["name"] = export_nm
+            ex["kind"] = kind
+            ex["idx"] = idx
+            exps = stdListPushBack(exps, ex)
+            m["exports"] = exps
+            emit(nice, m, "ok")
+      }
+
+      op was1SetStart (as map: mod, as int64: func_idx) as map ==> {
+            mut as map: m = mod
+            m["start_func"] = func_idx
+            emit(nice, m, "ok")
+      }
+
+      op was1AddMemory (as map: mod, as string: name, as int64: min_pages, as int64: max_pages, as string: export_nm) as map ==> {
+            mut as map: m = mod
+            mut as list of data: imps = m["imports"]
+            mut as int64: n_imp_mem = 0
+            mut as int64: ii = 1
+            infinite {
+                  route {
+                        ii > stdCollectionLength(imps) ==> { break }
+                        _ ==> {
+                              mut as map: im = imps[ii]
+                              route { ("" + im["kind"]) == "memory" ==> { n_imp_mem = n_imp_mem + 1 } _ ==> {} }
+                              ii = ii + 1
+                        }
+                  }
+            }
+            mut as list of data: mems = m["memories"]
+            mut as int64: mem_idx = n_imp_mem + stdCollectionLength(mems)
+            mut as map: mem = map{}
+            mem["name"] = name
+            mem["min"] = min_pages
+            mem["max"] = max_pages
+            mems = stdListPushBack(mems, mem)
+            m["memories"] = mems
+            route {
+                  export_nm != "" ==> { m = was1AddExport(m, export_nm, "memory", mem_idx) }
+                  _ ==> {}
+            }
+            emit(nice, m, "ok")
+      }
+
+      op was1AddTable (as map: mod, as string: name, as string: elem_type, as int64: min_sz, as int64: max_sz, as string: export_nm) as map ==> {
+            mut as map: m = mod
+            mut as list of data: imps = m["imports"]
+            mut as int64: n_imp_tbl = 0
+            mut as int64: ii = 1
+            infinite {
+                  route {
+                        ii > stdCollectionLength(imps) ==> { break }
+                        _ ==> {
+                              mut as map: im = imps[ii]
+                              route { ("" + im["kind"]) == "table" ==> { n_imp_tbl = n_imp_tbl + 1 } _ ==> {} }
+                              ii = ii + 1
+                        }
+                  }
+            }
+            mut as list of data: tbls = m["tables"]
+            mut as int64: tbl_idx = n_imp_tbl + stdCollectionLength(tbls)
+            mut as string: norm_et = elem_type
+            route { norm_et == "anyfunc" ==> { norm_et = "funcref" } _ ==> {} }
+            mut as map: tb = map{}
+            tb["name"] = name
+            tb["elem_type"] = norm_et
+            tb["min"] = min_sz
+            tb["max"] = max_sz
+            tbls = stdListPushBack(tbls, tb)
+            m["tables"] = tbls
+            route {
+                  export_nm != "" ==> { m = was1AddExport(m, export_nm, "table", tbl_idx) }
+                  _ ==> {}
+            }
+            emit(nice, m, "ok")
+      }
+
+      op was1AddGlobal (as map: mod, as string: name, as string: val_type, as bool: is_mut, as list of data: init_expr, as string: export_nm) as map ==> {
+            mut as map: m = mod
+            mut as list of data: imps = m["imports"]
+            mut as int64: n_imp_glob = 0
+            mut as int64: ii = 1
+            infinite {
+                  route {
+                        ii > stdCollectionLength(imps) ==> { break }
+                        _ ==> {
+                              mut as map: im = imps[ii]
+                              route { ("" + im["kind"]) == "global" ==> { n_imp_glob = n_imp_glob + 1 } _ ==> {} }
+                              ii = ii + 1
+                        }
+                  }
+            }
+            mut as list of data: globs = m["globals"]
+            mut as int64: g_idx = n_imp_glob + stdCollectionLength(globs)
+            mut as map: g = map{}
+            g["name"] = name
+            g["type"] = val_type
+            g["mut"] = is_mut
+            g["init_expr"] = init_expr
+            globs = stdListPushBack(globs, g)
+            m["globals"] = globs
+            route {
+                  export_nm != "" ==> { m = was1AddExport(m, export_nm, "global", g_idx) }
+                  _ ==> {}
+            }
+            emit(nice, m, "ok")
+      }
+
+      op was1AddElemActive (as map: mod, as int64: table_idx, as list of data: offset_expr, as list of data: func_indices) as map ==> {
+            mut as map: m = mod
+            mut as list of data: els = m["elems"]
+            mut as map: el = map{}
+            el["table_idx"] = table_idx
+            el["offset_expr"] = offset_expr
+            el["func_indices"] = func_indices
+            els = stdListPushBack(els, el)
+            m["elems"] = els
+            emit(nice, m, "ok")
+      }
+
+      op was1AddDataActive (as map: mod, as int64: mem_idx, as list of data: offset_expr, as string: hex_bytes) as map ==> {
+            mut as map: m = mod
+            mut as list of data: ds = m["datas"]
+            mut as map: d = map{}
+            d["mem_idx"] = mem_idx
+            d["offset_expr"] = offset_expr
+            d["hex"] = hex_bytes
+            ds = stdListPushBack(ds, d)
+            m["datas"] = ds
+            emit(nice, m, "ok")
+      }
+
+      op was1AddFunc (as map: mod, as string: name, as int64: type_idx, as list of data: param_names, as list of data: locals, as list of data: body_instrs, as string: export_nm) as map ==> {
+            mut as map: m = mod
+            mut as list of data: imps = m["imports"]
+            mut as int64: n_imp_fn = 0
+            mut as int64: ii = 1
+            infinite {
+                  route {
+                        ii > stdCollectionLength(imps) ==> { break }
+                        _ ==> {
+                              mut as map: im = imps[ii]
+                              route { ("" + im["kind"]) == "func" ==> { n_imp_fn = n_imp_fn + 1 } _ ==> {} }
+                              ii = ii + 1
+                        }
+                  }
+            }
+            mut as list of data: fns = m["funcs"]
+            mut as int64: fn_idx = n_imp_fn + stdCollectionLength(fns)
+            mut as map: fn = map{}
+            fn["name"] = name
+            fn["type_idx"] = type_idx
+            fn["param_names"] = param_names
+            fn["locals"] = locals
+            fn["instrs"] = body_instrs
+            fns = stdListPushBack(fns, fn)
+            m["funcs"] = fns
+            route {
+                  export_nm != "" ==> { m = was1AddExport(m, export_nm, "func", fn_idx) }
+                  _ ==> {}
+            }
+            emit(nice, m, "ok")
+      }
+
+      op was1Loc (as string: nm, as string: ty) as map ==> {
+            mut as map: l = map{}
+            l["name"] = nm
+            l["type"] = ty
+            emit(nice, l, "ok")
+      }
+
+      op was1Instr (as string: op_name, as data: a1, as data: a2, as data: a3) as map ==> {
+            mut as map: ins = map{}
+            ins["op"] = op_name
+            ins["a1"] = a1
+            ins["a2"] = a2
+            ins["a3"] = a3
+            emit(nice, ins, "ok")
+      }
+}

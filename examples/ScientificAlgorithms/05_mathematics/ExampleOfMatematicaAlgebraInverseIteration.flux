@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaAlgebraInverseIteration) {
-      println("==================================================")
-      println("  SciAlgo: Inverse Iteration with Spectral Shift")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Inverse Iteration with Spectral Shift")
+   println("==================================================")
 
-      mut as int64: shift = 4
-      mut as int64: autovalor_proximo = 4
+   mut as int64: shift = 4
+   mut as int64: autovalor_proximo = 4
 
-      println("1. Deslocamento espectral aplicado: mu=" + shift)
-      println("2. Autovalor isolado proximo: " + autovalor_proximo)
-      println("3. Inverse Iteration concluido com sucesso.")
+   println("1. Deslocamento espectral aplicado: mu=" + shift)
+   println("2. Autovalor isolado proximo: " + autovalor_proximo)
+   println("3. Inverse Iteration concluido com sucesso.")
 }

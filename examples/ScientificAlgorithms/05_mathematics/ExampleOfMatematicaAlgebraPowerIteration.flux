@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaAlgebraPowerIteration) {
-      println("==================================================")
-      println("  SciAlgo: Power Iteration for Dominant Eigenvalue")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Power Iteration for Dominant Eigenvalue")
+   println("==================================================")
 
-      mut as int64: iter = 10
-      mut as int64: autovalor_dominante = 15
+   mut as int64: iter = 10
+   mut as int64: autovalor_dominante = 15
 
-      println("1. Iteracoes de multiplicacao matricial: " + iter)
-      println("2. Autovalor dominante convergido: " + autovalor_dominante)
-      println("3. Power Iteration concluido com sucesso.")
+   println("1. Iteracoes de multiplicacao matricial: " + iter)
+   println("2. Autovalor dominante convergido: " + autovalor_dominante)
+   println("3. Power Iteration concluido com sucesso.")
 }

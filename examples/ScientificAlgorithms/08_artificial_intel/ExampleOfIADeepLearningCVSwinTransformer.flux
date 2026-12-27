@@ -7,10 +7,10 @@
 use ListStdLib
 
 program (ExampleOfIADeepLearningCVSwinTransformer) {
-      println("=== Algoritmo: Swin Transformer Shifted Window ===")
-      mut as int64: windowSize = 7
-      mut as int64: shiftAmount = windowSize /i 2
-      println("1. Tamanho da janela local: " + windowSize)
-      println("2. Deslocamento ciclico (cyclic shift): " + shiftAmount)
-      println("Teste concluido com sucesso.")
+   println("=== Algoritmo: Swin Transformer Shifted Window ===")
+   mut as int64: windowSize = 7
+   mut as int64: shiftAmount = windowSize /i 2
+   println("1. Tamanho da janela local: " + windowSize)
+   println("2. Deslocamento ciclico (cyclic shift): " + shiftAmount)
+   println("Teste concluido com sucesso.")
 }

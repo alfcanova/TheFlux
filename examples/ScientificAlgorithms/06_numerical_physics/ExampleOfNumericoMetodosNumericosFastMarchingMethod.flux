@@ -7,14 +7,14 @@
 use ListStdLib
 
 program (ExampleOfNumericoMetodosNumericosFastMarchingMethod) {
-      println("==================================================")
-      println("  SciAlgo: Fast Marching Method")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Fast Marching Method")
+   println("==================================================")
 
-      mut as int64: t_prev = 10
-      mut as int64: cost = 5
-      mut as int64: t_arrival = t_prev + cost
+   mut as int64: t_prev = 10
+   mut as int64: cost = 5
+   mut as int64: t_arrival = t_prev + cost
 
-      println("1. Tempo de chegada da frente de onda FMM: " + t_arrival)
-      println("2. Fast Marching Method concluido com sucesso.")
+   println("1. Tempo de chegada da frente de onda FMM: " + t_arrival)
+   println("2. Fast Marching Method concluido com sucesso.")
 }

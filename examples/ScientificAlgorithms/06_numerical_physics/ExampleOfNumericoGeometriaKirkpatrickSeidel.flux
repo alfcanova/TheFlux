@@ -7,15 +7,15 @@
 use ListStdLib
 
 program (ExampleOfNumericoGeometriaKirkpatrickSeidel) {
-      println("==================================================")
-      println("  SciAlgo: Kirkpatrick-Seidel Algorithm")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Kirkpatrick-Seidel Algorithm")
+   println("==================================================")
 
-      mut as int64: x1 = 2
-      mut as int64: x2 = 8
-      mut as int64: x3 = 14
-      mut as int64: med_x = (x1 + x2 + x3) /i 3
+   mut as int64: x1 = 2
+   mut as int64: x2 = 8
+   mut as int64: x3 = 14
+   mut as int64: med_x = (x1 + x2 + x3) /i 3
 
-      println("1. Abscissa mediana para busca da ponte no fecho: " + med_x)
-      println("2. Kirkpatrick-Seidel Algorithm concluido com sucesso.")
+   println("1. Abscissa mediana para busca da ponte no fecho: " + med_x)
+   println("2. Kirkpatrick-Seidel Algorithm concluido com sucesso.")
 }

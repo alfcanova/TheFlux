@@ -7,12 +7,12 @@
 use ListStdLib
 
 program (ExampleOfIAGenerativaMaskedAutoencoder) {
-      println("=== Algoritmo: Masked Autoencoder ===")
-      mut as int64: totalPatches = 16
-      mut as int64: maskRatio = 75
-      mut as int64: visiblePatches = (totalPatches * (100 - maskRatio)) /i 100
-      mut as int64: maskedPatches = totalPatches - visiblePatches
-      println("1. Patches visiveis processados pelo encoder: " + visiblePatches)
-      println("2. Patches reconstruidos pelo decoder: " + maskedPatches)
-      println("Teste concluido com sucesso.")
+   println("=== Algoritmo: Masked Autoencoder ===")
+   mut as int64: totalPatches = 16
+   mut as int64: maskRatio = 75
+   mut as int64: visiblePatches = (totalPatches * (100 - maskRatio)) /i 100
+   mut as int64: maskedPatches = totalPatches - visiblePatches
+   println("1. Patches visiveis processados pelo encoder: " + visiblePatches)
+   println("2. Patches reconstruidos pelo decoder: " + maskedPatches)
+   println("Teste concluido com sucesso.")
 }

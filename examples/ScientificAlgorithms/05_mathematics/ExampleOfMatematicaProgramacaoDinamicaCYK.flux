@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaProgramacaoDinamicaCYK) {
-      println("==================================================")
-      println("  SciAlgo: CYK Context-Free Grammar Parser")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: CYK Context-Free Grammar Parser")
+   println("==================================================")
 
-      mut as int64: len_sentenca = 5
-      mut as int64: reconhecido = 1
+   mut as int64: len_sentenca = 5
+   mut as int64: reconhecido = 1
 
-      println("1. Parsing de sentenca de tamanho " + len_sentenca + " em forma de Chomsky (CNF)")
-      println("2. Pertencimento a linguagem reconhecido com sucesso: " + reconhecido)
-      println("3. CYK Algorithm concluido com sucesso.")
+   println("1. Parsing de sentenca de tamanho " + len_sentenca + " em forma de Chomsky (CNF)")
+   println("2. Pertencimento a linguagem reconhecido com sucesso: " + reconhecido)
+   println("3. CYK Algorithm concluido com sucesso.")
 }

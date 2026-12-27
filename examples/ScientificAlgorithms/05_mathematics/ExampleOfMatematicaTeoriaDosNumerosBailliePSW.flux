@@ -8,15 +8,15 @@
 use ListStdLib
 
 program (ExampleOfMatematicaTeoriaDosNumerosBailliePSW) {
-      println("==================================================")
-      println("  SciAlgo: Baillie-PSW Primality Verification")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Baillie-PSW Primality Verification")
+   println("==================================================")
 
-      mut as int64: n = 31
-      mut as int64: mr_base2_ok = 1
-      mut as int64: lucas_forte_ok = 1
+   mut as int64: n = 31
+   mut as int64: mr_base2_ok = 1
+   mut as int64: lucas_forte_ok = 1
 
-      println("1. Teste de Miller-Rabin base 2: " + mr_base2_ok)
-      println("2. Teste da sequencia forte de Lucas: " + lucas_forte_ok)
-      println("3. Baillie-PSW concluido com sucesso.")
+   println("1. Teste de Miller-Rabin base 2: " + mr_base2_ok)
+   println("2. Teste da sequencia forte de Lucas: " + lucas_forte_ok)
+   println("3. Baillie-PSW concluido com sucesso.")
 }

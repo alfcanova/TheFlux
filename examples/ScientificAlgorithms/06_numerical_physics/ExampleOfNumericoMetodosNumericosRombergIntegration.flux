@@ -7,14 +7,14 @@
 use ListStdLib
 
 program (ExampleOfNumericoMetodosNumericosRombergIntegration) {
-      println("==================================================")
-      println("  SciAlgo: Romberg Integration")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Romberg Integration")
+   println("==================================================")
 
-      mut as int64: t0 = 150
-      mut as int64: t1 = 160
-      mut as int64: r11 = (4 * t1 - t0) /i 3
+   mut as int64: t0 = 150
+   mut as int64: t1 = 160
+   mut as int64: r11 = (4 * t1 - t0) /i 3
 
-      println("1. Extrapolacao de Richardson R(1,1) de Romberg: " + r11)
-      println("2. Romberg Integration concluido com sucesso.")
+   println("1. Extrapolacao de Richardson R(1,1) de Romberg: " + r11)
+   println("2. Romberg Integration concluido com sucesso.")
 }

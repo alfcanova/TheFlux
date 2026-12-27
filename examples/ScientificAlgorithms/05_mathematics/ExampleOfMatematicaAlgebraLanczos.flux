@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaAlgebraLanczos) {
-      println("==================================================")
-      println("  SciAlgo: Lanczos Symmetric Tridiagonalization")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Lanczos Symmetric Tridiagonalization")
+   println("==================================================")
 
-      mut as int64: m = 5
-      mut as int64: autovalor_extremo = 18
+   mut as int64: m = 5
+   mut as int64: autovalor_extremo = 18
 
-      println("1. Tridiagonalizacao simetrica de ordem " + m)
-      println("2. Estimativa de autovalor extremo: " + autovalor_extremo)
-      println("3. Lanczos concluido com sucesso.")
+   println("1. Tridiagonalizacao simetrica de ordem " + m)
+   println("2. Estimativa de autovalor extremo: " + autovalor_extremo)
+   println("3. Lanczos concluido com sucesso.")
 }

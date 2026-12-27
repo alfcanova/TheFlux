@@ -1,19 +1,19 @@
 #L ==============================================================================
-#L TheFlux Tool: fluxlsp (v1.0.5)
+#L TheFlux Tool: fluxlsp (v1.1.0)
 #L Servidor de Linguagem (Language Server Protocol) e Suporte a IDEs
 #L Compativel com Visual Studio Code (JSON-RPC 2.0 / stdio) e Notepad++ (--xml)
 #L ==============================================================================
 
 function (lspPrintBanner) () as int64 {
       print("==============================================================================")
-      print("       TheFlux Language Server Protocol & IDE Support (v1.0.5)")
+      print("       TheFlux Language Server Protocol & IDE Support (v1.1.0)")
       print("       Servidor LSP Nativo para VS Code e Gerador Notepad++ UDL 2.1")
       print("==============================================================================")
       emit(nice, 0, "ok")
 }
 
 function (lspPrintHelp) () as int64 {
-      print("fluxlsp - Servidor LSP e Utilitario de Integracao com IDEs TheFlux (v1.0.5)")
+      print("fluxlsp - Servidor LSP e Utilitario de Integracao com IDEs TheFlux (v1.1.0)")
       print("")
       print("Sintaxe:")
       print("  fluxlsp [opcoes]")
@@ -40,7 +40,7 @@ function (lspPrintHelp) () as int64 {
 }
 
 function (lspPrintVersion) () as int64 {
-      print("fluxlsp version 1.0.5 (TheFlux Language Server Protocol & IDE Support)")
+      print("fluxlsp version 1.1.0 (TheFlux Language Server Protocol & IDE Support)")
       emit(nice, 0, "ok")
 }
 
@@ -419,7 +419,7 @@ function (lspComputeDiagnostics) (as string: text) as string {
 
                         route {
                               trlen > 0 ==> {
-                                    #L 1. Checagem de Indentacao Canônica (Multiplos de 6 espacos)
+                                    #L 1. Checagem de Indentacao Canônica (Multiplos de 3 espacos)
                                     mut as int64: sp = 0
                                     mut as int64: si = 1
                                     infinite {
@@ -436,9 +436,9 @@ function (lspComputeDiagnostics) (as string: text) as string {
                                           }
                                     }
                                     route {
-                                          sp % 6 != 0 ==> {
+                                          sp % 3 != 0 ==> {
                                                 mut as int64: lidx = li - 1
-                                                mut as string: d = "{\"range\":{\"start\":{\"line\":" + lidx + ",\"character\":0},\"end\":{\"line\":" + lidx + ",\"character\":" + sp + "}},\"severity\":2,\"code\":\"LSP_INDENT\",\"source\":\"fluxlsp\",\"message\":\"Indentacao canônica: use multiplos de 6 espacos (encontrado: " + sp + " espacos)\"}"
+                                                mut as string: d = "{\"range\":{\"start\":{\"line\":" + lidx + ",\"character\":0},\"end\":{\"line\":" + lidx + ",\"character\":" + sp + "}},\"severity\":2,\"code\":\"LSP_INDENT\",\"source\":\"fluxlsp\",\"message\":\"Indentacao canônica: use multiplos de 3 espacos (encontrado: " + sp + " espacos)\"}"
                                                 diag_items = stdListPushBack(diag_items, d)
                                           }
                                           _ ==> {}
@@ -729,7 +729,7 @@ function (lspFormatDocument) (as string: text) as string {
                   li > n_lines ==> { break }
                   _ ==> {
                         mut as string: line = "" + lines[li]
-                        #L 1. Substitui tabs por 6 espacos (fatias contiguas em vez de char-a-char)
+                        #L 1. Substitui tabs por 3 espacos (fatias contiguas em vez de char-a-char)
                         mut as list of string: nt_parts = []
                         mut as int64: nt_start = 1
                         mut as int64: llen = stdCollectionLength(line)
@@ -754,7 +754,7 @@ function (lspFormatDocument) (as string: text) as string {
                                                             }
                                                             _ ==> {}
                                                       }
-                                                      nt_parts = stdListPushBack(nt_parts, "      ")
+                                                      nt_parts = stdListPushBack(nt_parts, "   ")
                                                       nt_start = ti + 1
                                                 }
                                                 _ ==> {}
@@ -1110,7 +1110,7 @@ function (lspWriteXml) (as string: target_path) as int64 {
 
 function (lspGetInitializeCapabilities) () as string {
       mut as string: cap = "{\"capabilities\":{\"textDocumentSync\":1,\"hoverProvider\":true,\"completionProvider\":{\"resolveProvider\":false,\"triggerCharacters\":[\".\",\":\",\"#\"]},\"definitionProvider\":true,\"documentFormattingProvider\":true,\"documentSymbolProvider\":true}"
-      cap = cap + ",\"serverInfo\":{\"name\":\"fluxlsp\",\"version\":\"1.0.5\"}}"
+      cap = cap + ",\"serverInfo\":{\"name\":\"fluxlsp\",\"version\":\"1.1.0\"}}"
       emit(nice, cap, "ok")
 }
 

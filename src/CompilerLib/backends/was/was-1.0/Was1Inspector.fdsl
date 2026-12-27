@@ -1,0 +1,171 @@
+#L ==============================================================================
+#L TheFlux WebAssembly 1.0 Pure Engine (Was1)
+#L Modulo: Was1Inspector.fdsl
+#L Inspetor Estrutural e Relatorio de Diagnostico Wasm 1.0 (Developer's Guide + Ap. 7.4)
+#L ==============================================================================
+
+contract (Was1InspectorContract) {
+      op was1ScanInstrStats (as list of data: instrs, as map: stats) as map
+      op was1InspectModule (as map: mod, as int64: byte_size) as string
+}
+
+agent (CompilerLib) impl Was1InspectorContract {
+      op was1ScanInstrStats (as list of data: instrs, as map: stats) as map ==> {
+            mut as map: s = stats
+            mut as map: seen = s["seen_ops"]
+            mut as int64: n = stdCollectionLength(instrs)
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > n ==> { break }
+                        _ ==> {
+                              mut as map: ins = instrs[i]
+                              mut as string: op_nm = "" + ins["op"]
+                              mut as int64: op_b = was1MnemonicToOpcode(op_nm)
+                              s["total"] = (s["total"] as int64) + 1
+                              route {
+                                    op_b >= 0 and not stdMapContainsKey(seen, "" + op_b) ==> {
+                                          seen["" + op_b] = true
+                                          s["unique"] = (s["unique"] as int64) + 1
+                                    }
+                                    _ ==> {}
+                              }
+                              route {
+                                    op_nm == "block" or op_nm == "loop" ==> {
+                                          s["control"] = (s["control"] as int64) + 1
+                                          route {
+                                                not stdMapContainsKey(seen, "11") ==> {
+                                                      seen["11"] = true
+                                                      s["unique"] = (s["unique"] as int64) + 1
+                                                }
+                                                _ ==> {}
+                                          }
+                                          s["seen_ops"] = seen
+                                          s = was1ScanInstrStats(ins["a2"], s)
+                                          seen = s["seen_ops"]
+                                    }
+                                    op_nm == "if" ==> {
+                                          s["control"] = (s["control"] as int64) + 1
+                                          mut as list of data: e_br = ins["a3"]
+                                          route {
+                                                stdCollectionLength(e_br) > 0 and not stdMapContainsKey(seen, "5") ==> {
+                                                      seen["5"] = true
+                                                      s["unique"] = (s["unique"] as int64) + 1
+                                                }
+                                                _ ==> {}
+                                          }
+                                          route {
+                                                not stdMapContainsKey(seen, "11") ==> {
+                                                      seen["11"] = true
+                                                      s["unique"] = (s["unique"] as int64) + 1
+                                                }
+                                                _ ==> {}
+                                          }
+                                          s["seen_ops"] = seen
+                                          s = was1ScanInstrStats(ins["a2"], s)
+                                          s = was1ScanInstrStats(e_br, s)
+                                          seen = s["seen_ops"]
+                                    }
+                                    op_b >= 0 and op_b <= 17 ==> {
+                                          s["control"] = (s["control"] as int64) + 1
+                                    }
+                                    op_b >= 26 and op_b <= 36 ==> {
+                                          s["param_var"] = (s["param_var"] as int64) + 1
+                                    }
+                                    op_b >= 40 and op_b <= 64 ==> {
+                                          s["memory"] = (s["memory"] as int64) + 1
+                                    }
+                                    op_b == 65 or op_b == 66 or (op_b >= 69 and op_b <= 90) or (op_b >= 103 and op_b <= 138) ==> {
+                                          s["int_alu"] = (s["int_alu"] as int64) + 1
+                                    }
+                                    op_b == 67 or op_b == 68 or (op_b >= 91 and op_b <= 102) or (op_b >= 139 and op_b <= 166) ==> {
+                                          s["float_ieee"] = (s["float_ieee"] as int64) + 1
+                                    }
+                                    op_b >= 167 and op_b <= 191 ==> {
+                                          s["conversions"] = (s["conversions"] as int64) + 1
+                                    }
+                                    _ ==> {}
+                              }
+                              i = i + 1
+                        }
+                  }
+            }
+            s["seen_ops"] = seen
+            emit(nice, s, "ok")
+      }
+
+      op was1InspectModule (as map: mod, as int64: byte_size) as string ==> {
+            mut as list of data: p = []
+            p = stdListPushBack(p, "======================================================================\n")
+            p = stdListPushBack(p, "TheFlux WebAssembly 1.0 Inspector (W3C Release 1.0 — Sections 0..11)\n")
+            p = stdListPushBack(p, "======================================================================\n")
+            mut as string: mnm = "" + mod["name"]
+            route { mnm == "" ==> { mnm = "<anonymous>" } _ ==> {} }
+            p = stdListPushBack(p, "Module Name   : " + mnm + "\n")
+            p = stdListPushBack(p, "Binary Size   : " + byte_size + " bytes\n")
+
+            mut as list of data: ts = mod["types"]
+            mut as list of data: imps = mod["imports"]
+            mut as list of data: tbls = mod["tables"]
+            mut as list of data: mems = mod["memories"]
+            mut as list of data: globs = mod["globals"]
+            mut as list of data: exps = mod["exports"]
+            mut as list of data: els = mod["elems"]
+            mut as list of data: datas = mod["datas"]
+            mut as list of data: fns = mod["funcs"]
+
+            mut as map: stats = map{}
+            stats["total"] = 0
+            stats["unique"] = 0
+            stats["control"] = 0
+            stats["param_var"] = 0
+            stats["memory"] = 0
+            stats["int_alu"] = 0
+            stats["float_ieee"] = 0
+            stats["conversions"] = 0
+            stats["seen_ops"] = map{}
+
+            mut as int64: fi = 1
+            infinite {
+                  route {
+                        fi > stdCollectionLength(fns) ==> { break }
+                        _ ==> {
+                              mut as map: fn = fns[fi]
+                              stats = was1ScanInstrStats(fn["instrs"], stats)
+                              fi = fi + 1
+                        }
+                  }
+            }
+
+            p = stdListPushBack(p, "\n[Normative WebAssembly 1.0 Profile]\n")
+            p = stdListPushBack(p, "  - Standard Version                   : W3C Release 1.0 (172 Opcodes 0x00..0xBF)\n")
+            p = stdListPushBack(p, "  - Distinct 1.0 Opcodes Used          : " + (stats["unique"] as int64) + " / 172 (total_instrs=" + (stats["total"] as int64) + ")\n")
+            p = stdListPushBack(p, "  - Single funcref Table (<= 1)        : " + was3FeatStr(stdCollectionLength(tbls) > 0) + " (count=" + stdCollectionLength(tbls) + ")\n")
+            p = stdListPushBack(p, "  - Single 32-bit Linear Memory (<= 1) : " + was3FeatStr(stdCollectionLength(mems) > 0) + " (count=" + stdCollectionLength(mems) + ")\n")
+            p = stdListPushBack(p, "  - Start Function (Sec 8)             : " + was3FeatStr((mod["start_func"] as int64) >= 0) + "\n")
+            p = stdListPushBack(p, "  - Custom 'name' Section (Ap. 7.4)    : " + was3FeatStr(mod["emit_names"] == true) + "\n")
+
+            p = stdListPushBack(p, "\n[Instruction Family Breakdown]\n")
+            p = stdListPushBack(p, "  - Control & Structured Calls         : " + (stats["control"] as int64) + "\n")
+            p = stdListPushBack(p, "  - Parametric & Local/Global Vars     : " + (stats["param_var"] as int64) + "\n")
+            p = stdListPushBack(p, "  - 32-bit Linear Memory Ops           : " + (stats["memory"] as int64) + "\n")
+            p = stdListPushBack(p, "  - Integer ALU & Bitops (i32/i64)     : " + (stats["int_alu"] as int64) + "\n")
+            p = stdListPushBack(p, "  - IEEE 754-2019 Float Ops (f32/f64)  : " + (stats["float_ieee"] as int64) + "\n")
+            p = stdListPushBack(p, "  - Conversions & Reinterpretations    : " + (stats["conversions"] as int64) + "\n")
+
+            p = stdListPushBack(p, "\n[Module Sections Summary (Sections 1..11)]\n")
+            p = stdListPushBack(p, "  - Sec 1  (Type)                      : " + stdCollectionLength(ts) + "\n")
+            p = stdListPushBack(p, "  - Sec 2  (Import)                    : " + stdCollectionLength(imps) + "\n")
+            p = stdListPushBack(p, "  - Sec 3  (Function)                  : " + stdCollectionLength(fns) + "\n")
+            p = stdListPushBack(p, "  - Sec 4  (Table <= 1 funcref)        : " + stdCollectionLength(tbls) + "\n")
+            p = stdListPushBack(p, "  - Sec 5  (Memory <= 1 32-bit)        : " + stdCollectionLength(mems) + "\n")
+            p = stdListPushBack(p, "  - Sec 6  (Global)                    : " + stdCollectionLength(globs) + "\n")
+            p = stdListPushBack(p, "  - Sec 7  (Export)                    : " + stdCollectionLength(exps) + "\n")
+            p = stdListPushBack(p, "  - Sec 8  (Start)                     : " + (mod["start_func"] as int64) + "\n")
+            p = stdListPushBack(p, "  - Sec 9  (Active Element)            : " + stdCollectionLength(els) + "\n")
+            p = stdListPushBack(p, "  - Sec 10 (Code)                      : " + stdCollectionLength(fns) + "\n")
+            p = stdListPushBack(p, "  - Sec 11 (Active Data)               : " + stdCollectionLength(datas) + "\n")
+            p = stdListPushBack(p, "======================================================================\n")
+            emit(nice, was3JoinParts(p), "ok")
+      }
+}

@@ -1,0 +1,213 @@
+#L ==============================================================================
+#L TheFlux WebAssembly 3.0 Pure Engine (Was3)
+#L Modulo: Was3Inspector.fdsl
+#L Inspetor e Relatorio de Diagnostico Wasm 3.0 (WebAssembly Developer's Guide)
+#L ==============================================================================
+
+contract (Was3InspectorContract) {
+      op was3FeatStr (as data: v) as string
+      op was3DetectFeaturesInInstrs (as list of data: instrs, as map: feats) as map
+      op was3InspectModule (as map: mod, as int64: byte_size) as string
+}
+
+agent (CompilerLib) impl Was3InspectorContract {
+      op was3FeatStr (as data: v) as string ==> {
+            route {
+                  v == true ==> { emit(nice, "yes", "ok") }
+                  _ ==> { emit(nice, "no", "ok") }
+            }
+      }
+
+      op was3DetectFeaturesInInstrs (as list of data: instrs, as map: feats) as map ==> {
+            mut as map: f = feats
+            mut as int64: n = stdCollectionLength(instrs)
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > n ==> { break }
+                        _ ==> {
+                              mut as map: ins = instrs[i]
+                              mut as string: op_nm = "" + ins["op"]
+                              route {
+                                    op_nm == "return_call" or op_nm == "return_call_indirect" or op_nm == "return_call_ref" ==> {
+                                          f["tail_calls"] = true
+                                    }
+                                    op_nm == "call_ref" or op_nm == "ref.func" or op_nm == "ref.as_non_null" or op_nm == "br_on_null" or op_nm == "br_on_non_null" ==> {
+                                          f["typed_funcrefs"] = true
+                                    }
+                                    op_nm == "try_table" or op_nm == "try" or op_nm == "throw" or op_nm == "rethrow" or op_nm == "throw_ref" ==> {
+                                          f["exceptions"] = true
+                                          route {
+                                                op_nm == "try_table" ==> { f = was3DetectFeaturesInInstrs(ins["a3"], f) }
+                                                op_nm == "try" ==> {
+                                                      f = was3DetectFeaturesInInstrs(ins["a2"], f)
+                                                      mut as map: hm_fi = ins["a3"]
+                                                      mut as list of data: cs_fi = hm_fi["catches"]
+                                                      mut as int64: cfi = 1
+                                                      infinite {
+                                                            route {
+                                                                  cfi > stdCollectionLength(cs_fi) ==> { break }
+                                                                  _ ==> {
+                                                                        mut as map: cm_fi = cs_fi[cfi]
+                                                                        f = was3DetectFeaturesInInstrs(cm_fi["instrs"], f)
+                                                                        cfi = cfi + 1
+                                                                  }
+                                                            }
+                                                      }
+                                                      route {
+                                                            hm_fi["has_catch_all"] == true ==> { f = was3DetectFeaturesInInstrs(hm_fi["catch_all"], f) }
+                                                            _ ==> {}
+                                                      }
+                                                }
+                                                _ ==> {}
+                                          }
+                                    }
+                                    op_nm == "block" or op_nm == "loop" ==> {
+                                          f = was3DetectFeaturesInInstrs(ins["a2"], f)
+                                    }
+                                    op_nm == "if" ==> {
+                                          f = was3DetectFeaturesInInstrs(ins["a2"], f)
+                                          f = was3DetectFeaturesInInstrs(ins["a3"], f)
+                                    }
+                                    op_nm == "memory.copy" or op_nm == "memory.fill" or op_nm == "memory.init" or op_nm == "data.drop" ==> {
+                                          f["bulk_memory"] = true
+                                    }
+                                    _ ==> {
+                                          route {
+                                                was3GcSubOpcode(op_nm) >= 0 ==> { f["gc"] = true }
+                                                _ ==> {}
+                                          }
+                                          mut as int64: fd = was3SimdSubOpcode(op_nm)
+                                          route {
+                                                fd >= 256 ==> { f["simd"] = true; f["relaxed_simd"] = true }
+                                                fd >= 0 ==> { f["simd"] = true }
+                                                _ ==> {}
+                                          }
+                                    }
+                              }
+                              i = i + 1
+                        }
+                  }
+            }
+            emit(nice, f, "ok")
+      }
+
+      op was3InspectModule (as map: mod, as int64: byte_size) as string ==> {
+            mut as list of data: p = []
+            p = stdListPushBack(p, "======================================================================\n")
+            p = stdListPushBack(p, "TheFlux WebAssembly 3.0 Inspector (W3C Release 3.0)\n")
+            p = stdListPushBack(p, "======================================================================\n")
+            mut as string: mnm = "" + mod["name"]
+            route { mnm == "" ==> { mnm = "<anonymous>" } _ ==> {} }
+            p = stdListPushBack(p, "Module Name   : " + mnm + "\n")
+            p = stdListPushBack(p, "Binary Size   : " + byte_size + " bytes\n")
+
+            mut as map: feats = map{}
+            feats["memory64"] = false
+            feats["multi_memory"] = false
+            feats["gc"] = false
+            feats["tail_calls"] = false
+            feats["typed_funcrefs"] = false
+            feats["exceptions"] = false
+            feats["extended_const"] = false
+            feats["simd"] = false
+            feats["relaxed_simd"] = false
+            feats["bulk_memory"] = false
+
+            mut as list of data: mems = mod["memories"]
+            route { stdCollectionLength(mems) > 1 ==> { feats["multi_memory"] = true } _ ==> {} }
+            mut as int64: mi = 1
+            infinite {
+                  route {
+                        mi > stdCollectionLength(mems) ==> { break }
+                        _ ==> {
+                              mut as map: m_entry = mems[mi]
+                              route { m_entry["is_64"] == true ==> { feats["memory64"] = true } _ ==> {} }
+                              mi = mi + 1
+                        }
+                  }
+            }
+            mut as list of data: fts = mod["flat_types"]
+            mut as int64: ti = 1
+            infinite {
+                  route {
+                        ti > stdCollectionLength(fts) ==> { break }
+                        _ ==> {
+                              mut as map: t_entry = fts[ti]
+                              mut as string: tk = "" + t_entry["kind"]
+                              route { tk == "struct" or tk == "array" ==> { feats["gc"] = true } _ ==> {} }
+                              ti = ti + 1
+                        }
+                  }
+            }
+            mut as list of data: imps = mod["imports"]
+            mut as list of data: tbls = mod["tables"]
+            mut as list of data: tags = mod["tags"]
+            mut as list of data: exps = mod["exports"]
+            mut as list of data: datas = mod["datas"]
+            route { stdCollectionLength(tags) > 0 ==> { feats["exceptions"] = true } _ ==> {} }
+            route { stdCollectionLength(datas) > 0 ==> { feats["bulk_memory"] = true } _ ==> {} }
+            mut as list of data: globs = mod["globals"]
+            mut as int64: gi = 1
+            infinite {
+                  route {
+                        gi > stdCollectionLength(globs) ==> { break }
+                        _ ==> {
+                              mut as map: g_entry = globs[gi]
+                              mut as list of data: g_init = g_entry["init_expr"]
+                              route { stdCollectionLength(g_init) > 1 ==> { feats["extended_const"] = true } _ ==> {} }
+                              gi = gi + 1
+                        }
+                  }
+            }
+            mut as list of data: fns = mod["funcs"]
+            mut as int64: fi = 1
+            infinite {
+                  route {
+                        fi > stdCollectionLength(fns) ==> { break }
+                        _ ==> {
+                              mut as map: fn_entry = fns[fi]
+                              feats = was3DetectFeaturesInInstrs(fn_entry["instrs"], feats)
+                              fi = fi + 1
+                        }
+                  }
+            }
+
+            p = stdListPushBack(p, "\n[Active WebAssembly 3.0 Capabilities]\n")
+            p = stdListPushBack(p, "  - Memory64 (64-bit Linear Addressing) : " + was3FeatStr(feats["memory64"]) + "\n")
+            p = stdListPushBack(p, "  - Multi-Memory (Isolated Pages)       : " + was3FeatStr(feats["multi_memory"]) + "\n")
+            p = stdListPushBack(p, "  - Wasm GC (rec/sub/struct/array/i31)  : " + was3FeatStr(feats["gc"]) + "\n")
+            p = stdListPushBack(p, "  - Tail Calls (return_call*)           : " + was3FeatStr(feats["tail_calls"]) + "\n")
+            p = stdListPushBack(p, "  - Typed Function References (call_ref): " + was3FeatStr(feats["typed_funcrefs"]) + "\n")
+            p = stdListPushBack(p, "  - Exception Handling (tag/try_table)  : " + was3FeatStr(feats["exceptions"]) + "\n")
+            p = stdListPushBack(p, "  - Extended Constant Expressions       : " + was3FeatStr(feats["extended_const"]) + "\n")
+            p = stdListPushBack(p, "  - 128-bit SIMD & Relaxed SIMD         : " + was3FeatStr(feats["simd"]) + " (relaxed=" + was3FeatStr(feats["relaxed_simd"]) + ")\n")
+            p = stdListPushBack(p, "  - Bulk Memory & DataCount             : " + was3FeatStr(feats["bulk_memory"]) + "\n")
+
+            p = stdListPushBack(p, "\n[Module Structure Summary]\n")
+            p = stdListPushBack(p, "  - Types (incl. GC subtypes) : " + stdCollectionLength(fts) + "\n")
+            p = stdListPushBack(p, "  - Imports                   : " + stdCollectionLength(imps) + "\n")
+            p = stdListPushBack(p, "  - Functions (Local)         : " + stdCollectionLength(fns) + "\n")
+            p = stdListPushBack(p, "  - Tables                    : " + stdCollectionLength(tbls) + "\n")
+            p = stdListPushBack(p, "  - Memories                  : " + stdCollectionLength(mems) + "\n")
+            mi = 1
+            infinite {
+                  route {
+                        mi > stdCollectionLength(mems) ==> { break }
+                        _ ==> {
+                              mut as map: m = mems[mi]
+                              mut as string: arch = "i32 (32-bit)"
+                              route { m["is_64"] == true ==> { arch = "i64 (64-bit Memory64)" } _ ==> {} }
+                              p = stdListPushBack(p, "      * mem[" + (mi - 1) + "] : " + arch + ", min=" + (m["min"] as int64) + " pages\n")
+                              mi = mi + 1
+                        }
+                  }
+            }
+            p = stdListPushBack(p, "  - Exception Tags (Sec 13)   : " + stdCollectionLength(tags) + "\n")
+            p = stdListPushBack(p, "  - Globals                   : " + stdCollectionLength(globs) + "\n")
+            p = stdListPushBack(p, "  - Exports                   : " + stdCollectionLength(exps) + "\n")
+            p = stdListPushBack(p, "  - Data Segments             : " + stdCollectionLength(datas) + "\n")
+            p = stdListPushBack(p, "======================================================================\n")
+            emit(nice, was3JoinParts(p), "ok")
+      }
+}

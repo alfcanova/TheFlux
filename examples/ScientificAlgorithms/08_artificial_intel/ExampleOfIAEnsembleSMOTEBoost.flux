@@ -7,11 +7,11 @@
 use ListStdLib
 
 program (ExampleOfIAEnsembleSMOTEBoost) {
-      println("=== Algoritmo: SMOTEBoost ===")
-      mut as int64: sampleMin = 20
-      mut as int64: neighborMin = 26
-      mut as int64: lambdaInterp = 50
-      mut as int64: syntheticPoint = sampleMin + ((neighborMin - sampleMin) * lambdaInterp) /i 100
-      println("1. Amostra sintetica gerada via SMOTE: " + syntheticPoint)
-      println("Teste concluido com sucesso.")
+   println("=== Algoritmo: SMOTEBoost ===")
+   mut as int64: sampleMin = 20
+   mut as int64: neighborMin = 26
+   mut as int64: lambdaInterp = 50
+   mut as int64: syntheticPoint = sampleMin + ((neighborMin - sampleMin) * lambdaInterp) /i 100
+   println("1. Amostra sintetica gerada via SMOTE: " + syntheticPoint)
+   println("Teste concluido com sucesso.")
 }

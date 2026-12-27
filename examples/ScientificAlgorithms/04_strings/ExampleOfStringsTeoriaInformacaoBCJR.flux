@@ -8,16 +8,16 @@
 use ListStdLib
 
 program (ExampleOfStringsTeoriaInformacaoBCJR) {
-      println("==================================================")
-      println("  SciAlgo: BCJR MAP Trellis Decoding")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: BCJR MAP Trellis Decoding")
+   println("==================================================")
 
-      mut as int64: estados = 4
-      mut as int64: instantes = 8
-      mut as int64: llr_saida = 45
+   mut as int64: estados = 4
+   mut as int64: instantes = 8
+   mut as int64: llr_saida = 45
 
-      println("1. Trellis convolucional: " + estados + " estados, " + instantes + " etapas")
-      println("2. Metricas forward (alpha) e backward (beta) combinadas")
-      println("3. Log-Likelihood Ratio (LLR) estimado: " + llr_saida)
-      println("4. BCJR concluido com sucesso.")
+   println("1. Trellis convolucional: " + estados + " estados, " + instantes + " etapas")
+   println("2. Metricas forward (alpha) e backward (beta) combinadas")
+   println("3. Log-Likelihood Ratio (LLR) estimado: " + llr_saida)
+   println("4. BCJR concluido com sucesso.")
 }

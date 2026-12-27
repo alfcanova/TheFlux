@@ -8,11 +8,11 @@
 use ListStdLib
 
 program (ExampleOfMatematicaAlgebraCantorZassenhaus) {
-      println("==================================================")
-      println("  SciAlgo: Cantor-Zassenhaus Factorization")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Cantor-Zassenhaus Factorization")
+   println("==================================================")
 
-      mut as int64: divisao_igual_grau = 1
-      println("1. Separacao de raizes com GCD(a(x)^{(p^d-1)/2} - 1, f(x)): " + divisao_igual_grau)
-      println("2. Cantor-Zassenhaus concluido com sucesso.")
+   mut as int64: divisao_igual_grau = 1
+   println("1. Separacao de raizes com GCD(a(x)^{(p^d-1)/2} - 1, f(x)): " + divisao_igual_grau)
+   println("2. Cantor-Zassenhaus concluido com sucesso.")
 }

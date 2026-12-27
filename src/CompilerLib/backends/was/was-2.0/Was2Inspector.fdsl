@@ -1,0 +1,165 @@
+#L ==============================================================================
+#L TheFlux WebAssembly 2.0 Pure Engine (Was2)
+#L Modulo: Was2Inspector.fdsl
+#L Inspetor e Relatorio de Diagnostico Wasm 2.0 (WebAssembly Developer's Guide)
+#L ==============================================================================
+
+contract (Was2InspectorContract) {
+      op was2ScanFeaturesInInstrs (as map: mod, as list of data: instrs, as map: feats) as map
+      op was2InspectModule (as map: mod, as int64: byte_size) as string
+}
+
+agent (CompilerLib) impl Was2InspectorContract {
+      op was2ScanFeaturesInInstrs (as map: mod, as list of data: instrs, as map: feats) as map ==> {
+            mut as map: f = feats
+            mut as map: seen_simd = f["simd_map"]
+            mut as int64: n = stdCollectionLength(instrs)
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > n ==> { break }
+                        _ ==> {
+                              mut as map: ins = instrs[i]
+                              mut as string: op_nm = "" + ins["op"]
+                              route {
+                                    op_nm == "block" or op_nm == "loop" ==> {
+                                          mut as map: ar = was2BlockArity(mod, "" + ins["a1"])
+                                          route { (ar["params"] as int64) > 0 or (ar["results"] as int64) > 1 ==> { f["multivalue"] = true } _ ==> {} }
+                                          f = was2ScanFeaturesInInstrs(mod, ins["a2"], f)
+                                          seen_simd = f["simd_map"]
+                                    }
+                                    op_nm == "if" ==> {
+                                          mut as map: ar = was2BlockArity(mod, "" + ins["a1"])
+                                          route { (ar["params"] as int64) > 0 or (ar["results"] as int64) > 1 ==> { f["multivalue"] = true } _ ==> {} }
+                                          f = was2ScanFeaturesInInstrs(mod, ins["a2"], f)
+                                          f = was2ScanFeaturesInInstrs(mod, ins["a3"], f)
+                                          seen_simd = f["simd_map"]
+                                    }
+                                    op_nm == "memory.init" or op_nm == "data.drop" or op_nm == "memory.copy" or op_nm == "memory.fill" ==> {
+                                          f["bulk_memory"] = true
+                                    }
+                                    op_nm == "table.get" or op_nm == "table.set" or op_nm == "table.init" or op_nm == "elem.drop" or op_nm == "table.copy" or op_nm == "table.grow" or op_nm == "table.size" or op_nm == "table.fill" or op_nm == "ref.null" or op_nm == "ref.is_null" or op_nm == "ref.func" or op_nm == "select_t" ==> {
+                                          f["reftypes"] = true
+                                    }
+                                    op_nm == "i32.extend8_s" or op_nm == "i32.extend16_s" or op_nm == "i64.extend8_s" or op_nm == "i64.extend16_s" or op_nm == "i64.extend32_s" ==> {
+                                          f["sign_ext"] = true
+                                    }
+                                    _ ==> {
+                                          mut as int64: fc = was2FcSubOpcode(op_nm)
+                                          route { fc >= 0 and fc <= 7 ==> { f["trunc_sat"] = true } _ ==> {} }
+                                          mut as int64: fd = was2SimdSubOpcode(op_nm)
+                                          route {
+                                                fd >= 0 ==> {
+                                                      f["simd"] = true
+                                                      route {
+                                                            not stdMapContainsKey(seen_simd, "" + fd) ==> {
+                                                                  seen_simd["" + fd] = true
+                                                                  f["simd_unique"] = (f["simd_unique"] as int64) + 1
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                      f["simd_total"] = (f["simd_total"] as int64) + 1
+                                                }
+                                                _ ==> {}
+                                          }
+                                    }
+                              }
+                              i = i + 1
+                        }
+                  }
+            }
+            f["simd_map"] = seen_simd
+            emit(nice, f, "ok")
+      }
+
+      op was2InspectModule (as map: mod, as int64: byte_size) as string ==> {
+            mut as list of data: p = []
+            p = stdListPushBack(p, "======================================================================\n")
+            p = stdListPushBack(p, "TheFlux WebAssembly 2.0 Inspector (W3C Release 2.0)\n")
+            p = stdListPushBack(p, "======================================================================\n")
+            mut as string: mnm = "" + mod["name"]
+            route { mnm == "" ==> { mnm = "<anonymous>" } _ ==> {} }
+            p = stdListPushBack(p, "Module Name   : " + mnm + "\n")
+            p = stdListPushBack(p, "Binary Size   : " + byte_size + " bytes\n")
+
+            mut as map: feats = map{}
+            feats["simd"] = false
+            feats["simd_unique"] = 0
+            feats["simd_total"] = 0
+            feats["simd_map"] = map{}
+            feats["bulk_memory"] = (mod["has_datacount"] == true)
+            feats["multivalue"] = false
+            feats["reftypes"] = false
+            feats["multi_table"] = false
+            feats["trunc_sat"] = false
+            feats["sign_ext"] = false
+
+            mut as list of data: ts = mod["types"]
+            mut as list of data: imps = mod["imports"]
+            mut as list of data: tbls = mod["tables"]
+            mut as list of data: mems = mod["memories"]
+            mut as list of data: globs = mod["globals"]
+            mut as list of data: exps = mod["exports"]
+            mut as list of data: els = mod["elems"]
+            mut as list of data: datas = mod["datas"]
+            mut as list of data: fns = mod["funcs"]
+
+            route { stdCollectionLength(tbls) > 1 ==> { feats["multi_table"] = true; feats["reftypes"] = true } _ ==> {} }
+            mut as int64: ti = 1
+            infinite {
+                  route {
+                        ti > stdCollectionLength(ts) ==> { break }
+                        _ ==> {
+                              mut as map: td = ts[ti]
+                              mut as list of data: trs = td["results"]
+                              route { stdCollectionLength(trs) > 1 ==> { feats["multivalue"] = true } _ ==> {} }
+                              ti = ti + 1
+                        }
+                  }
+            }
+            mut as int64: fi = 1
+            infinite {
+                  route {
+                        fi > stdCollectionLength(fns) ==> { break }
+                        _ ==> {
+                              mut as map: fn = fns[fi]
+                              feats = was2ScanFeaturesInInstrs(mod, fn["instrs"], feats)
+                              fi = fi + 1
+                        }
+                  }
+            }
+
+            p = stdListPushBack(p, "\n[Active WebAssembly 2.0 Capabilities]\n")
+            p = stdListPushBack(p, "  - 128-bit SIMD (236 Vector Ops)       : " + was3FeatStr(feats["simd"]) + " (unique_ops=" + (feats["simd_unique"] as int64) + ", total=" + (feats["simd_total"] as int64) + ")\n")
+            p = stdListPushBack(p, "  - Bulk Memory & DataCount (Sec 12)    : " + was3FeatStr(feats["bulk_memory"]) + "\n")
+            p = stdListPushBack(p, "  - Multi-Value (Returns & Block Inputs): " + was3FeatStr(feats["multivalue"]) + "\n")
+            p = stdListPushBack(p, "  - Reference Types (funcref/externref) : " + was3FeatStr(feats["reftypes"]) + "\n")
+            p = stdListPushBack(p, "  - Multiple Tables                     : " + was3FeatStr(feats["multi_table"]) + "\n")
+            p = stdListPushBack(p, "  - Non-Trapping Float-to-Int (trunc_sat): " + was3FeatStr(feats["trunc_sat"]) + "\n")
+            p = stdListPushBack(p, "  - Sign-Extension Ops (extend8/16/32_s): " + was3FeatStr(feats["sign_ext"]) + "\n")
+
+            p = stdListPushBack(p, "\n[Module Structure Summary]\n")
+            p = stdListPushBack(p, "  - Function Types            : " + stdCollectionLength(ts) + "\n")
+            p = stdListPushBack(p, "  - Imports                   : " + stdCollectionLength(imps) + "\n")
+            p = stdListPushBack(p, "  - Functions (Local)         : " + stdCollectionLength(fns) + "\n")
+            p = stdListPushBack(p, "  - Tables                    : " + stdCollectionLength(tbls) + "\n")
+            mut as int64: tbi = 1
+            infinite {
+                  route {
+                        tbi > stdCollectionLength(tbls) ==> { break }
+                        _ ==> {
+                              mut as map: tb = tbls[tbi]
+                              p = stdListPushBack(p, "      * table[" + (tbi - 1) + "] : " + ("" + tb["ref_type"]) + ", min=" + (tb["min"] as int64) + "\n")
+                              tbi = tbi + 1
+                        }
+                  }
+            }
+            p = stdListPushBack(p, "  - Memories (<= 1 in 2.0)    : " + stdCollectionLength(mems) + " (32-bit)\n")
+            p = stdListPushBack(p, "  - Globals                   : " + stdCollectionLength(globs) + "\n")
+            p = stdListPushBack(p, "  - Exports                   : " + stdCollectionLength(exps) + "\n")
+            p = stdListPushBack(p, "  - Element Segments          : " + stdCollectionLength(els) + "\n")
+            p = stdListPushBack(p, "  - Data Segments             : " + stdCollectionLength(datas) + "\n")
+            p = stdListPushBack(p, "======================================================================\n")
+            emit(nice, was3JoinParts(p), "ok")
+      }
+}

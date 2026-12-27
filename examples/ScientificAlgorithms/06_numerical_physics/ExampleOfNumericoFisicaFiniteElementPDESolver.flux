@@ -7,14 +7,14 @@
 use ListStdLib
 
 program (ExampleOfNumericoFisicaFiniteElementPDESolver) {
-      println("==================================================")
-      println("  SciAlgo: Finite Element PDE Solver")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Finite Element PDE Solver")
+   println("==================================================")
 
-      mut as int64: body_force = 6
-      mut as int64: elem_len = 10
-      mut as int64: nodal_load = (body_force * elem_len) /i 2
+   mut as int64: body_force = 6
+   mut as int64: elem_len = 10
+   mut as int64: nodal_load = (body_force * elem_len) /i 2
 
-      println("1. Vetor de forcas nodais integradas FEM: " + nodal_load)
-      println("2. Finite Element PDE Solver concluido com sucesso.")
+   println("1. Vetor de forcas nodais integradas FEM: " + nodal_load)
+   println("2. Finite Element PDE Solver concluido com sucesso.")
 }

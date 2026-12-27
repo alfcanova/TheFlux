@@ -62,6 +62,7 @@ typedef struct {
     int64_t cp_len;
     int is_ascii;
     uint64_t head_sig;
+    uint64_t tail_sig;
     int64_t last_cp;
     size_t last_byte;
     uint64_t last_used;
@@ -71,15 +72,33 @@ typedef struct {
 static _Thread_local FluxUtf8Cursor g_utf8_cache[FLUX_UTF8_CACHE_SLOTS];
 static _Thread_local uint64_t g_utf8_lru_clock = 0;
 
+static inline void flux_utf8_compute_sigs(const char *p, size_t blen, uint64_t *hsig, uint64_t *tsig) {
+    uint64_t h = 0, t = 0;
+    size_t hcopy = blen < 8 ? blen : 8;
+    if (hcopy > 0) memcpy(&h, p, hcopy);
+    if (blen > 0) {
+        size_t tcopy = blen < 8 ? blen : 8;
+        memcpy(&t, p + (blen - tcopy), tcopy);
+    }
+    *hsig = h;
+    *tsig = t;
+}
+
 static FluxUtf8Cursor *flux_utf8_cursor_match(const char *p) {
-    if (!p || !flux_is_readable_ptr(p, 1)) return NULL;
+    if (!p) return NULL;
     for (int i = 0; i < FLUX_UTF8_CACHE_SLOTS; i++) {
         FluxUtf8Cursor *c = &g_utf8_cache[i];
         if (c->ptr == p) {
-            uint64_t hsig = 0;
-            size_t hcopy = c->byte_len < 8 ? c->byte_len : 8;
-            if (hcopy > 0) memcpy(&hsig, p, hcopy);
-            if (hsig == c->head_sig && flux_is_readable_ptr(p + c->byte_len, 1) && p[c->byte_len] == '\0') {
+            size_t blen = c->byte_len;
+            bool imm = flux_is_immortal_ptr(p, blen + 1);
+            if (!imm) {
+                size_t edge = blen < 8 ? blen : 8;
+                if (!flux_is_readable_ptr(p, edge > 0 ? edge : 1)) continue;
+                if (!flux_is_readable_ptr(p + (blen - edge), edge + 1)) continue;
+            }
+            uint64_t hsig = 0, tsig = 0;
+            flux_utf8_compute_sigs(p, blen, &hsig, &tsig);
+            if (hsig == c->head_sig && tsig == c->tail_sig && p[blen] == '\0') {
                 c->last_used = ++g_utf8_lru_clock;
                 return c;
             }
@@ -89,7 +108,7 @@ static FluxUtf8Cursor *flux_utf8_cursor_match(const char *p) {
 }
 
 static FluxUtf8Cursor *flux_utf8_cursor_populate(const char *p) {
-    if (!p || !flux_is_readable_ptr(p, 1)) return &g_utf8_cache[0];
+    if (!p || !flux_is_readable_ptr(p, 1)) return NULL;
     const unsigned char *u = (const unsigned char *)p;
     int64_t cp = 0;
     int ascii = 1;
@@ -108,9 +127,10 @@ static FluxUtf8Cursor *flux_utf8_cursor_populate(const char *p) {
         u++;
     }
     size_t blen = (size_t)(u - (const unsigned char *)p);
-    uint64_t hsig = 0;
-    size_t hcopy = blen < 8 ? blen : 8;
-    if (hcopy > 0) memcpy(&hsig, p, hcopy);
+    /* Validate with head_sig + tail_sig + trailing NUL so even malloc-backed
+     * strings (e.g., to_lower/to_upper/std_dsl) retain O(N) cursor lexing safely. */
+    uint64_t hsig = 0, tsig = 0;
+    flux_utf8_compute_sigs(p, blen, &hsig, &tsig);
 
     int victim = 0;
     uint64_t min_used = g_utf8_cache[0].last_used;
@@ -131,6 +151,7 @@ static FluxUtf8Cursor *flux_utf8_cursor_populate(const char *p) {
     slot->cp_len = cp;
     slot->is_ascii = ascii;
     slot->head_sig = hsig;
+    slot->tail_sig = tsig;
     slot->last_cp = 1;
     slot->last_byte = first_byte;
     slot->last_used = ++g_utf8_lru_clock;
@@ -151,55 +172,118 @@ int64_t flux_str_char_len(const char *s) {
         i++;
     }
     if (!u[i]) return cp;
-    return flux_utf8_cursor_populate(s)->cp_len;
+    FluxUtf8Cursor *slot = flux_utf8_cursor_populate(s);
+    if (slot) return slot->cp_len;
+    while (u[i]) {
+        if ((u[i] & 0xC0) != 0x80) cp++;
+        i++;
+    }
+    return cp;
+}
+
+static char *flux_str_slice_uncached(const char *p, int64_t s, int64_t e) {
+    const unsigned char *u = (const unsigned char *)p;
+    int64_t cur = 0;
+    size_t start_byte = 0;
+    size_t end_byte = 0;
+    int start_found = 0;
+    size_t pos = 0;
+    while (u[pos]) {
+        if ((u[pos] & 0xC0) != 0x80) {
+            cur++;
+            if (!start_found && cur == s) {
+                start_byte = pos;
+                start_found = 1;
+            } else if (start_found && e > 0 && cur > e) {
+                end_byte = pos;
+                break;
+            }
+        }
+        pos++;
+    }
+    if (!start_found) return flux_tls_str_dup("");
+    if (end_byte == 0) end_byte = pos;
+    if (start_byte >= end_byte) return flux_tls_str_dup("");
+    size_t len = end_byte - start_byte;
+    char *res = (char *)flux_tls_str_alloc(len + 1);
+    if (!res) return NULL;
+    memcpy(res, p + start_byte, len);
+    res[len] = '\0';
+    return res;
 }
 
 char *flux_str_slice(const char *p, int64_t s, int64_t e) {
     if (!p || !flux_is_readable_ptr(p, 1)) return flux_tls_str_dup("");
     if (s <= 0 && e <= 0 && s == e) return flux_tls_str_dup("");
     if (s < 1) s = 1;
-    int64_t total_cp = flux_str_char_len(p);
-    if (e <= 0 || e > total_cp) e = total_cp;
-    if (s > e) return flux_tls_str_dup("");
+    if (e > 0 && s > e) return flux_tls_str_dup("");
 
-    /* Fast direct scan for short offsets without cache overhead */
+    /* Single-pass fast path: ASCII <= 64 bytes (handles any e), or UTF-8 with s,e <= 64 */
     if (s <= 64 && e <= 64) {
         const unsigned char *u = (const unsigned char *)p;
-        int64_t cur = 0;
-        while (*u) {
-            if ((*u & 0xC0) != 0x80) {
-                cur++;
-                if (cur == s) break;
-            }
-            u++;
+        size_t i = 0;
+        int ascii = 1;
+        while (i < 64 && u[i]) {
+            if (u[i] >= 0x80) { ascii = 0; break; }
+            i++;
         }
-        if (!*u) return flux_tls_str_dup("");
-        size_t start_byte = (size_t)(u - (const unsigned char *)p);
-        while (*u) {
-            if ((*u & 0xC0) != 0x80) {
-                if (cur > e) break;
-                cur++;
-            }
-            u++;
+        if ((e > 0 && (e < (int64_t)i || (e == (int64_t)i && (!u[i] || (u[i] & 0xC0) != 0x80)))) || (ascii && !u[i])) {
+            int64_t total = (int64_t)i;
+            int64_t ee = (e <= 0 || e > total) ? total : e;
+            if (s > ee) return flux_tls_str_dup("");
+            size_t start_byte = (size_t)(s - 1);
+            size_t len = (size_t)(ee - s + 1);
+            char *res = (char *)flux_tls_str_alloc(len + 1);
+            if (!res) return NULL;
+            memcpy(res, p + start_byte, len);
+            res[len] = '\0';
+            return res;
         }
-        size_t end_byte = (size_t)(u - (const unsigned char *)p);
-        if (start_byte >= end_byte) return flux_tls_str_dup("");
-        size_t len = end_byte - start_byte;
-        char *res = (char *)flux_tls_str_alloc(len + 1);
-        if (!res) return NULL;
-        memcpy(res, p + start_byte, len);
-        res[len] = '\0';
-        return res;
+        if (e > 0) {
+            /* Guaranteed here: e > i (since e <= i took the ASCII fast path above) */
+            int64_t cur = (int64_t)i;
+            size_t start_byte = 0;
+            size_t end_byte = 0;
+            int start_found = 0;
+            if (s <= cur) {
+                start_byte = (size_t)(s - 1);
+                start_found = 1;
+            }
+            size_t pos = i;
+            while (u[pos]) {
+                if ((u[pos] & 0xC0) != 0x80) {
+                    cur++;
+                    if (!start_found && cur == s) {
+                        start_byte = pos;
+                        start_found = 1;
+                    } else if (start_found && cur > e) {
+                        end_byte = pos;
+                        break;
+                    }
+                }
+                pos++;
+            }
+            if (!start_found) return flux_tls_str_dup("");
+            if (end_byte == 0) end_byte = pos;
+            if (start_byte >= end_byte) return flux_tls_str_dup("");
+            size_t len = end_byte - start_byte;
+            char *res = (char *)flux_tls_str_alloc(len + 1);
+            if (!res) return NULL;
+            memcpy(res, p + start_byte, len);
+            res[len] = '\0';
+            return res;
+        }
     }
 
     FluxUtf8Cursor *c = flux_utf8_cursor_match(p);
     if (!c) {
         c = flux_utf8_cursor_populate(p);
     }
-
-    if (s > c->cp_len) return flux_tls_str_dup("");
-    if (e > c->cp_len) e = c->cp_len;
-    if (s > e) return flux_tls_str_dup("");
+    if (!c) {
+        return flux_str_slice_uncached(p, s, e);
+    }
+    if (e <= 0 || e > c->cp_len) e = c->cp_len;
+    if (s > c->cp_len || s > e) return flux_tls_str_dup("");
 
     size_t start_byte = 0;
     size_t end_byte = 0;

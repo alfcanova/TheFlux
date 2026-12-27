@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaProgramacaoDinamicaDigitDP) {
-      println("==================================================")
-      println("  SciAlgo: Digit DP Constraint Counting")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Digit DP Constraint Counting")
+   println("==================================================")
 
-      mut as int64: digitos = 6
-      mut as int64: contagem_validos = 1450
+   mut as int64: digitos = 6
+   mut as int64: contagem_validos = 1450
 
-      println("1. Avaliando prefixos de digitos com flag tight: " + digitos)
-      println("2. Numeros no intervalo que satisfazem a propriedade: " + contagem_validos)
-      println("3. Digit DP concluido com sucesso.")
+   println("1. Avaliando prefixos de digitos com flag tight: " + digitos)
+   println("2. Numeros no intervalo que satisfazem a propriedade: " + contagem_validos)
+   println("3. Digit DP concluido com sucesso.")
 }

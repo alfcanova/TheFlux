@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaProgramacaoDinamicaHeldKarpTSP) {
-      println("==================================================")
-      println("  SciAlgo: Held-Karp Traveling Salesperson DP")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Held-Karp Traveling Salesperson DP")
+   println("==================================================")
 
-      mut as int64: n_cidades = 4
-      mut as int64: custo_min_tour = 35
+   mut as int64: n_cidades = 4
+   mut as int64: custo_min_tour = 35
 
-      println("1. Resolvendo TSP exato para " + n_cidades + " cidades via subconjuntos (bitmask)")
-      println("2. Custo do ciclo hamiltoniano de menor custo: " + custo_min_tour)
-      println("3. Held-Karp TSP DP concluido com sucesso.")
+   println("1. Resolvendo TSP exato para " + n_cidades + " cidades via subconjuntos (bitmask)")
+   println("2. Custo do ciclo hamiltoniano de menor custo: " + custo_min_tour)
+   println("3. Held-Karp TSP DP concluido com sucesso.")
 }

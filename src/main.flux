@@ -1,7 +1,7 @@
 #L ==============================================================================
 #L TheFlux Native Compiler: Entrypoint
 #L Arquivo: src/main.flux
-#L Versao: 1.0.5
+#L Versao: 1.1.0
 #L ==============================================================================
 
 use RuntimeStdLib
@@ -13,11 +13,16 @@ program (Main) {
 
       route {
             n_args < 1 ==> {
-                  print("TheFlux Compiler v1.0.5")
+                  print("TheFlux Compiler v1.1.0")
                   print("Usage: fluxc [options] <input.flux>")
                   print("Options:")
                   print("  --version, -v               Display compiler version")
-                  print("  --target <target>           Target backend (in, vm, vmr, llvm, wat, wasm)")
+                  print("  --target <target>           Target backend (in, vm, vmr, llvm, wat-1.0, was-1.0, wat-2.0, was-2.0, wat-3.0, was-3.0)")
+                  print("  --was-version <version>     WebAssembly standard version: 1.0, 2.0 or 3.0 (default: 1.0)")
+                  print("  --was-profile <profile>     WebAssembly 3.0 profile: auto, full, linear, or deterministic (default: auto)")
+                  print("  --mvp-single-result         Enforce Wasm 1.0 historical MVP |results| <= 1")
+                  print("  --no-wasm-names             Omit WebAssembly 1.0/2.0/3.0 custom 'name' debug section")
+                  print("  --inspect                   Inspect generated WebAssembly 1.0/2.0/3.0 module sections & capabilities")
                   print("  -o, --output <path>         Output destination")
                   print("  --emit-ast                  Dump AST JSON")
                   print("  --emit-fmir                 Dump FMIR IR")
@@ -31,6 +36,11 @@ program (Main) {
                   mut as string: extra_args = ""
                   mut as string: target = "in"
                   mut as string: output_path = "out"
+                  mut as string: wasm_version = "1.0"
+                  mut as string: was_profile = "auto"
+                  mut as bool: flag_mvp_single = false
+                  mut as bool: flag_emit_names = true
+                  mut as bool: flag_inspect = false
                   mut as bool: flag_version = false
                   mut as bool: flag_no_run = false
                   mut as bool: flag_emit_ast = false
@@ -55,6 +65,29 @@ program (Main) {
                                                       i <= n_args ==> { target = "" + args[i] }
                                                       _ ==> {}
                                                 }
+                                          }
+                                          arg == "--was-version" or arg == "--was-std" or arg == "--wasm-version" or arg == "--wasm-std" ==> {
+                                                i = i + 1
+                                                route {
+                                                      i <= n_args ==> { wasm_version = "" + args[i] }
+                                                      _ ==> {}
+                                                }
+                                          }
+                                          arg == "--was-profile" or arg == "--wasm-profile" ==> {
+                                                i = i + 1
+                                                route {
+                                                      i <= n_args ==> { was_profile = "" + args[i] }
+                                                      _ ==> {}
+                                                }
+                                          }
+                                          arg == "--no-wasm-names" or arg == "--no-was-names" ==> {
+                                                flag_emit_names = false
+                                          }
+                                          arg == "--mvp-single-result" ==> {
+                                                flag_mvp_single = true
+                                          }
+                                          arg == "--inspect" ==> {
+                                                flag_inspect = true
                                           }
                                           arg == "-o" or arg == "--output" ==> {
                                                 i = i + 1
@@ -140,7 +173,7 @@ program (Main) {
 
                   route {
                         flag_version ==> {
-                              print("1.0.5")
+                              print("1.1.0")
                         }
                         explain_code != "" ==> {
                               mut as string: explanation = CompilerLib::diagnosticExplain(explain_code)
@@ -322,11 +355,12 @@ program (Main) {
                                           }
                                           route {
                                                 is_exemplos ==> {
-                                                      mut as list of data: ex_names = ["examples_in", "examples_lv", "examples_vm", "examples_vmr", "examples_was", "examples_wat", "exemplos_in", "exemplos_lv", "exemplos_vm", "exemplos_vmr", "exemplos_was", "exemplos_wat"]
+                                                      mut as list of data: ex_names = ["examples_was-1.0", "examples_was-2.0", "examples_was-3.0", "examples_wat-1.0", "examples_wat-2.0", "examples_wat-3.0", "exemplos_was-1.0", "exemplos_was-2.0", "exemplos_was-3.0", "exemplos_wat-1.0", "exemplos_wat-2.0", "exemplos_wat-3.0", "examples_in", "examples_lv", "examples_vm", "examples_vmr", "exemplos_in", "exemplos_lv", "exemplos_vm", "exemplos_vmr"]
+                                                      mut as int64: n_ex_names = stdCollectionLength(ex_names)
                                                       mut as int64: eni = 1
                                                       infinite {
                                                             route {
-                                                                  eni > 12 ==> { break }
+                                                                  eni > n_ex_names ==> { break }
                                                                   _ ==> {
                                                                         mut as string: enm = "" + ex_names[eni]
                                                                         mut as int64: enmlen = stdCollectionLength(enm)
@@ -366,6 +400,77 @@ program (Main) {
                                           route {
                                                 not vmr_res["success"] ==> { stdOsExit(1) }
                                                 _ ==> { stdOsExit(0) }
+                                          }
+                                    }
+                                    _ ==> {}
+                              }
+
+                              #L Execucao / validacao / inspecao direta para .wasm e .wat em alvos was*/wat*
+                              mut as bool: is_was_tgt = (target == "wat" or target == "wat-1.0" or target == "wat-2.0" or target == "wat-3.0" or target == "wat1" or target == "wat2" or target == "wat3" or target == "was" or target == "was-1.0" or target == "was-2.0" or target == "was-3.0" or target == "was1" or target == "was2" or target == "was3" or target == "wasm" or target == "wasm-1.0" or target == "wasm-2.0" or target == "wasm-3.0" or target == "wasm1" or target == "wasm2" or target == "wasm3")
+                              mut as bool: is_wasm_in = (in_len >= 5 and (input_file[(in_len - 4)..in_len] == ".wasm" or input_file[(in_len - 4)..in_len] == ".WASM"))
+                              mut as bool: is_wat_in = (in_len >= 4 and (input_file[(in_len - 3)..in_len] == ".wat" or input_file[(in_len - 3)..in_len] == ".WAT"))
+                              route {
+                                    is_was_tgt and (is_wasm_in or is_wat_in) ==> {
+                                          mut as string: direct_ver = wasm_version
+                                          route {
+                                                target == "wat-1.0" or target == "wat1" or target == "was-1.0" or target == "was1" or target == "wasm-1.0" or target == "wasm1" ==> { direct_ver = "1.0" }
+                                                target == "wat-2.0" or target == "wat2" or target == "was-2.0" or target == "was2" or target == "wasm-2.0" or target == "wasm2" ==> { direct_ver = "2.0" }
+                                                target == "wat-3.0" or target == "wat3" or target == "was-3.0" or target == "was3" or target == "wasm-3.0" or target == "wasm3" ==> { direct_ver = "3.0" }
+                                                _ ==> {}
+                                          }
+                                          mut as map: wopts = map{}
+                                          wopts["was_profile"] = was_profile
+                                          wopts["profile"] = was_profile
+                                          wopts["mvp_single_result"] = flag_mvp_single
+                                          route {
+                                                flag_inspect ==> {
+                                                      route {
+                                                            direct_ver == "2.0" ==> { print(Was2::inspectFile(input_file)) }
+                                                            direct_ver == "3.0" ==> { print(Was3::inspectFile(input_file)) }
+                                                            _ ==> { print(Was1::inspectFile(input_file)) }
+                                                      }
+                                                }
+                                                _ ==> {}
+                                          }
+                                          route {
+                                                flag_no_run ==> {
+                                                      mut as map: vr = map{}
+                                                      route {
+                                                            direct_ver == "2.0" ==> { vr = Was2::validateFile(input_file) }
+                                                            direct_ver == "3.0" ==> { vr = Was3::validateFile(input_file, was_profile) }
+                                                            _ ==> { vr = Was1::validateFileWithProfile(input_file, flag_mvp_single) }
+                                                      }
+                                                      route {
+                                                            vr["valid"] == true ==> { stdOsExit(0) }
+                                                            _ ==> {
+                                                                  mut as list of data: ves = []
+                                                                  route { stdMapContainsKey(vr, "errors") ==> { ves = vr["errors"] } _ ==> {} }
+                                                                  mut as int64: vk = 1
+                                                                  infinite {
+                                                                        route {
+                                                                              vk > stdCollectionLength(ves) ==> { break }
+                                                                              _ ==> { print("" + ves[vk]); vk = vk + 1 }
+                                                                        }
+                                                                  }
+                                                                  stdOsExit(1)
+                                                            }
+                                                      }
+                                                }
+                                                _ ==> {
+                                                      mut as map: rr = map{}
+                                                      route {
+                                                            direct_ver == "2.0" ==> { rr = Was2::runFile(input_file, wopts) }
+                                                            direct_ver == "3.0" ==> { rr = Was3::runFile(input_file, wopts) }
+                                                            _ ==> { rr = Was1::runFile(input_file, wopts) }
+                                                      }
+                                                      route {
+                                                            rr["success"] != true ==> {
+                                                                  route { stdMapContainsKey(rr, "error") ==> { print("" + rr["error"]) } _ ==> {} }
+                                                                  stdOsExit(1)
+                                                            }
+                                                            _ ==> { stdOsExit(0) }
+                                                      }
+                                                }
                                           }
                                     }
                                     _ ==> {}
@@ -419,9 +524,11 @@ program (Main) {
                                                             }
                                                             _ ==> {}
                                                       }
+                                                      mut as bool: target_is_was = (target == "was" or target == "was-1.0" or target == "was-2.0" or target == "was-3.0" or target == "was1" or target == "was2" or target == "was3" or target == "wasm" or target == "wasm-1.0" or target == "wasm-2.0" or target == "wasm-3.0" or target == "wasm1" or target == "wasm2" or target == "wasm3")
+                                                      mut as bool: target_is_wat = (target == "wat" or target == "wat-1.0" or target == "wat-2.0" or target == "wat-3.0" or target == "wat1" or target == "wat2" or target == "wat3")
                                                       route {
-                                                            flag_emit_wat and target != "wat" ==> {
-                                                                  mut as map: wat_res = CompilerLib::watCompileModule(fmir_mod, output_path)
+                                                            flag_emit_wat and not target_is_was and not target_is_wat ==> {
+                                                                  mut as map: wat_res = CompilerLib::watCompileModuleWithVersion(fmir_mod, output_path, wasm_version)
                                                             }
                                                             _ ==> {}
                                                       }
@@ -430,11 +537,33 @@ program (Main) {
                                                       mut as map: options = map{}
                                                       options["output"] = output_path
                                                       options["no_run"] = flag_no_run
+                                                      options["was_version"] = wasm_version
+                                                      options["wasm_version"] = wasm_version
+                                                      options["was_profile"] = was_profile
+                                                      options["profile"] = was_profile
+                                                      options["mvp_single_result"] = flag_mvp_single
+                                                      options["emit_names"] = flag_emit_names
+                                                      options["emit_wat"] = flag_emit_wat
+                                                      options["inspect"] = flag_inspect
 
                                                       mut as map: comp_res = CompilerLib::backendCompile(fmir_mod, target, options)
                                                       route {
                                                             not comp_res["success"] ==> {
                                                                   print("Compilation Error on target: " + target)
+                                                                  route {
+                                                                        stdMapContainsKey(comp_res, "errors") ==> {
+                                                                              mut as list of data: cerrs = comp_res["errors"]
+                                                                              mut as int64: ci = 1
+                                                                              infinite {
+                                                                                    route {
+                                                                                          ci > stdCollectionLength(cerrs) ==> { break }
+                                                                                          _ ==> { print("  - " + ("" + cerrs[ci])); ci = ci + 1 }
+                                                                                    }
+                                                                              }
+                                                                        }
+                                                                        _ ==> {}
+                                                                  }
+                                                                  route { stdMapContainsKey(comp_res, "error") ==> { print("" + comp_res["error"]) } _ ==> {} }
                                                                   stdOsExit(1)
                                                             }
                                                             _ ==> {}

@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaTeoriaDosNumerosCipollaAlgorithm) {
-      println("==================================================")
-      println("  SciAlgo: Cipolla's Quadratic Extension Algorithm")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Cipolla's Quadratic Extension Algorithm")
+   println("==================================================")
 
-      mut as int64: a_elemento = 3
-      mut as int64: raiz_extraida = 9
+   mut as int64: a_elemento = 3
+   mut as int64: raiz_extraida = 9
 
-      println("1. Elemento com discriminante nao residual quadratico: a=" + a_elemento)
-      println("2. Raiz obtida via anel quociente F_p[w]: " + raiz_extraida)
-      println("3. Cipolla Algorithm concluido com sucesso.")
+   println("1. Elemento com discriminante nao residual quadratico: a=" + a_elemento)
+   println("2. Raiz obtida via anel quociente F_p[w]: " + raiz_extraida)
+   println("3. Cipolla Algorithm concluido com sucesso.")
 }

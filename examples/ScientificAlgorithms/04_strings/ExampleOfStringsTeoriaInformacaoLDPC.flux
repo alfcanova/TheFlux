@@ -8,17 +8,17 @@
 use ListStdLib
 
 program (ExampleOfStringsTeoriaInformacaoLDPC) {
-      println("==================================================")
-      println("  SciAlgo: LDPC Tanner Graph & Belief Propagation")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: LDPC Tanner Graph & Belief Propagation")
+   println("==================================================")
 
-      mut as int64: nos_variavel = 12
-      mut as int64: nos_checagem = 6
-      mut as int64: iteracoes = 5
-      mut as int64: sindrome_zerada = 1
+   mut as int64: nos_variavel = 12
+   mut as int64: nos_checagem = 6
+   mut as int64: iteracoes = 5
+   mut as int64: sindrome_zerada = 1
 
-      println("1. Grafo de Tanner com " + nos_variavel + " variaveis e " + nos_checagem + " checagens")
-      println("2. Mensagens trocadas por Belief Propagation em " + iteracoes + " iteracoes")
-      println("3. Verificacao de sindrome atendida: " + sindrome_zerada)
-      println("4. LDPC concluido com sucesso.")
+   println("1. Grafo de Tanner com " + nos_variavel + " variaveis e " + nos_checagem + " checagens")
+   println("2. Mensagens trocadas por Belief Propagation em " + iteracoes + " iteracoes")
+   println("3. Verificacao de sindrome atendida: " + sindrome_zerada)
+   println("4. LDPC concluido com sucesso.")
 }

@@ -8,11 +8,11 @@
 use ListStdLib
 
 program (ExampleOfMatematicaProgramacaoDinamicaLagrangianRelaxation) {
-      println("==================================================")
-      println("  SciAlgo: DP Lagrangian Relaxation Dual Problem")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: DP Lagrangian Relaxation Dual Problem")
+   println("==================================================")
 
-      mut as int64: dual_bound = 48
-      println("1. Limite dual otimo estabelecido por relaxacao: " + dual_bound)
-      println("2. Lagrangian Relaxation concluido com sucesso.")
+   mut as int64: dual_bound = 48
+   println("1. Limite dual otimo estabelecido por relaxacao: " + dual_bound)
+   println("2. Lagrangian Relaxation concluido com sucesso.")
 }

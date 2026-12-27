@@ -95,30 +95,30 @@ v2 = v2 ^ 255
 
 mut as int64: fRound = 1
 infinite (fRound <= 4) {
-      mut as int64: f_v0 = (v0 + v1) /r 4294967296
-      mut as int64: f_rol_v1 = ((v1 << 5) & 4294967295) | (v1 >> 27)
-      mut as int64: f_v1 = (f_rol_v1 ^ f_v0) & 4294967295
-      f_v0 = ((f_v0 << 16) & 4294967295) | (f_v0 >> 16)
+   mut as int64: f_v0 = (v0 + v1) /r 4294967296
+   mut as int64: f_rol_v1 = ((v1 << 5) & 4294967295) | (v1 >> 27)
+   mut as int64: f_v1 = (f_rol_v1 ^ f_v0) & 4294967295
+   f_v0 = ((f_v0 << 16) & 4294967295) | (f_v0 >> 16)
 
-      mut as int64: f_v2 = (v2 + v3) /r 4294967296
-      mut as int64: f_rol_v3 = ((v3 << 8) & 4294967295) | (v3 >> 24)
-      mut as int64: f_v3 = (f_rol_v3 ^ f_v2) & 4294967295
+   mut as int64: f_v2 = (v2 + v3) /r 4294967296
+   mut as int64: f_rol_v3 = ((v3 << 8) & 4294967295) | (v3 >> 24)
+   mut as int64: f_v3 = (f_rol_v3 ^ f_v2) & 4294967295
 
-      f_v0 = (f_v0 + f_v3) /r 4294967296
-      mut as int64: f_rol_v3_2 = ((f_v3 << 7) & 4294967295) | (f_v3 >> 25)
-      f_v3 = (f_rol_v3_2 ^ f_v0) & 4294967295
+   f_v0 = (f_v0 + f_v3) /r 4294967296
+   mut as int64: f_rol_v3_2 = ((f_v3 << 7) & 4294967295) | (f_v3 >> 25)
+   f_v3 = (f_rol_v3_2 ^ f_v0) & 4294967295
 
-      f_v2 = (f_v2 + f_v1) /r 4294967296
-      mut as int64: f_rol_v1_2 = ((f_v1 << 13) & 4294967295) | (f_v1 >> 19)
-      f_v1 = (f_rol_v1_2 ^ f_v2) & 4294967295
-      f_v2 = ((f_v2 << 16) & 4294967295) | (f_v2 >> 16)
+   f_v2 = (f_v2 + f_v1) /r 4294967296
+   mut as int64: f_rol_v1_2 = ((f_v1 << 13) & 4294967295) | (f_v1 >> 19)
+   f_v1 = (f_rol_v1_2 ^ f_v2) & 4294967295
+   f_v2 = ((f_v2 << 16) & 4294967295) | (f_v2 >> 16)
 
-      v0 = f_v0
-      v1 = f_v1
-      v2 = f_v2
-      v3 = f_v3
+   v0 = f_v0
+   v1 = f_v1
+   v2 = f_v2
+   v3 = f_v3
 
-      fRound = fRound + 1
+   fRound = fRound + 1
 }
 
 #L Tag gerada = v1 ^ v3
@@ -133,10 +133,10 @@ println("   SipHash Tag: " + sipTag)
 mut as bool: isMatch = (sipTag == 1245708350)
 
 route {
-      isMatch ==> {
-            println("   SUCESSO: Funcao pseudoaleatoria SipHash-2-4 validada perfeitamente!")
-      }
-      _ ==> {
-            println("   FALHA: Divergencia na avaliacao do SipHash!")
-      }
+   isMatch ==> {
+      println("   SUCESSO: Funcao pseudoaleatoria SipHash-2-4 validada perfeitamente!")
+   }
+   _ ==> {
+      println("   FALHA: Divergencia na avaliacao do SipHash!")
+   }
 }

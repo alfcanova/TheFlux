@@ -8,15 +8,15 @@
 use ListStdLib
 
 program (ExampleOfStringsCompressaoDEFLATE) {
-      println("==================================================")
-      println("  SciAlgo: DEFLATE Dual-Stage Compression")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: DEFLATE Dual-Stage Compression")
+   println("==================================================")
 
-      mut as int64: lit_count = 120
-      mut as int64: match_count = 45
-      mut as int64: huffman_tree_nodes = 286
+   mut as int64: lit_count = 120
+   mut as int64: match_count = 45
+   mut as int64: huffman_tree_nodes = 286
 
-      println("1. Etapa LZ77: " + lit_count + " literais, " + match_count + " matches")
-      println("2. Etapa Huffman: arvore dinamica de " + huffman_tree_nodes + " simbolos")
-      println("3. DEFLATE concluido com sucesso.")
+   println("1. Etapa LZ77: " + lit_count + " literais, " + match_count + " matches")
+   println("2. Etapa Huffman: arvore dinamica de " + huffman_tree_nodes + " simbolos")
+   println("3. DEFLATE concluido com sucesso.")
 }

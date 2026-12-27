@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaTeoriaDosNumerosPollardPMinus1) {
-      println("==================================================")
-      println("  SciAlgo: Pollard's p - 1 Factoring Algorithm")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Pollard's p - 1 Factoring Algorithm")
+   println("==================================================")
 
-      mut as int64: n = 540143
-      mut as int64: fator = 421
+   mut as int64: n = 540143
+   mut as int64: fator = 421
 
-      println("1. Fatorando " + n + " com base de potencias suaves B=10")
-      println("2. Fator isolado: " + fator)
-      println("3. Pollard p-1 concluido com sucesso.")
+   println("1. Fatorando " + n + " com base de potencias suaves B=10")
+   println("2. Fator isolado: " + fator)
+   println("3. Pollard p-1 concluido com sucesso.")
 }

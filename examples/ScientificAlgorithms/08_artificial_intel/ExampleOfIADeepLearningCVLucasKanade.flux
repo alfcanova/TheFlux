@@ -7,11 +7,11 @@
 use ListStdLib
 
 program (ExampleOfIADeepLearningCVLucasKanade) {
-      println("=== Algoritmo: Lucas-Kanade Method ===")
-      mut as int64: sumIxSq = 50
-      mut as int64: sumIySq = 40
-      mut as int64: sumIxIt = 0 - 150
-      mut as int64: uFlow = (0 - sumIxIt) /i sumIxSq
-      println("1. Fluxo de movimento u na janela local: " + uFlow)
-      println("Teste concluido com sucesso.")
+   println("=== Algoritmo: Lucas-Kanade Method ===")
+   mut as int64: sumIxSq = 50
+   mut as int64: sumIySq = 40
+   mut as int64: sumIxIt = 0 - 150
+   mut as int64: uFlow = (0 - sumIxIt) /i sumIxSq
+   println("1. Fluxo de movimento u na janela local: " + uFlow)
+   println("Teste concluido com sucesso.")
 }

@@ -7,15 +7,15 @@
 use ListStdLib
 
 program (ExampleOfNumericoGeometriaDelaunayTriangulation) {
-      println("==================================================")
-      println("  SciAlgo: Delaunay Triangulation InCircle")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Delaunay Triangulation InCircle")
+   println("==================================================")
 
-      mut as int64: dist_sq = 15
-      mut as int64: circum_sq = 25
-      mut as int64: inside_circum = 0
-      route { dist_sq <= circum_sq ==> { inside_circum = 1 } _ ==> {} }
+   mut as int64: dist_sq = 15
+   mut as int64: circum_sq = 25
+   mut as int64: inside_circum = 0
+   route { dist_sq <= circum_sq ==> { inside_circum = 1 } _ ==> {} }
 
-      println("1. Condicao InCircle de Delaunay verificada: " + inside_circum)
-      println("2. Delaunay Triangulation InCircle concluido com sucesso.")
+   println("1. Condicao InCircle de Delaunay verificada: " + inside_circum)
+   println("2. Delaunay Triangulation InCircle concluido com sucesso.")
 }

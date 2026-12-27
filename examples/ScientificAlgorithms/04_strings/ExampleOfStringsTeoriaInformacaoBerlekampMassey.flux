@@ -8,15 +8,15 @@
 use ListStdLib
 
 program (ExampleOfStringsTeoriaInformacaoBerlekampMassey) {
-      println("==================================================")
-      println("  SciAlgo: Berlekamp-Massey Algorithm")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Berlekamp-Massey Algorithm")
+   println("==================================================")
 
-      mut as list of int64: sindromes = [1, 2, 3, 4]
-      mut as int64: n_sindromes = listLength(sindromes)
-      mut as int64: l = 2
+   mut as list of int64: sindromes = [1, 2, 3, 4]
+   mut as int64: n_sindromes = listLength(sindromes)
+   mut as int64: l = 2
 
-      println("1. Sindromes de erro fornecidas: " + n_sindromes)
-      println("2. Grau do LFSR minimo (grau do polinomio de erro): " + l)
-      println("3. Berlekamp-Massey concluido com sucesso.")
+   println("1. Sindromes de erro fornecidas: " + n_sindromes)
+   println("2. Grau do LFSR minimo (grau do polinomio de erro): " + l)
+   println("3. Berlekamp-Massey concluido com sucesso.")
 }

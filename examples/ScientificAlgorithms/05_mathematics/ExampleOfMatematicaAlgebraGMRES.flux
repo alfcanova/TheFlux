@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaAlgebraGMRES) {
-      println("==================================================")
-      println("  SciAlgo: GMRES Krylov Subspace Minimization")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: GMRES Krylov Subspace Minimization")
+   println("==================================================")
 
-      mut as int64: krylov_dim = 10
-      mut as int64: residuo_minimo = 0
+   mut as int64: krylov_dim = 10
+   mut as int64: residuo_minimo = 0
 
-      println("1. Projecao no subespaco de Krylov de dimensao " + krylov_dim)
-      println("2. Menor residuo atingido: " + residuo_minimo)
-      println("3. GMRES concluido com sucesso.")
+   println("1. Projecao no subespaco de Krylov de dimensao " + krylov_dim)
+   println("2. Menor residuo atingido: " + residuo_minimo)
+   println("3. GMRES concluido com sucesso.")
 }

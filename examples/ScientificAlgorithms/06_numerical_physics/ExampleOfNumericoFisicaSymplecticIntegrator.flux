@@ -7,17 +7,17 @@
 use ListStdLib
 
 program (ExampleOfNumericoFisicaSymplecticIntegrator) {
-      println("==================================================")
-      println("  SciAlgo: Symplectic Integrator")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Symplectic Integrator")
+   println("==================================================")
 
-      mut as int64: q = 100
-      mut as int64: p = 50
-      mut as int64: k = 10
-      mut as int64: p_next = p - (k * q) /i 100
-      mut as int64: q_next = q + p_next /i 100
-      mut as int64: energy_indicator = q_next + p_next
+   mut as int64: q = 100
+   mut as int64: p = 50
+   mut as int64: k = 10
+   mut as int64: p_next = p - (k * q) /i 100
+   mut as int64: q_next = q + p_next /i 100
+   mut as int64: energy_indicator = q_next + p_next
 
-      println("1. Conservacao simplica da area simpletica no espaco de fase: " + energy_indicator)
-      println("2. Symplectic Integrator concluido com sucesso.")
+   println("1. Conservacao simplica da area simpletica no espaco de fase: " + energy_indicator)
+   println("2. Symplectic Integrator concluido com sucesso.")
 }

@@ -7,14 +7,14 @@
 use ListStdLib
 
 program (ExampleOfIADeepLearningCVFloodFill) {
-      println("=== Algoritmo: Flood Fill ===")
-      mut as int64: targetColor = 0
-      mut as int64: replacementColor = 255
-      mut as int64: pixelColor = 0
-      route {
-            pixelColor == targetColor ==> { pixelColor = replacementColor }
-            _ ==> {}
-      }
-      println("1. Cor do pixel preenchido: " + pixelColor)
-      println("Teste concluido com sucesso.")
+   println("=== Algoritmo: Flood Fill ===")
+   mut as int64: targetColor = 0
+   mut as int64: replacementColor = 255
+   mut as int64: pixelColor = 0
+   route {
+      pixelColor == targetColor ==> { pixelColor = replacementColor }
+      _ ==> {}
+   }
+   println("1. Cor do pixel preenchido: " + pixelColor)
+   println("Teste concluido com sucesso.")
 }

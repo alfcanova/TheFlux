@@ -7,15 +7,15 @@
 use ListStdLib
 
 program (ExampleOfNumericoFisicaSuccessiveOverRelaxation) {
-      println("==================================================")
-      println("  SciAlgo: Successive Over-Relaxation (SOR)")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Successive Over-Relaxation (SOR)")
+   println("==================================================")
 
-      mut as int64: u_old = 50
-      mut as int64: u_gs = 80
-      mut as int64: omega = 140
-      mut as int64: u_sor = ((100 - omega) * u_old + omega * u_gs) /i 100
+   mut as int64: u_old = 50
+   mut as int64: u_gs = 80
+   mut as int64: omega = 140
+   mut as int64: u_sor = ((100 - omega) * u_old + omega * u_gs) /i 100
 
-      println("1. Relaxacao otima SOR com parametro omega: " + u_sor)
-      println("2. Successive Over-Relaxation (SOR) concluido com sucesso.")
+   println("1. Relaxacao otima SOR com parametro omega: " + u_sor)
+   println("2. Successive Over-Relaxation (SOR) concluido com sucesso.")
 }

@@ -8,16 +8,16 @@
 use ListStdLib
 
 program (ExampleOfStringsCompressaoLZW) {
-      println("==================================================")
-      println("  SciAlgo: Lempel-Ziv-Welch (LZW)")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Lempel-Ziv-Welch (LZW)")
+   println("==================================================")
 
-      mut as int64: dict_size = 256
-      mut as int64: novos_codigos = 12
-      mut as int64: dict_final = dict_size + novos_codigos
+   mut as int64: dict_size = 256
+   mut as int64: novos_codigos = 12
+   mut as int64: dict_final = dict_size + novos_codigos
 
-      println("1. Dicionario inicial de caracteres ASCII: " + dict_size)
-      println("2. Sequencias adicionadas ao dicionario: " + novos_codigos)
-      println("3. Tamanho final do dicionario LZW: " + dict_final)
-      println("4. LZW concluido com sucesso.")
+   println("1. Dicionario inicial de caracteres ASCII: " + dict_size)
+   println("2. Sequencias adicionadas ao dicionario: " + novos_codigos)
+   println("3. Tamanho final do dicionario LZW: " + dict_final)
+   println("4. LZW concluido com sucesso.")
 }

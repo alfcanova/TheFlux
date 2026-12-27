@@ -1,0 +1,389 @@
+#L ==============================================================================
+#L TheFlux WebAssembly 1.0 Pure Engine (Was1)
+#L Modulo: Was1Spec.fdsl
+#L Especificacao Normativa W3C WebAssembly Release 1.0 (docs/WebAssembly-1.0.pdf):
+#L   - 4 Tipos de Valor (Cap. 2.3.1 / 5.3.1): i32(0x7F), i64(0x7E), f32(0x7D), f64(0x7C)
+#L   - Tipo de Elemento de Tabela Unico (Cap. 2.3.6 / 5.3.6 / 6.4.5): funcref(0x70, alias anyfunc)
+#L   - Secoes Binarias 0..11 Apenas (Cap. 5.5.2, pag. 103 — sem DataCount Sec 12 nem Tag Sec 13)
+#L   - Catalogo Completo das 172 Instrucoes Normativas (0x00..0xBF, Cap. 5.4, pags. 97-102)
+#L     com rejeicao estrita dos 20 gaps reservados em 0x00..0xBF e de todo 0xC0..0xFF
+#L ==============================================================================
+
+contract (Was1SpecContract) {
+      op was1VersionString () as string
+      op was1IsValidValType (as string: vt) as bool
+      op was1IsValidElemType (as string: et) as bool
+      op was1ValTypeToByte (as string: vt) as string
+      op was1ByteToValType (as int64: b) as string
+      op was1NormalizeWatMnemonic (as string: mnem) as string
+      op was1OpcodeMnemonic (as int64: op_byte) as string
+      op was1MnemonicToOpcode (as string: mnem) as int64
+      op was1MemMaxAlignLog2 (as string: op_nm) as int64
+      op was1SimpleStackSig (as string: op_nm) as map
+      op was1All172Opcodes () as list of data
+      op was1Reserved20Gaps () as list of data
+}
+
+agent (CompilerLib) impl Was1SpecContract {
+      op was1VersionString () as string ==> {
+            emit(nice, "W3C WebAssembly 1.0 (Release 1.0 — Pure TheFlux Engine)", "ok")
+      }
+
+      op was1IsValidValType (as string: vt) as bool ==> {
+            emit(nice, vt == "i32" or vt == "i64" or vt == "f32" or vt == "f64", "ok")
+      }
+
+      op was1IsValidElemType (as string: et) as bool ==> {
+            emit(nice, et == "funcref" or et == "anyfunc", "ok")
+      }
+
+      op was1ValTypeToByte (as string: vt) as string ==> {
+            route {
+                  vt == "i32" ==> { emit(nice, "7f", "ok") }
+                  vt == "i64" ==> { emit(nice, "7e", "ok") }
+                  vt == "f32" ==> { emit(nice, "7d", "ok") }
+                  vt == "f64" ==> { emit(nice, "7c", "ok") }
+                  _ ==> { emit(nice, "7f", "ok") }
+            }
+      }
+
+      op was1ByteToValType (as int64: b) as string ==> {
+            route {
+                  b == 127 ==> { emit(nice, "i32", "ok") }
+                  b == 126 ==> { emit(nice, "i64", "ok") }
+                  b == 125 ==> { emit(nice, "f32", "ok") }
+                  b == 124 ==> { emit(nice, "f64", "ok") }
+                  _ ==> { emit(nice, "unknown", "ok") }
+            }
+      }
+
+      #L Normaliza mnemonicos legados MVP (pre-final 1.0) para os mnemonicos canonicos de WebAssembly-1.0.pdf Cap. 6.5
+      op was1NormalizeWatMnemonic (as string: mnem) as string ==> {
+            route {
+                  mnem == "get_local" ==> { emit(nice, "local.get", "ok") }
+                  mnem == "set_local" ==> { emit(nice, "local.set", "ok") }
+                  mnem == "tee_local" ==> { emit(nice, "local.tee", "ok") }
+                  mnem == "get_global" ==> { emit(nice, "global.get", "ok") }
+                  mnem == "set_global" ==> { emit(nice, "global.set", "ok") }
+                  mnem == "current_memory" ==> { emit(nice, "memory.size", "ok") }
+                  mnem == "grow_memory" ==> { emit(nice, "memory.grow", "ok") }
+                  mnem == "i32.wrap/i64" ==> { emit(nice, "i32.wrap_i64", "ok") }
+                  mnem == "i32.trunc_s/f32" ==> { emit(nice, "i32.trunc_f32_s", "ok") }
+                  mnem == "i32.trunc_u/f32" ==> { emit(nice, "i32.trunc_f32_u", "ok") }
+                  mnem == "i32.trunc_s/f64" ==> { emit(nice, "i32.trunc_f64_s", "ok") }
+                  mnem == "i32.trunc_u/f64" ==> { emit(nice, "i32.trunc_f64_u", "ok") }
+                  mnem == "i64.extend_s/i32" ==> { emit(nice, "i64.extend_i32_s", "ok") }
+                  mnem == "i64.extend_u/i32" ==> { emit(nice, "i64.extend_i32_u", "ok") }
+                  mnem == "i64.trunc_s/f32" ==> { emit(nice, "i64.trunc_f32_s", "ok") }
+                  mnem == "i64.trunc_u/f32" ==> { emit(nice, "i64.trunc_f32_u", "ok") }
+                  mnem == "i64.trunc_s/f64" ==> { emit(nice, "i64.trunc_f64_s", "ok") }
+                  mnem == "i64.trunc_u/f64" ==> { emit(nice, "i64.trunc_f64_u", "ok") }
+                  mnem == "f32.convert_s/i32" ==> { emit(nice, "f32.convert_i32_s", "ok") }
+                  mnem == "f32.convert_u/i32" ==> { emit(nice, "f32.convert_i32_u", "ok") }
+                  mnem == "f32.convert_s/i64" ==> { emit(nice, "f32.convert_i64_s", "ok") }
+                  mnem == "f32.convert_u/i64" ==> { emit(nice, "f32.convert_i64_u", "ok") }
+                  mnem == "f32.demote/f64" ==> { emit(nice, "f32.demote_f64", "ok") }
+                  mnem == "f64.convert_s/i32" ==> { emit(nice, "f64.convert_i32_s", "ok") }
+                  mnem == "f64.convert_u/i32" ==> { emit(nice, "f64.convert_i32_u", "ok") }
+                  mnem == "f64.convert_s/i64" ==> { emit(nice, "f64.convert_i64_s", "ok") }
+                  mnem == "f64.convert_u/i64" ==> { emit(nice, "f64.convert_i64_u", "ok") }
+                  mnem == "f64.promote/f32" ==> { emit(nice, "f64.promote_f32", "ok") }
+                  mnem == "i32.reinterpret/f32" ==> { emit(nice, "i32.reinterpret_f32", "ok") }
+                  mnem == "i64.reinterpret/f64" ==> { emit(nice, "i64.reinterpret_f64", "ok") }
+                  mnem == "f32.reinterpret/i32" ==> { emit(nice, "f32.reinterpret_i32", "ok") }
+                  mnem == "f64.reinterpret/i64" ==> { emit(nice, "f64.reinterpret_i64", "ok") }
+                  _ ==> { emit(nice, mnem, "ok") }
+            }
+      }
+
+      #L Tabela oficial dos 172 opcodes (docs/WebAssembly-1.0.pdf Secao 5.4, pags. 97-102)
+      op was1OpcodeMnemonic (as int64: op_byte) as string ==> {
+            route {
+                  op_byte < 0 or op_byte > 191 ==> { emit(nice, "", "ok") }
+                  op_byte == 0 ==> { emit(nice, "unreachable", "ok") }
+                  op_byte == 1 ==> { emit(nice, "nop", "ok") }
+                  op_byte == 2 ==> { emit(nice, "block", "ok") }
+                  op_byte == 3 ==> { emit(nice, "loop", "ok") }
+                  op_byte == 4 ==> { emit(nice, "if", "ok") }
+                  op_byte == 5 ==> { emit(nice, "else", "ok") }
+                  #L 6..10 (0x06..0x0A): reservados em Wasm 1.0
+                  op_byte == 11 ==> { emit(nice, "end", "ok") }
+                  op_byte == 12 ==> { emit(nice, "br", "ok") }
+                  op_byte == 13 ==> { emit(nice, "br_if", "ok") }
+                  op_byte == 14 ==> { emit(nice, "br_table", "ok") }
+                  op_byte == 15 ==> { emit(nice, "return", "ok") }
+                  op_byte == 16 ==> { emit(nice, "call", "ok") }
+                  op_byte == 17 ==> { emit(nice, "call_indirect", "ok") }
+                  #L 18..25 (0x12..0x19): reservados em Wasm 1.0
+                  op_byte == 26 ==> { emit(nice, "drop", "ok") }
+                  op_byte == 27 ==> { emit(nice, "select", "ok") }
+                  #L 28..31 (0x1C..0x1F): reservados em Wasm 1.0 (0x1C = select_t no 2.0)
+                  op_byte == 32 ==> { emit(nice, "local.get", "ok") }
+                  op_byte == 33 ==> { emit(nice, "local.set", "ok") }
+                  op_byte == 34 ==> { emit(nice, "local.tee", "ok") }
+                  op_byte == 35 ==> { emit(nice, "global.get", "ok") }
+                  op_byte == 36 ==> { emit(nice, "global.set", "ok") }
+                  #L 37..39 (0x25..0x27): reservados em Wasm 1.0 (0x25..0x26 = table.get/set no 2.0)
+                  op_byte == 40 ==> { emit(nice, "i32.load", "ok") }
+                  op_byte == 41 ==> { emit(nice, "i64.load", "ok") }
+                  op_byte == 42 ==> { emit(nice, "f32.load", "ok") }
+                  op_byte == 43 ==> { emit(nice, "f64.load", "ok") }
+                  op_byte == 44 ==> { emit(nice, "i32.load8_s", "ok") }
+                  op_byte == 45 ==> { emit(nice, "i32.load8_u", "ok") }
+                  op_byte == 46 ==> { emit(nice, "i32.load16_s", "ok") }
+                  op_byte == 47 ==> { emit(nice, "i32.load16_u", "ok") }
+                  op_byte == 48 ==> { emit(nice, "i64.load8_s", "ok") }
+                  op_byte == 49 ==> { emit(nice, "i64.load8_u", "ok") }
+                  op_byte == 50 ==> { emit(nice, "i64.load16_s", "ok") }
+                  op_byte == 51 ==> { emit(nice, "i64.load16_u", "ok") }
+                  op_byte == 52 ==> { emit(nice, "i64.load32_s", "ok") }
+                  op_byte == 53 ==> { emit(nice, "i64.load32_u", "ok") }
+                  op_byte == 54 ==> { emit(nice, "i32.store", "ok") }
+                  op_byte == 55 ==> { emit(nice, "i64.store", "ok") }
+                  op_byte == 56 ==> { emit(nice, "f32.store", "ok") }
+                  op_byte == 57 ==> { emit(nice, "f64.store", "ok") }
+                  op_byte == 58 ==> { emit(nice, "i32.store8", "ok") }
+                  op_byte == 59 ==> { emit(nice, "i32.store16", "ok") }
+                  op_byte == 60 ==> { emit(nice, "i64.store8", "ok") }
+                  op_byte == 61 ==> { emit(nice, "i64.store16", "ok") }
+                  op_byte == 62 ==> { emit(nice, "i64.store32", "ok") }
+                  op_byte == 63 ==> { emit(nice, "memory.size", "ok") }
+                  op_byte == 64 ==> { emit(nice, "memory.grow", "ok") }
+                  op_byte == 65 ==> { emit(nice, "i32.const", "ok") }
+                  op_byte == 66 ==> { emit(nice, "i64.const", "ok") }
+                  op_byte == 67 ==> { emit(nice, "f32.const", "ok") }
+                  op_byte == 68 ==> { emit(nice, "f64.const", "ok") }
+                  op_byte == 69 ==> { emit(nice, "i32.eqz", "ok") }
+                  op_byte == 70 ==> { emit(nice, "i32.eq", "ok") }
+                  op_byte == 71 ==> { emit(nice, "i32.ne", "ok") }
+                  op_byte == 72 ==> { emit(nice, "i32.lt_s", "ok") }
+                  op_byte == 73 ==> { emit(nice, "i32.lt_u", "ok") }
+                  op_byte == 74 ==> { emit(nice, "i32.gt_s", "ok") }
+                  op_byte == 75 ==> { emit(nice, "i32.gt_u", "ok") }
+                  op_byte == 76 ==> { emit(nice, "i32.le_s", "ok") }
+                  op_byte == 77 ==> { emit(nice, "i32.le_u", "ok") }
+                  op_byte == 78 ==> { emit(nice, "i32.ge_s", "ok") }
+                  op_byte == 79 ==> { emit(nice, "i32.ge_u", "ok") }
+                  op_byte == 80 ==> { emit(nice, "i64.eqz", "ok") }
+                  op_byte == 81 ==> { emit(nice, "i64.eq", "ok") }
+                  op_byte == 82 ==> { emit(nice, "i64.ne", "ok") }
+                  op_byte == 83 ==> { emit(nice, "i64.lt_s", "ok") }
+                  op_byte == 84 ==> { emit(nice, "i64.lt_u", "ok") }
+                  op_byte == 85 ==> { emit(nice, "i64.gt_s", "ok") }
+                  op_byte == 86 ==> { emit(nice, "i64.gt_u", "ok") }
+                  op_byte == 87 ==> { emit(nice, "i64.le_s", "ok") }
+                  op_byte == 88 ==> { emit(nice, "i64.le_u", "ok") }
+                  op_byte == 89 ==> { emit(nice, "i64.ge_s", "ok") }
+                  op_byte == 90 ==> { emit(nice, "i64.ge_u", "ok") }
+                  op_byte == 91 ==> { emit(nice, "f32.eq", "ok") }
+                  op_byte == 92 ==> { emit(nice, "f32.ne", "ok") }
+                  op_byte == 93 ==> { emit(nice, "f32.lt", "ok") }
+                  op_byte == 94 ==> { emit(nice, "f32.gt", "ok") }
+                  op_byte == 95 ==> { emit(nice, "f32.le", "ok") }
+                  op_byte == 96 ==> { emit(nice, "f32.ge", "ok") }
+                  op_byte == 97 ==> { emit(nice, "f64.eq", "ok") }
+                  op_byte == 98 ==> { emit(nice, "f64.ne", "ok") }
+                  op_byte == 99 ==> { emit(nice, "f64.lt", "ok") }
+                  op_byte == 100 ==> { emit(nice, "f64.gt", "ok") }
+                  op_byte == 101 ==> { emit(nice, "f64.le", "ok") }
+                  op_byte == 102 ==> { emit(nice, "f64.ge", "ok") }
+                  op_byte == 103 ==> { emit(nice, "i32.clz", "ok") }
+                  op_byte == 104 ==> { emit(nice, "i32.ctz", "ok") }
+                  op_byte == 105 ==> { emit(nice, "i32.popcnt", "ok") }
+                  op_byte == 106 ==> { emit(nice, "i32.add", "ok") }
+                  op_byte == 107 ==> { emit(nice, "i32.sub", "ok") }
+                  op_byte == 108 ==> { emit(nice, "i32.mul", "ok") }
+                  op_byte == 109 ==> { emit(nice, "i32.div_s", "ok") }
+                  op_byte == 110 ==> { emit(nice, "i32.div_u", "ok") }
+                  op_byte == 111 ==> { emit(nice, "i32.rem_s", "ok") }
+                  op_byte == 112 ==> { emit(nice, "i32.rem_u", "ok") }
+                  op_byte == 113 ==> { emit(nice, "i32.and", "ok") }
+                  op_byte == 114 ==> { emit(nice, "i32.or", "ok") }
+                  op_byte == 115 ==> { emit(nice, "i32.xor", "ok") }
+                  op_byte == 116 ==> { emit(nice, "i32.shl", "ok") }
+                  op_byte == 117 ==> { emit(nice, "i32.shr_s", "ok") }
+                  op_byte == 118 ==> { emit(nice, "i32.shr_u", "ok") }
+                  op_byte == 119 ==> { emit(nice, "i32.rotl", "ok") }
+                  op_byte == 120 ==> { emit(nice, "i32.rotr", "ok") }
+                  op_byte == 121 ==> { emit(nice, "i64.clz", "ok") }
+                  op_byte == 122 ==> { emit(nice, "i64.ctz", "ok") }
+                  op_byte == 123 ==> { emit(nice, "i64.popcnt", "ok") }
+                  op_byte == 124 ==> { emit(nice, "i64.add", "ok") }
+                  op_byte == 125 ==> { emit(nice, "i64.sub", "ok") }
+                  op_byte == 126 ==> { emit(nice, "i64.mul", "ok") }
+                  op_byte == 127 ==> { emit(nice, "i64.div_s", "ok") }
+                  op_byte == 128 ==> { emit(nice, "i64.div_u", "ok") }
+                  op_byte == 129 ==> { emit(nice, "i64.rem_s", "ok") }
+                  op_byte == 130 ==> { emit(nice, "i64.rem_u", "ok") }
+                  op_byte == 131 ==> { emit(nice, "i64.and", "ok") }
+                  op_byte == 132 ==> { emit(nice, "i64.or", "ok") }
+                  op_byte == 133 ==> { emit(nice, "i64.xor", "ok") }
+                  op_byte == 134 ==> { emit(nice, "i64.shl", "ok") }
+                  op_byte == 135 ==> { emit(nice, "i64.shr_s", "ok") }
+                  op_byte == 136 ==> { emit(nice, "i64.shr_u", "ok") }
+                  op_byte == 137 ==> { emit(nice, "i64.rotl", "ok") }
+                  op_byte == 138 ==> { emit(nice, "i64.rotr", "ok") }
+                  op_byte == 139 ==> { emit(nice, "f32.abs", "ok") }
+                  op_byte == 140 ==> { emit(nice, "f32.neg", "ok") }
+                  op_byte == 141 ==> { emit(nice, "f32.ceil", "ok") }
+                  op_byte == 142 ==> { emit(nice, "f32.floor", "ok") }
+                  op_byte == 143 ==> { emit(nice, "f32.trunc", "ok") }
+                  op_byte == 144 ==> { emit(nice, "f32.nearest", "ok") }
+                  op_byte == 145 ==> { emit(nice, "f32.sqrt", "ok") }
+                  op_byte == 146 ==> { emit(nice, "f32.add", "ok") }
+                  op_byte == 147 ==> { emit(nice, "f32.sub", "ok") }
+                  op_byte == 148 ==> { emit(nice, "f32.mul", "ok") }
+                  op_byte == 149 ==> { emit(nice, "f32.div", "ok") }
+                  op_byte == 150 ==> { emit(nice, "f32.min", "ok") }
+                  op_byte == 151 ==> { emit(nice, "f32.max", "ok") }
+                  op_byte == 152 ==> { emit(nice, "f32.copysign", "ok") }
+                  op_byte == 153 ==> { emit(nice, "f64.abs", "ok") }
+                  op_byte == 154 ==> { emit(nice, "f64.neg", "ok") }
+                  op_byte == 155 ==> { emit(nice, "f64.ceil", "ok") }
+                  op_byte == 156 ==> { emit(nice, "f64.floor", "ok") }
+                  op_byte == 157 ==> { emit(nice, "f64.trunc", "ok") }
+                  op_byte == 158 ==> { emit(nice, "f64.nearest", "ok") }
+                  op_byte == 159 ==> { emit(nice, "f64.sqrt", "ok") }
+                  op_byte == 160 ==> { emit(nice, "f64.add", "ok") }
+                  op_byte == 161 ==> { emit(nice, "f64.sub", "ok") }
+                  op_byte == 162 ==> { emit(nice, "f64.mul", "ok") }
+                  op_byte == 163 ==> { emit(nice, "f64.div", "ok") }
+                  op_byte == 164 ==> { emit(nice, "f64.min", "ok") }
+                  op_byte == 165 ==> { emit(nice, "f64.max", "ok") }
+                  op_byte == 166 ==> { emit(nice, "f64.copysign", "ok") }
+                  op_byte == 167 ==> { emit(nice, "i32.wrap_i64", "ok") }
+                  op_byte == 168 ==> { emit(nice, "i32.trunc_f32_s", "ok") }
+                  op_byte == 169 ==> { emit(nice, "i32.trunc_f32_u", "ok") }
+                  op_byte == 170 ==> { emit(nice, "i32.trunc_f64_s", "ok") }
+                  op_byte == 171 ==> { emit(nice, "i32.trunc_f64_u", "ok") }
+                  op_byte == 172 ==> { emit(nice, "i64.extend_i32_s", "ok") }
+                  op_byte == 173 ==> { emit(nice, "i64.extend_i32_u", "ok") }
+                  op_byte == 174 ==> { emit(nice, "i64.trunc_f32_s", "ok") }
+                  op_byte == 175 ==> { emit(nice, "i64.trunc_f32_u", "ok") }
+                  op_byte == 176 ==> { emit(nice, "i64.trunc_f64_s", "ok") }
+                  op_byte == 177 ==> { emit(nice, "i64.trunc_f64_u", "ok") }
+                  op_byte == 178 ==> { emit(nice, "f32.convert_i32_s", "ok") }
+                  op_byte == 179 ==> { emit(nice, "f32.convert_i32_u", "ok") }
+                  op_byte == 180 ==> { emit(nice, "f32.convert_i64_s", "ok") }
+                  op_byte == 181 ==> { emit(nice, "f32.convert_i64_u", "ok") }
+                  op_byte == 182 ==> { emit(nice, "f32.demote_f64", "ok") }
+                  op_byte == 183 ==> { emit(nice, "f64.convert_i32_s", "ok") }
+                  op_byte == 184 ==> { emit(nice, "f64.convert_i32_u", "ok") }
+                  op_byte == 185 ==> { emit(nice, "f64.convert_i64_s", "ok") }
+                  op_byte == 186 ==> { emit(nice, "f64.convert_i64_u", "ok") }
+                  op_byte == 187 ==> { emit(nice, "f64.promote_f32", "ok") }
+                  op_byte == 188 ==> { emit(nice, "i32.reinterpret_f32", "ok") }
+                  op_byte == 189 ==> { emit(nice, "i64.reinterpret_f64", "ok") }
+                  op_byte == 190 ==> { emit(nice, "f32.reinterpret_i32", "ok") }
+                  op_byte == 191 ==> { emit(nice, "f64.reinterpret_i64", "ok") }
+                  _ ==> { emit(nice, "", "ok") }
+            }
+      }
+
+      op was1MnemonicToOpcode (as string: mnem) as int64 ==> {
+            mut as string: nm = was1NormalizeWatMnemonic(mnem)
+            mut as int64: b = 0
+            infinite {
+                  route {
+                        b > 191 ==> { break }
+                        was1OpcodeMnemonic(b) == nm ==> { emit(nice, b, "ok") }
+                        _ ==> { b = b + 1 }
+                  }
+            }
+            emit(nice, -1, "ok")
+      }
+
+      #L Expoente maximo de alinhamento natural 2^align <= N/8 (docs/WebAssembly-1.0.pdf Secao 3.3.4, pags. 31-32)
+      op was1MemMaxAlignLog2 (as string: op_nm) as int64 ==> {
+            route {
+                  op_nm == "i32.load8_s" or op_nm == "i32.load8_u" or op_nm == "i64.load8_s" or op_nm == "i64.load8_u" or op_nm == "i32.store8" or op_nm == "i64.store8" ==> { emit(nice, 0, "ok") }
+                  op_nm == "i32.load16_s" or op_nm == "i32.load16_u" or op_nm == "i64.load16_s" or op_nm == "i64.load16_u" or op_nm == "i32.store16" or op_nm == "i64.store16" ==> { emit(nice, 1, "ok") }
+                  op_nm == "i32.load" or op_nm == "f32.load" or op_nm == "i64.load32_s" or op_nm == "i64.load32_u" or op_nm == "i32.store" or op_nm == "f32.store" or op_nm == "i64.store32" ==> { emit(nice, 2, "ok") }
+                  op_nm == "i64.load" or op_nm == "f64.load" or op_nm == "i64.store" or op_nm == "f64.store" ==> { emit(nice, 3, "ok") }
+                  _ ==> { emit(nice, -1, "ok") }
+            }
+      }
+
+      #L Assinatura estatica de pilha [in*] -> [out*] para instrucoes simples de tipo fixo (Cap. 3.3, pags. 29-32)
+      op was1SimpleStackSig (as string: op_nm) as map ==> {
+            mut as map: s = map{}
+            s["ok"] = true
+            s["in"] = []
+            s["out"] = []
+            route {
+                  op_nm == "nop" ==> { emit(nice, s, "ok") }
+                  op_nm == "memory.size" ==> { s["out"] = ["i32"]; emit(nice, s, "ok") }
+                  op_nm == "memory.grow" ==> { s["in"] = ["i32"]; s["out"] = ["i32"]; emit(nice, s, "ok") }
+                  op_nm == "i32.const" ==> { s["out"] = ["i32"]; emit(nice, s, "ok") }
+                  op_nm == "i64.const" ==> { s["out"] = ["i64"]; emit(nice, s, "ok") }
+                  op_nm == "f32.const" ==> { s["out"] = ["f32"]; emit(nice, s, "ok") }
+                  op_nm == "f64.const" ==> { s["out"] = ["f64"]; emit(nice, s, "ok") }
+                  #L Loads (14)
+                  op_nm == "i32.load" or op_nm == "i32.load8_s" or op_nm == "i32.load8_u" or op_nm == "i32.load16_s" or op_nm == "i32.load16_u" ==> { s["in"] = ["i32"]; s["out"] = ["i32"]; emit(nice, s, "ok") }
+                  op_nm == "i64.load" or op_nm == "i64.load8_s" or op_nm == "i64.load8_u" or op_nm == "i64.load16_s" or op_nm == "i64.load16_u" or op_nm == "i64.load32_s" or op_nm == "i64.load32_u" ==> { s["in"] = ["i32"]; s["out"] = ["i64"]; emit(nice, s, "ok") }
+                  op_nm == "f32.load" ==> { s["in"] = ["i32"]; s["out"] = ["f32"]; emit(nice, s, "ok") }
+                  op_nm == "f64.load" ==> { s["in"] = ["i32"]; s["out"] = ["f64"]; emit(nice, s, "ok") }
+                  #L Stores (9)
+                  op_nm == "i32.store" or op_nm == "i32.store8" or op_nm == "i32.store16" ==> { s["in"] = ["i32", "i32"]; emit(nice, s, "ok") }
+                  op_nm == "i64.store" or op_nm == "i64.store8" or op_nm == "i64.store16" or op_nm == "i64.store32" ==> { s["in"] = ["i32", "i64"]; emit(nice, s, "ok") }
+                  op_nm == "f32.store" ==> { s["in"] = ["i32", "f32"]; emit(nice, s, "ok") }
+                  op_nm == "f64.store" ==> { s["in"] = ["i32", "f64"]; emit(nice, s, "ok") }
+                  #L Testops & Relops (34)
+                  op_nm == "i32.eqz" ==> { s["in"] = ["i32"]; s["out"] = ["i32"]; emit(nice, s, "ok") }
+                  op_nm == "i32.eq" or op_nm == "i32.ne" or op_nm == "i32.lt_s" or op_nm == "i32.lt_u" or op_nm == "i32.gt_s" or op_nm == "i32.gt_u" or op_nm == "i32.le_s" or op_nm == "i32.le_u" or op_nm == "i32.ge_s" or op_nm == "i32.ge_u" ==> { s["in"] = ["i32", "i32"]; s["out"] = ["i32"]; emit(nice, s, "ok") }
+                  op_nm == "i64.eqz" ==> { s["in"] = ["i64"]; s["out"] = ["i32"]; emit(nice, s, "ok") }
+                  op_nm == "i64.eq" or op_nm == "i64.ne" or op_nm == "i64.lt_s" or op_nm == "i64.lt_u" or op_nm == "i64.gt_s" or op_nm == "i64.gt_u" or op_nm == "i64.le_s" or op_nm == "i64.le_u" or op_nm == "i64.ge_s" or op_nm == "i64.ge_u" ==> { s["in"] = ["i64", "i64"]; s["out"] = ["i32"]; emit(nice, s, "ok") }
+                  op_nm == "f32.eq" or op_nm == "f32.ne" or op_nm == "f32.lt" or op_nm == "f32.gt" or op_nm == "f32.le" or op_nm == "f32.ge" ==> { s["in"] = ["f32", "f32"]; s["out"] = ["i32"]; emit(nice, s, "ok") }
+                  op_nm == "f64.eq" or op_nm == "f64.ne" or op_nm == "f64.lt" or op_nm == "f64.gt" or op_nm == "f64.le" or op_nm == "f64.ge" ==> { s["in"] = ["f64", "f64"]; s["out"] = ["i32"]; emit(nice, s, "ok") }
+                  #L Unops & Binops i32 (18)
+                  op_nm == "i32.clz" or op_nm == "i32.ctz" or op_nm == "i32.popcnt" ==> { s["in"] = ["i32"]; s["out"] = ["i32"]; emit(nice, s, "ok") }
+                  op_nm == "i32.add" or op_nm == "i32.sub" or op_nm == "i32.mul" or op_nm == "i32.div_s" or op_nm == "i32.div_u" or op_nm == "i32.rem_s" or op_nm == "i32.rem_u" or op_nm == "i32.and" or op_nm == "i32.or" or op_nm == "i32.xor" or op_nm == "i32.shl" or op_nm == "i32.shr_s" or op_nm == "i32.shr_u" or op_nm == "i32.rotl" or op_nm == "i32.rotr" ==> { s["in"] = ["i32", "i32"]; s["out"] = ["i32"]; emit(nice, s, "ok") }
+                  #L Unops & Binops i64 (18)
+                  op_nm == "i64.clz" or op_nm == "i64.ctz" or op_nm == "i64.popcnt" ==> { s["in"] = ["i64"]; s["out"] = ["i64"]; emit(nice, s, "ok") }
+                  op_nm == "i64.add" or op_nm == "i64.sub" or op_nm == "i64.mul" or op_nm == "i64.div_s" or op_nm == "i64.div_u" or op_nm == "i64.rem_s" or op_nm == "i64.rem_u" or op_nm == "i64.and" or op_nm == "i64.or" or op_nm == "i64.xor" or op_nm == "i64.shl" or op_nm == "i64.shr_s" or op_nm == "i64.shr_u" or op_nm == "i64.rotl" or op_nm == "i64.rotr" ==> { s["in"] = ["i64", "i64"]; s["out"] = ["i64"]; emit(nice, s, "ok") }
+                  #L Unops & Binops f32 (14)
+                  op_nm == "f32.abs" or op_nm == "f32.neg" or op_nm == "f32.ceil" or op_nm == "f32.floor" or op_nm == "f32.trunc" or op_nm == "f32.nearest" or op_nm == "f32.sqrt" ==> { s["in"] = ["f32"]; s["out"] = ["f32"]; emit(nice, s, "ok") }
+                  op_nm == "f32.add" or op_nm == "f32.sub" or op_nm == "f32.mul" or op_nm == "f32.div" or op_nm == "f32.min" or op_nm == "f32.max" or op_nm == "f32.copysign" ==> { s["in"] = ["f32", "f32"]; s["out"] = ["f32"]; emit(nice, s, "ok") }
+                  #L Unops & Binops f64 (14)
+                  op_nm == "f64.abs" or op_nm == "f64.neg" or op_nm == "f64.ceil" or op_nm == "f64.floor" or op_nm == "f64.trunc" or op_nm == "f64.nearest" or op_nm == "f64.sqrt" ==> { s["in"] = ["f64"]; s["out"] = ["f64"]; emit(nice, s, "ok") }
+                  op_nm == "f64.add" or op_nm == "f64.sub" or op_nm == "f64.mul" or op_nm == "f64.div" or op_nm == "f64.min" or op_nm == "f64.max" or op_nm == "f64.copysign" ==> { s["in"] = ["f64", "f64"]; s["out"] = ["f64"]; emit(nice, s, "ok") }
+                  #L Conversoes & Reinterpretacoes (25)
+                  op_nm == "i32.wrap_i64" ==> { s["in"] = ["i64"]; s["out"] = ["i32"]; emit(nice, s, "ok") }
+                  op_nm == "i32.trunc_f32_s" or op_nm == "i32.trunc_f32_u" or op_nm == "i32.reinterpret_f32" ==> { s["in"] = ["f32"]; s["out"] = ["i32"]; emit(nice, s, "ok") }
+                  op_nm == "i32.trunc_f64_s" or op_nm == "i32.trunc_f64_u" ==> { s["in"] = ["f64"]; s["out"] = ["i32"]; emit(nice, s, "ok") }
+                  op_nm == "i64.extend_i32_s" or op_nm == "i64.extend_i32_u" ==> { s["in"] = ["i32"]; s["out"] = ["i64"]; emit(nice, s, "ok") }
+                  op_nm == "i64.trunc_f32_s" or op_nm == "i64.trunc_f32_u" ==> { s["in"] = ["f32"]; s["out"] = ["i64"]; emit(nice, s, "ok") }
+                  op_nm == "i64.trunc_f64_s" or op_nm == "i64.trunc_f64_u" or op_nm == "i64.reinterpret_f64" ==> { s["in"] = ["f64"]; s["out"] = ["i64"]; emit(nice, s, "ok") }
+                  op_nm == "f32.convert_i32_s" or op_nm == "f32.convert_i32_u" or op_nm == "f32.reinterpret_i32" ==> { s["in"] = ["i32"]; s["out"] = ["f32"]; emit(nice, s, "ok") }
+                  op_nm == "f32.convert_i64_s" or op_nm == "f32.convert_i64_u" ==> { s["in"] = ["i64"]; s["out"] = ["f32"]; emit(nice, s, "ok") }
+                  op_nm == "f32.demote_f64" ==> { s["in"] = ["f64"]; s["out"] = ["f32"]; emit(nice, s, "ok") }
+                  op_nm == "f64.convert_i32_s" or op_nm == "f64.convert_i32_u" ==> { s["in"] = ["i32"]; s["out"] = ["f64"]; emit(nice, s, "ok") }
+                  op_nm == "f64.convert_i64_s" or op_nm == "f64.convert_i64_u" or op_nm == "f64.reinterpret_i64" ==> { s["in"] = ["i64"]; s["out"] = ["f64"]; emit(nice, s, "ok") }
+                  op_nm == "f64.promote_f32" ==> { s["in"] = ["f32"]; s["out"] = ["f64"]; emit(nice, s, "ok") }
+                  _ ==> {
+                        s["ok"] = false
+                        emit(nice, s, "ok")
+                  }
+            }
+      }
+
+      op was1All172Opcodes () as list of data ==> {
+            mut as list of data: ops = []
+            mut as int64: b = 0
+            infinite {
+                  route {
+                        b > 191 ==> { break }
+                        was1OpcodeMnemonic(b) != "" ==> {
+                              ops = stdListPushBack(ops, b)
+                              b = b + 1
+                        }
+                        _ ==> { b = b + 1 }
+                  }
+            }
+            emit(nice, ops, "ok")
+      }
+
+      op was1Reserved20Gaps () as list of data ==> {
+            emit(nice, [6, 7, 8, 9, 10, 18, 19, 20, 21, 22, 23, 24, 25, 28, 29, 30, 31, 37, 38, 39], "ok")
+      }
+}

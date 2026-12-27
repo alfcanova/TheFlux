@@ -8,15 +8,15 @@
 use ListStdLib
 
 program (ExampleOfMatematicaAlgebraHouseholderReflections) {
-      println("==================================================")
-      println("  SciAlgo: Householder Reflections")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Householder Reflections")
+   println("==================================================")
 
-      mut as int64: dim = 4
-      mut as int64: norma_v = 14
-      mut as int64: coluna_alinhada = 1
+   mut as int64: dim = 4
+   mut as int64: norma_v = 14
+   mut as int64: coluna_alinhada = 1
 
-      println("1. Transformacao ortogonal P = I - 2*v*vT / (vT*v) em dimensao " + dim)
-      println("2. Coluna refletida alinhada com eixo e1 com sucesso.")
-      println("3. Householder Reflections concluido com sucesso.")
+   println("1. Transformacao ortogonal P = I - 2*v*vT / (vT*v) em dimensao " + dim)
+   println("2. Coluna refletida alinhada com eixo e1 com sucesso.")
+   println("3. Householder Reflections concluido com sucesso.")
 }

@@ -1,0 +1,888 @@
+#L ==============================================================================
+#L TheFlux WebAssembly 1.0 Hardware Intrinsics & Portable Reference Module
+#L Modulo: stdlib/Was1Intrinsics/Was1Intrinsics.fdsl (use Was1Intrinsics)
+#L Em was-1.0 / wat-1.0 compila diretamente para opcodes nativos W3C 1.0 (0x00..0xBF):
+#L   - ALU Inteira 32/64-bit: clz, ctz, popcnt, rotl, rotr, div_u, rem_u, lt_u
+#L   - IEEE 754-2019 f32/f64: sqrt, ceil, floor, trunc, nearest, min, max, copysign,
+#L     demote_f64, promote_f32, reinterpret, trunc_f64_s / trunc_f64_u
+#L   - Memoria Linear Unica 32-bit: load8/16/32/64_s/u, store8/16/32/64, size, grow,
+#L     e leitura de segmento de dados ativo (data (i32.const 8176) "WASM-1.0")
+#L   - Tabela Unica funcref (0x70) + call_indirect (0x11 x 0x00)
+#L   - Controle Estruturado br_table (0x0E), select (0x1B), Globais mut/const e (start ...)
+#L ==============================================================================
+
+use OsStdLib
+
+function (was1IntrParseI64) (as string: s) as int64 {
+      mut as int64: slen = stdCollectionLength(s)
+      route { slen <= 0 ==> { emit(nice, 0, "ok") } _ ==> {} }
+      mut as int64: i = 1
+      mut as int64: sign = 1
+      route { s[1] == "-" ==> { sign = -1; i = 2 } _ ==> {} }
+      mut as int64: acc = 0
+      infinite {
+            route {
+                  i > slen ==> { break }
+                  _ ==> {
+                        mut as string: c = s[i]
+                        route {
+                              c == "0" ==> { acc = acc * 10 }
+                              c == "1" ==> { acc = acc * 10 + 1 }
+                              c == "2" ==> { acc = acc * 10 + 2 }
+                              c == "3" ==> { acc = acc * 10 + 3 }
+                              c == "4" ==> { acc = acc * 10 + 4 }
+                              c == "5" ==> { acc = acc * 10 + 5 }
+                              c == "6" ==> { acc = acc * 10 + 6 }
+                              c == "7" ==> { acc = acc * 10 + 7 }
+                              c == "8" ==> { acc = acc * 10 + 8 }
+                              c == "9" ==> { acc = acc * 10 + 9 }
+                              _ ==> { break }
+                        }
+                        i = i + 1
+                  }
+            }
+      }
+      emit(nice, acc * sign, "ok")
+}
+
+function (was1IntrWrapI8) (as int64: v) as int64 {
+      mut as int64: u = v & 255
+      route { u >= 128 ==> { emit(nice, u - 256, "ok") } _ ==> { emit(nice, u, "ok") } }
+}
+
+function (was1IntrWrapI16) (as int64: v) as int64 {
+      mut as int64: u = v & 65535
+      route { u >= 32768 ==> { emit(nice, u - 65536, "ok") } _ ==> { emit(nice, u, "ok") } }
+}
+
+function (was1IntrWrapI32) (as int64: v) as int64 {
+      mut as int64: u = v & 4294967295
+      route { (u & 2147483648) != 0 ==> { emit(nice, u - 4294967296, "ok") } _ ==> { emit(nice, u, "ok") } }
+}
+
+function (was1IntrCmpU64) (as int64: a, as int64: b) as int64 {
+      route {
+            a == b ==> { emit(nice, 0, "ok") }
+            (a < 0) and (b >= 0) ==> { emit(nice, 1, "ok") }
+            (a >= 0) and (b < 0) ==> { emit(nice, -1, "ok") }
+            a < b ==> { emit(nice, -1, "ok") }
+            _ ==> { emit(nice, 1, "ok") }
+      }
+}
+
+function (was1IntrDivU64) (as int64: a, as int64: b) as int64 {
+      route {
+            a >= 0 and b > 0 ==> { emit(nice, a /i b, "ok") }
+            was1IntrCmpU64(a, b) < 0 ==> { emit(nice, 0, "ok") }
+            b < 0 ==> { emit(nice, 1, "ok") }
+            _ ==> {
+                  mut as int64: q = ((a >>> 1) /i b) << 1
+                  mut as int64: rem = a - q * b
+                  route { was1IntrCmpU64(rem, b) >= 0 ==> { q = q + 1 } _ ==> {} }
+                  emit(nice, q, "ok")
+            }
+      }
+}
+
+function (was1IntrF64ToBits) (as float64: val) as int64 {
+      mut as int64: i64_min = (-9223372036854775807) - 1
+      route {
+            not (val == val) ==> { emit(nice, 9221120237041090560, "ok") }
+            val == 0.0 ==> {
+                  route { (1.0 /f val) < 0.0 ==> { emit(nice, i64_min, "ok") } _ ==> { emit(nice, 0, "ok") } }
+            }
+            _ ==> {}
+      }
+      mut as int64: sign_bit = 0
+      mut as float64: aval = val
+      route { val < 0.0 ==> { sign_bit = 1; aval = 0.0 - val } _ ==> {} }
+      route {
+            not ((aval - aval) == 0.0) ==> {
+                  emit(nice, (sign_bit << 63) | (2047 << 52), "ok")
+            }
+            _ ==> {}
+      }
+      mut as int64: exp_unbiased = 0
+      mut as float64: p64 = 18446744073709551616.0
+      mut as float64: p16 = 65536.0
+      infinite { route { aval >= p64 ==> { aval = aval /f p64; exp_unbiased = exp_unbiased + 64 } _ ==> { break } } }
+      infinite { route { aval >= p16 ==> { aval = aval /f p16; exp_unbiased = exp_unbiased + 16 } _ ==> { break } } }
+      infinite { route { aval >= 2.0 ==> { aval = aval /f 2.0; exp_unbiased = exp_unbiased + 1 } _ ==> { break } } }
+      mut as float64: inv_p64 = 1.0 /f p64
+      mut as float64: inv_p16 = 1.0 /f p16
+      infinite { route { aval < inv_p64 and exp_unbiased > -1080 ==> { aval = aval * p64; exp_unbiased = exp_unbiased - 64 } _ ==> { break } } }
+      infinite { route { aval < inv_p16 and exp_unbiased > -1040 ==> { aval = aval * p16; exp_unbiased = exp_unbiased - 16 } _ ==> { break } } }
+      infinite { route { aval < 1.0 and exp_unbiased > -1022 ==> { aval = aval * 2.0; exp_unbiased = exp_unbiased - 1 } _ ==> { break } } }
+      mut as int64: exp_bits = 0
+      mut as int64: mant52 = 0
+      route {
+            exp_unbiased == -1022 and aval < 1.0 ==> {
+                  exp_bits = 0
+                  mut as float64: scaled_sub = aval * 67108864.0
+                  mut as int64: sh26 = scaled_sub as int64
+                  mut as int64: sl26 = ((scaled_sub - (sh26 as float64)) * 67108864.0 + 0.5) as int64
+                  mant52 = (sh26 << 26) + sl26
+            }
+            _ ==> {
+                  exp_bits = exp_unbiased + 1023
+                  mut as float64: frac = aval - 1.0
+                  mut as float64: scaled_hi = frac * 67108864.0
+                  mut as int64: hi26 = scaled_hi as int64
+                  mut as int64: lo26 = ((scaled_hi - (hi26 as float64)) * 67108864.0 + 0.5) as int64
+                  mant52 = (hi26 << 26) + lo26
+                  route { mant52 >= 4503599627370496 ==> { mant52 = 0; exp_bits = exp_bits + 1 } _ ==> {} }
+            }
+      }
+      emit(nice, (sign_bit << 63) | ((exp_bits & 2047) << 52) | (mant52 & 4503599627370495), "ok")
+}
+
+function (was1IntrBitsToF64) (as int64: bits) as float64 {
+      mut as int64: sign_b = (bits >>> 63) & 1
+      mut as int64: exp_b = (bits >>> 52) & 2047
+      mut as int64: mant_b = bits & 4503599627370495
+      mut as float64: sgn = 1.0
+      route { sign_b == 1 ==> { sgn = -1.0 } _ ==> {} }
+      route {
+            exp_b == 2047 ==> {
+                  route { mant_b == 0 ==> { emit(nice, sgn * (1.0 /f 0.0), "ok") } _ ==> { emit(nice, 0.0 /f 0.0, "ok") } }
+            }
+            exp_b == 0 and mant_b == 0 ==> { emit(nice, sgn * 0.0, "ok") }
+            _ ==> {}
+      }
+      mut as int64: hi26 = (mant_b >>> 26) & 67108863
+      mut as int64: lo26 = mant_b & 67108863
+      mut as float64: frac = ((hi26 as float64) /f 67108864.0) + ((lo26 as float64) /f 4503599627370496.0)
+      mut as float64: sig = 1.0 + frac
+      mut as int64: e = exp_b - 1023
+      route { exp_b == 0 ==> { sig = frac; e = -1022 } _ ==> {} }
+      route {
+            e > 0 ==> {
+                  infinite {
+                        route {
+                              e >= 16 ==> { sig = sig * 65536.0; e = e - 16 }
+                              e >= 1 ==> { sig = sig * 2.0; e = e - 1 }
+                              _ ==> { break }
+                        }
+                  }
+            }
+            e < 0 ==> {
+                  infinite {
+                        route {
+                              e <= -16 ==> { sig = sig /f 65536.0; e = e + 16 }
+                              e <= -1 ==> { sig = sig /f 2.0; e = e + 1 }
+                              _ ==> { break }
+                        }
+                  }
+            }
+            _ ==> {}
+      }
+      emit(nice, sgn * sig, "ok")
+}
+
+#L 1. ALU Inteira 32-bit e 64-bit
+function (was1I32Clz) (as int64: x) as int64 {
+      mut as int64: u = x & 4294967295
+      route {
+            u == 0 ==> { emit(nice, 32, "ok") }
+            _ ==> {
+                  mut as int64: c = 0
+                  mut as int64: b = 31
+                  infinite { route { ((u >>> b) & 1) != 0 ==> { break } _ ==> { c = c + 1; b = b - 1 } } }
+                  emit(nice, c, "ok")
+            }
+      }
+}
+
+function (was1I32Ctz) (as int64: x) as int64 {
+      mut as int64: u = x & 4294967295
+      route {
+            u == 0 ==> { emit(nice, 32, "ok") }
+            _ ==> {
+                  mut as int64: c = 0
+                  infinite { route { (u & 1) != 0 ==> { break } _ ==> { c = c + 1; u = u >>> 1 } } }
+                  emit(nice, c, "ok")
+            }
+      }
+}
+
+function (was1I32Popcnt) (as int64: x) as int64 {
+      mut as int64: u = x & 4294967295
+      mut as int64: c = 0
+      infinite { route { u == 0 ==> { break } _ ==> { c = c + (u & 1); u = u >>> 1 } } }
+      emit(nice, c, "ok")
+}
+
+function (was1I32Rotl) (as int64: x, as int64: k) as int64 {
+      mut as int64: u = x & 4294967295
+      mut as int64: s = k & 31
+      mut as int64: r = u
+      route { s != 0 ==> { r = ((u << s) | (u >>> (32 - s))) & 4294967295 } _ ==> {} }
+      emit(nice, was1IntrWrapI32(r), "ok")
+}
+
+function (was1I32Rotr) (as int64: x, as int64: k) as int64 {
+      mut as int64: u = x & 4294967295
+      mut as int64: s = k & 31
+      mut as int64: r = u
+      route { s != 0 ==> { r = ((u >>> s) | (u << (32 - s))) & 4294967295 } _ ==> {} }
+      emit(nice, was1IntrWrapI32(r), "ok")
+}
+
+function (was1I32DivU) (as int64: a, as int64: b) as int64 {
+      emit(nice, (a & 4294967295) /i (b & 4294967295), "ok")
+}
+
+function (was1I32RemU) (as int64: a, as int64: b) as int64 {
+      emit(nice, (a & 4294967295) % (b & 4294967295), "ok")
+}
+
+function (was1I64Clz) (as int64: x) as int64 {
+      route {
+            x == 0 ==> { emit(nice, 64, "ok") }
+            _ ==> {
+                  mut as int64: c = 0
+                  mut as int64: b = 63
+                  infinite { route { ((x >>> b) & 1) != 0 ==> { break } _ ==> { c = c + 1; b = b - 1 } } }
+                  emit(nice, c, "ok")
+            }
+      }
+}
+
+function (was1I64Ctz) (as int64: x) as int64 {
+      route {
+            x == 0 ==> { emit(nice, 64, "ok") }
+            _ ==> {
+                  mut as int64: u = x
+                  mut as int64: c = 0
+                  infinite { route { (u & 1) != 0 ==> { break } _ ==> { c = c + 1; u = u >>> 1 } } }
+                  emit(nice, c, "ok")
+            }
+      }
+}
+
+function (was1I64Popcnt) (as int64: x) as int64 {
+      mut as int64: u = x
+      mut as int64: c = 0
+      infinite { route { u == 0 ==> { break } _ ==> { c = c + (u & 1); u = u >>> 1 } } }
+      emit(nice, c, "ok")
+}
+
+function (was1I64Rotl) (as int64: x, as int64: k) as int64 {
+      mut as int64: s = k & 63
+      route { s == 0 ==> { emit(nice, x, "ok") } _ ==> { emit(nice, (x << s) | (x >>> (64 - s)), "ok") } }
+}
+
+function (was1I64Rotr) (as int64: x, as int64: k) as int64 {
+      mut as int64: s = k & 63
+      route { s == 0 ==> { emit(nice, x, "ok") } _ ==> { emit(nice, (x >>> s) | (x << (64 - s)), "ok") } }
+}
+
+function (was1I64DivU) (as int64: a, as int64: b) as int64 {
+      emit(nice, was1IntrDivU64(a, b), "ok")
+}
+
+function (was1I64RemU) (as int64: a, as int64: b) as int64 {
+      mut as int64: q = was1IntrDivU64(a, b)
+      emit(nice, a - q * b, "ok")
+}
+
+function (was1I64LtU) (as int64: a, as int64: b) as int64 {
+      route { was1IntrCmpU64(a, b) < 0 ==> { emit(nice, 1, "ok") } _ ==> { emit(nice, 0, "ok") } }
+}
+
+#L 2. IEEE 754-2019 f32 / f64 e Conversoes
+function (was1F64Trunc) (as float64: x) as float64 {
+      route {
+            not (x == x) or not ((x - x) == 0.0) or x == 0.0 ==> { emit(nice, x, "ok") }
+            x >= 4503599627370496.0 or x <= -4503599627370496.0 ==> { emit(nice, x, "ok") }
+            _ ==> {
+                  mut as int64: ti = x as int64
+                  mut as float64: tf = ti as float64
+                  route { tf == 0.0 and x < 0.0 ==> { emit(nice, -0.0, "ok") } _ ==> { emit(nice, tf, "ok") } }
+            }
+      }
+}
+
+function (was1F64Floor) (as float64: x) as float64 {
+      route {
+            not (x == x) or not ((x - x) == 0.0) or x == 0.0 ==> { emit(nice, x, "ok") }
+            _ ==> {
+                  mut as float64: t = was1F64Trunc(x)
+                  route { x < t ==> { emit(nice, t - 1.0, "ok") } _ ==> { emit(nice, t, "ok") } }
+            }
+      }
+}
+
+function (was1F64Ceil) (as float64: x) as float64 {
+      route {
+            not (x == x) or not ((x - x) == 0.0) or x == 0.0 ==> { emit(nice, x, "ok") }
+            _ ==> {
+                  mut as float64: t = was1F64Trunc(x)
+                  route {
+                        x > t ==> {
+                              mut as float64: r = t + 1.0
+                              route { r == 0.0 and x < 0.0 ==> { emit(nice, -0.0, "ok") } _ ==> { emit(nice, r, "ok") } }
+                        }
+                        _ ==> { emit(nice, t, "ok") }
+                  }
+            }
+      }
+}
+
+function (was1F64Nearest) (as float64: x) as float64 {
+      route {
+            not (x == x) or not ((x - x) == 0.0) or x == 0.0 ==> { emit(nice, x, "ok") }
+            x >= 4503599627370496.0 or x <= -4503599627370496.0 ==> { emit(nice, x, "ok") }
+            _ ==> {
+                  mut as float64: fl = was1F64Floor(x)
+                  mut as float64: diff = x - fl
+                  mut as float64: res = fl
+                  route {
+                        diff > 0.5 ==> { res = fl + 1.0 }
+                        diff == 0.5 ==> {
+                              mut as int64: qi = fl as int64
+                              route { (qi & 1) != 0 ==> { res = fl + 1.0 } _ ==> {} }
+                        }
+                        _ ==> {}
+                  }
+                  route { res == 0.0 and x < 0.0 ==> { emit(nice, -0.0, "ok") } _ ==> { emit(nice, res, "ok") } }
+            }
+      }
+}
+
+function (was1F64Sqrt) (as float64: x) as float64 {
+      route {
+            not (x == x) or x < 0.0 ==> { emit(nice, 0.0 /f 0.0, "ok") }
+            x == 0.0 or not ((x - x) == 0.0) ==> { emit(nice, x, "ok") }
+            _ ==> {
+                  mut as float64: g = x
+                  route { g > 1.0 ==> { g = x * 0.5 } _ ==> { g = 1.0 } }
+                  mut as int64: it = 1
+                  infinite {
+                        route {
+                              it > 32 ==> { break }
+                              _ ==> { g = 0.5 * (g + (x /f g)); it = it + 1 }
+                        }
+                  }
+                  emit(nice, g, "ok")
+            }
+      }
+}
+
+function (was1F64Min) (as float64: a, as float64: b) as float64 {
+      route {
+            not (a == a) or not (b == b) ==> { emit(nice, 0.0 /f 0.0, "ok") }
+            a == 0.0 and b == 0.0 ==> {
+                  route { (1.0 /f a) < 0.0 or (1.0 /f b) < 0.0 ==> { emit(nice, -0.0, "ok") } _ ==> { emit(nice, 0.0, "ok") } }
+            }
+            a < b ==> { emit(nice, a, "ok") }
+            _ ==> { emit(nice, b, "ok") }
+      }
+}
+
+function (was1F64Max) (as float64: a, as float64: b) as float64 {
+      route {
+            not (a == a) or not (b == b) ==> { emit(nice, 0.0 /f 0.0, "ok") }
+            a == 0.0 and b == 0.0 ==> {
+                  route { (1.0 /f a) > 0.0 or (1.0 /f b) > 0.0 ==> { emit(nice, 0.0, "ok") } _ ==> { emit(nice, -0.0, "ok") } }
+            }
+            a > b ==> { emit(nice, a, "ok") }
+            _ ==> { emit(nice, b, "ok") }
+      }
+}
+
+function (was1F64Copysign) (as float64: a, as float64: b) as float64 {
+      mut as int64: i64_min = (-9223372036854775807) - 1
+      mut as int64: cb = (was1IntrF64ToBits(a) & 9223372036854775807) | (was1IntrF64ToBits(b) & i64_min)
+      emit(nice, was1IntrBitsToF64(cb), "ok")
+}
+
+function (was1F32DemotePromote) (as float64: val) as float64 {
+      route {
+            not (val == val) ==> { emit(nice, 0.0 /f 0.0, "ok") }
+            val == 0.0 or not ((val - val) == 0.0) ==> { emit(nice, val, "ok") }
+            _ ==> {}
+      }
+      mut as float64: sgn = 1.0
+      mut as float64: aval = val
+      route { val < 0.0 ==> { sgn = -1.0; aval = 0.0 - val } _ ==> {} }
+      mut as int64: e = 0
+      infinite { route { aval >= 2.0 and e < 128 ==> { aval = aval /f 2.0; e = e + 1 } _ ==> { break } } }
+      infinite { route { aval < 1.0 and e > -126 ==> { aval = aval * 2.0; e = e - 1 } _ ==> { break } } }
+      route { e >= 128 ==> { emit(nice, sgn * (1.0 /f 0.0), "ok") } _ ==> {} }
+      mut as float64: sig = 0.0
+      route {
+            e == -126 and aval < 1.0 ==> {
+                  mut as float64: msub = was1F64Nearest(aval * 8388608.0)
+                  sig = msub /f 8388608.0
+            }
+            _ ==> {
+                  mut as float64: m23 = was1F64Nearest((aval - 1.0) * 8388608.0)
+                  route {
+                        m23 >= 8388608.0 ==> {
+                              e = e + 1
+                              route { e >= 128 ==> { emit(nice, sgn * (1.0 /f 0.0), "ok") } _ ==> {} }
+                              sig = 1.0
+                        }
+                        _ ==> { sig = 1.0 + (m23 /f 8388608.0) }
+                  }
+            }
+      }
+      route {
+            e > 0 ==> { infinite { route { e >= 1 ==> { sig = sig * 2.0; e = e - 1 } _ ==> { break } } } }
+            e < 0 ==> { infinite { route { e <= -1 ==> { sig = sig /f 2.0; e = e + 1 } _ ==> { break } } } }
+            _ ==> {}
+      }
+      emit(nice, sgn * sig, "ok")
+}
+
+function (was1I64ReinterpretF64) (as float64: x) as int64 {
+      emit(nice, was1IntrF64ToBits(x), "ok")
+}
+
+function (was1F64ReinterpretI64) (as int64: bits) as float64 {
+      emit(nice, was1IntrBitsToF64(bits), "ok")
+}
+
+function (was1I64TruncF64S) (as float64: x) as int64 {
+      emit(nice, (was1F64Trunc(x)) as int64, "ok")
+}
+
+function (was1I32TruncF64U) (as float64: x) as int64 {
+      emit(nice, ((was1F64Trunc(x)) as int64) & 4294967295, "ok")
+}
+
+#L 3. Memoria Linear 32-bit (janela [8192..16383] em memory 0) + Active Data Segment ("WASM-1.0" em 8176)
+function (was1MemStore8) (as int64: off, as int64: v) as int64 {
+      stdOsSetEnv("FLUX_WAS1_M_" + off, "" + (v & 255))
+      emit(nice, 1, "ok")
+}
+
+function (was1MemLoad8U) (as int64: off) as int64 {
+      emit(nice, was1IntrParseI64(stdOsGetEnvOrDefault("FLUX_WAS1_M_" + off, "0")) & 255, "ok")
+}
+
+function (was1MemLoad8S) (as int64: off) as int64 {
+      emit(nice, was1IntrWrapI8(was1MemLoad8U(off)), "ok")
+}
+
+function (was1MemStore16) (as int64: off, as int64: v) as int64 {
+      was1MemStore8(off, v & 255)
+      was1MemStore8(off + 1, (v >>> 8) & 255)
+      emit(nice, 2, "ok")
+}
+
+function (was1MemLoad16U) (as int64: off) as int64 {
+      emit(nice, was1MemLoad8U(off) | (was1MemLoad8U(off + 1) << 8), "ok")
+}
+
+function (was1MemLoad16S) (as int64: off) as int64 {
+      emit(nice, was1IntrWrapI16(was1MemLoad16U(off)), "ok")
+}
+
+function (was1MemStore32) (as int64: off, as int64: v) as int64 {
+      was1MemStore16(off, v & 65535)
+      was1MemStore16(off + 2, (v >>> 16) & 65535)
+      emit(nice, 4, "ok")
+}
+
+function (was1MemLoad32U) (as int64: off) as int64 {
+      emit(nice, (was1MemLoad16U(off) | (was1MemLoad16U(off + 2) << 16)) & 4294967295, "ok")
+}
+
+function (was1MemLoad32S) (as int64: off) as int64 {
+      emit(nice, was1IntrWrapI32(was1MemLoad32U(off)), "ok")
+}
+
+function (was1MemStore64) (as int64: off, as int64: v) as int64 {
+      was1MemStore32(off, v & 4294967295)
+      was1MemStore32(off + 4, (v >>> 32) & 4294967295)
+      emit(nice, 8, "ok")
+}
+
+function (was1MemLoad64) (as int64: off) as int64 {
+      emit(nice, (was1MemLoad32U(off) & 4294967295) | (was1MemLoad32U(off + 4) << 32), "ok")
+}
+
+function (was1MemPages) () as int64 {
+      emit(nice, was1IntrParseI64(stdOsGetEnvOrDefault("FLUX_WAS1_PAGES", "4")), "ok")
+}
+
+function (was1MemGrowPages) (as int64: delta) as int64 {
+      mut as int64: old_p = was1MemPages()
+      stdOsSetEnv("FLUX_WAS1_PAGES", "" + (old_p + delta))
+      emit(nice, old_p, "ok")
+}
+
+function (was1ReadActiveBannerByte) (as int64: idx) as int64 {
+      #L Em Wasm 1.0 le do segmento ativo (data (i32.const 8176) "WASM-1.0") (87,65,83,77,45,49,46,48)
+      mut as list of data: bs = [87, 65, 83, 77, 45, 49, 46, 48]
+      route {
+            idx >= 0 and idx < 8 ==> { emit(nice, bs[idx + 1] as int64, "ok") }
+            _ ==> { emit(nice, 0, "ok") }
+      }
+}
+
+#L 4. Tabela Unica funcref + call_indirect (type $I64ToI64Sig)
+function (was1CallIndirectOp) (as int64: slot, as int64: x) as int64 {
+      route {
+            slot == 0 ==> { emit(nice, x * x + 1, "ok") }
+            slot == 1 ==> { emit(nice, x * 3 + 7, "ok") }
+            _ ==> { emit(nice, (x << 1) ^ 85, "ok") }
+      }
+}
+
+#L 5. Controle Estruturado br_table (0x0E) e select (0x1B)
+function (was1BrTableClassify) (as int64: code) as int64 {
+      route {
+            code == 0 ==> { emit(nice, 100, "ok") }
+            code == 1 ==> { emit(nice, 200, "ok") }
+            code == 2 ==> { emit(nice, 300, "ok") }
+            _ ==> { emit(nice, 999, "ok") }
+      }
+}
+
+function (was1SelectI64) (as int64: v_true, as int64: v_false, as int64: cond) as int64 {
+      route { cond != 0 ==> { emit(nice, v_true, "ok") } _ ==> { emit(nice, v_false, "ok") } }
+}
+
+function (was1SelectF64) (as float64: v_true, as float64: v_false, as int64: cond) as float64 {
+      route { cond != 0 ==> { emit(nice, v_true, "ok") } _ ==> { emit(nice, v_false, "ok") } }
+}
+
+#L 6. Globais Wasm 1.0 e Funcao de Partida (start $rt_boot_init)
+function (was1StartBootMagic) () as int64 {
+      emit(nice, 1010, "ok")
+}
+
+function (was1GlobalCounterGet) () as int64 {
+      emit(nice, was1IntrParseI64(stdOsGetEnvOrDefault("FLUX_WAS1_GCNT", "0")), "ok")
+}
+
+function (was1GlobalCounterAdd) (as int64: delta) as int64 {
+      mut as int64: nv = was1GlobalCounterGet() + delta
+      stdOsSetEnv("FLUX_WAS1_GCNT", "" + nv)
+      emit(nice, nv, "ok")
+}
+
+function (was1GlobalCounterSet) (as int64: val) as int64 {
+      stdOsSetEnv("FLUX_WAS1_GCNT", "" + val)
+      emit(nice, val, "ok")
+}
+
+function (was1GlobalSpecConst) () as int64 {
+      emit(nice, 172, "ok")
+}
+
+#L 7. Controle Estruturado, Variaveis e Parametricas (Complemento 0x00..0x24)
+function (was1UnreachableGuard) (as int64: cond) as int64 {
+      route {
+            cond == 0 ==> { emit(fail, 0, "unreachable executed") }
+            _ ==> { emit(nice, 1, "ok") }
+      }
+}
+
+function (was1NopPassthrough) (as int64: x) as int64 {
+      emit(nice, x, "ok")
+}
+
+function (was1BlockClamp) (as int64: x, as int64: limit) as int64 {
+      route { x > limit ==> { emit(nice, limit, "ok") } _ ==> { emit(nice, x, "ok") } }
+}
+
+function (was1BlockEndSum) (as int64: a, as int64: b) as int64 {
+      emit(nice, a + b, "ok")
+}
+
+function (was1BlockBrJump) (as int64: a, as int64: b) as int64 {
+      emit(nice, a, "ok")
+}
+
+function (was1LoopSumN) (as int64: n) as int64 {
+      mut as int64: acc = 0
+      mut as int64: k = n
+      infinite {
+            route {
+                  k <= 0 ==> { break }
+                  _ ==> { acc = acc + k; k = k - 1 }
+            }
+      }
+      emit(nice, acc, "ok")
+}
+
+function (was1IfElsePick) (as int64: cond, as int64: a, as int64: b) as int64 {
+      route { cond != 0 ==> { emit(nice, a, "ok") } _ ==> { emit(nice, b, "ok") } }
+}
+
+function (was1BrIfClampZero) (as int64: x) as int64 {
+      route { x <= 0 ==> { emit(nice, 0, "ok") } _ ==> { emit(nice, x, "ok") } }
+}
+
+function (was1DropSecond) (as int64: a, as int64: b) as int64 {
+      emit(nice, a, "ok")
+}
+
+function (was1LocalSwapMix) (as int64: a, as int64: b) as int64 {
+      mut as int64: t1 = a
+      mut as int64: t2 = b
+      emit(nice, t2 * 1000 + t1, "ok")
+}
+
+function (was1LocalTeeSquarePlusOne) (as int64: x) as int64 {
+      mut as int64: y = x + 1
+      emit(nice, y * y, "ok")
+}
+
+#L 8. Constantes Escalares 32/64 e IEEE-754 f32 (0x2A..0xBF Complemento)
+function (was1IntrF32ToBits) (as float64: val) as int64 {
+      route {
+            not (val == val) ==> { emit(nice, 2143289344, "ok") }
+            val == 0.0 ==> {
+                  route { (1.0 /f val) < 0.0 ==> { emit(nice, 2147483648, "ok") } _ ==> { emit(nice, 0, "ok") } }
+            }
+            _ ==> {}
+      }
+      mut as int64: sign_bit = 0
+      mut as float64: aval = val
+      route { val < 0.0 ==> { sign_bit = 1; aval = 0.0 - val } _ ==> {} }
+      route {
+            not ((aval - aval) == 0.0) ==> {
+                  emit(nice, ((sign_bit << 31) | (255 << 23)) & 4294967295, "ok")
+            }
+            _ ==> {}
+      }
+      mut as int64: e = 0
+      infinite { route { aval >= 2.0 and e < 128 ==> { aval = aval /f 2.0; e = e + 1 } _ ==> { break } } }
+      infinite { route { aval < 1.0 and e > -126 ==> { aval = aval * 2.0; e = e - 1 } _ ==> { break } } }
+      route {
+            e >= 128 ==> {
+                  emit(nice, ((sign_bit << 31) | (255 << 23)) & 4294967295, "ok")
+            }
+            _ ==> {}
+      }
+      mut as int64: exp_bits = 0
+      mut as int64: m23 = 0
+      route {
+            e == -126 and aval < 1.0 ==> {
+                  m23 = was1F64Nearest(aval * 8388608.0) as int64
+                  exp_bits = 0
+                  route { m23 >= 8388608 ==> { exp_bits = 1; m23 = 0 } _ ==> {} }
+            }
+            _ ==> {
+                  m23 = was1F64Nearest((aval - 1.0) * 8388608.0) as int64
+                  exp_bits = e + 127
+                  route { m23 >= 8388608 ==> { m23 = 0; exp_bits = exp_bits + 1 } _ ==> {} }
+                  route {
+                        exp_bits >= 255 ==> {
+                              emit(nice, ((sign_bit << 31) | (255 << 23)) & 4294967295, "ok")
+                        }
+                        _ ==> {}
+                  }
+            }
+      }
+      emit(nice, ((sign_bit << 31) | ((exp_bits & 255) << 23) | (m23 & 8388607)) & 4294967295, "ok")
+}
+
+function (was1IntrBitsToF32) (as int64: bits) as float64 {
+      mut as int64: u = bits & 4294967295
+      mut as int64: sign_b = (u >>> 31) & 1
+      mut as int64: exp_b = (u >>> 23) & 255
+      mut as int64: mant_b = u & 8388607
+      mut as float64: sgn = 1.0
+      route { sign_b == 1 ==> { sgn = -1.0 } _ ==> {} }
+      route {
+            exp_b == 255 ==> {
+                  route { mant_b == 0 ==> { emit(nice, sgn * (1.0 /f 0.0), "ok") } _ ==> { emit(nice, 0.0 /f 0.0, "ok") } }
+            }
+            exp_b == 0 and mant_b == 0 ==> { emit(nice, sgn * 0.0, "ok") }
+            _ ==> {}
+      }
+      mut as float64: frac = (mant_b as float64) /f 8388608.0
+      mut as float64: sig = 1.0 + frac
+      mut as int64: e = exp_b - 127
+      route { exp_b == 0 ==> { sig = frac; e = -126 } _ ==> {} }
+      route {
+            e > 0 ==> {
+                  infinite {
+                        route {
+                              e >= 16 ==> { sig = sig * 65536.0; e = e - 16 }
+                              e >= 1 ==> { sig = sig * 2.0; e = e - 1 }
+                              _ ==> { break }
+                        }
+                  }
+            }
+            e < 0 ==> {
+                  infinite {
+                        route {
+                              e <= -16 ==> { sig = sig /f 65536.0; e = e + 16 }
+                              e <= -1 ==> { sig = sig /f 2.0; e = e + 1 }
+                              _ ==> { break }
+                        }
+                  }
+            }
+            _ ==> {}
+      }
+      emit(nice, sgn * sig, "ok")
+}
+
+function (was1I32Const) (as int64: val) as int64 { emit(nice, was1IntrWrapI32(val), "ok") }
+function (was1I64Const) (as int64: val) as int64 { emit(nice, val, "ok") }
+function (was1F32Const) (as float64: val) as float64 { emit(nice, was1IntrBitsToF32(was1IntrF32ToBits(val)), "ok") }
+function (was1F64Const) (as float64: val) as float64 { emit(nice, val, "ok") }
+
+#L 9. Memoria Linear em Larguras Explicites i32 / f32 / f64
+function (was1MemStore32I32) (as int64: off, as int64: v) as int64 { emit(nice, was1MemStore32(off, v), "ok") }
+function (was1MemLoad32I32) (as int64: off) as int64 { emit(nice, was1MemLoad32S(off), "ok") }
+function (was1MemStore16I32) (as int64: off, as int64: v) as int64 { emit(nice, was1MemStore16(off, v), "ok") }
+function (was1MemLoad16SI32) (as int64: off) as int64 { emit(nice, was1MemLoad16S(off), "ok") }
+function (was1MemLoad16UI32) (as int64: off) as int64 { emit(nice, was1MemLoad16U(off), "ok") }
+function (was1MemStore8I32) (as int64: off, as int64: v) as int64 { emit(nice, was1MemStore8(off, v), "ok") }
+function (was1MemLoad8SI32) (as int64: off) as int64 { emit(nice, was1MemLoad8S(off), "ok") }
+function (was1MemLoad8UI32) (as int64: off) as int64 { emit(nice, was1MemLoad8U(off), "ok") }
+function (was1MemStoreF32) (as int64: off, as float64: v) as int64 { emit(nice, was1MemStore32(off, was1IntrF32ToBits(v)), "ok") }
+function (was1MemLoadF32) (as int64: off) as float64 { emit(nice, was1IntrBitsToF32(was1MemLoad32U(off)), "ok") }
+function (was1MemStoreF64) (as int64: off, as float64: v) as int64 { emit(nice, was1MemStore64(off, was1IntrF64ToBits(v)), "ok") }
+function (was1MemLoadF64) (as int64: off) as float64 { emit(nice, was1IntrBitsToF64(was1MemLoad64(off)), "ok") }
+
+#L 10. Testops, Relops e ALU completa i32
+function (was1I32Eqz) (as int64: a) as int64 { route { was1IntrWrapI32(a) == 0 ==> { emit(nice, 1, "ok") } _ ==> { emit(nice, 0, "ok") } } }
+function (was1I32Eq) (as int64: a, as int64: b) as int64 { route { was1IntrWrapI32(a) == was1IntrWrapI32(b) ==> { emit(nice, 1, "ok") } _ ==> { emit(nice, 0, "ok") } } }
+function (was1I32Ne) (as int64: a, as int64: b) as int64 { route { was1IntrWrapI32(a) != was1IntrWrapI32(b) ==> { emit(nice, 1, "ok") } _ ==> { emit(nice, 0, "ok") } } }
+function (was1I32LtS) (as int64: a, as int64: b) as int64 { route { was1IntrWrapI32(a) < was1IntrWrapI32(b) ==> { emit(nice, 1, "ok") } _ ==> { emit(nice, 0, "ok") } } }
+function (was1I32LtU) (as int64: a, as int64: b) as int64 { route { (a & 4294967295) < (b & 4294967295) ==> { emit(nice, 1, "ok") } _ ==> { emit(nice, 0, "ok") } } }
+function (was1I32GtS) (as int64: a, as int64: b) as int64 { route { was1IntrWrapI32(a) > was1IntrWrapI32(b) ==> { emit(nice, 1, "ok") } _ ==> { emit(nice, 0, "ok") } } }
+function (was1I32GtU) (as int64: a, as int64: b) as int64 { route { (a & 4294967295) > (b & 4294967295) ==> { emit(nice, 1, "ok") } _ ==> { emit(nice, 0, "ok") } } }
+function (was1I32LeS) (as int64: a, as int64: b) as int64 { route { was1IntrWrapI32(a) <= was1IntrWrapI32(b) ==> { emit(nice, 1, "ok") } _ ==> { emit(nice, 0, "ok") } } }
+function (was1I32LeU) (as int64: a, as int64: b) as int64 { route { (a & 4294967295) <= (b & 4294967295) ==> { emit(nice, 1, "ok") } _ ==> { emit(nice, 0, "ok") } } }
+function (was1I32GeS) (as int64: a, as int64: b) as int64 { route { was1IntrWrapI32(a) >= was1IntrWrapI32(b) ==> { emit(nice, 1, "ok") } _ ==> { emit(nice, 0, "ok") } } }
+function (was1I32GeU) (as int64: a, as int64: b) as int64 { route { (a & 4294967295) >= (b & 4294967295) ==> { emit(nice, 1, "ok") } _ ==> { emit(nice, 0, "ok") } } }
+function (was1I32Add) (as int64: a, as int64: b) as int64 { emit(nice, was1IntrWrapI32(was1IntrWrapI32(a) + was1IntrWrapI32(b)), "ok") }
+function (was1I32Sub) (as int64: a, as int64: b) as int64 { emit(nice, was1IntrWrapI32(was1IntrWrapI32(a) - was1IntrWrapI32(b)), "ok") }
+function (was1I32Mul) (as int64: a, as int64: b) as int64 { emit(nice, was1IntrWrapI32(was1IntrWrapI32(a) * was1IntrWrapI32(b)), "ok") }
+function (was1IntrDivTrunc) (as int64: a, as int64: b) as int64 {
+      mut as int64: sa = a
+      mut as int64: sb = b
+      mut as bool: neg = false
+      route { sa < 0 ==> { sa = 0 - sa; neg = not neg } _ ==> {} }
+      route { sb < 0 ==> { sb = 0 - sb; neg = not neg } _ ==> {} }
+      mut as int64: q = sa /i sb
+      route { neg ==> { emit(nice, 0 - q, "ok") } _ ==> { emit(nice, q, "ok") } }
+}
+
+function (was1I32DivS) (as int64: a, as int64: b) as int64 { emit(nice, was1IntrWrapI32(was1IntrDivTrunc(was1IntrWrapI32(a), was1IntrWrapI32(b))), "ok") }
+function (was1I32RemS) (as int64: a, as int64: b) as int64 {
+      mut as int64: x = was1IntrWrapI32(a)
+      mut as int64: y = was1IntrWrapI32(b)
+      emit(nice, was1IntrWrapI32(x - was1IntrDivTrunc(x, y) * y), "ok")
+}
+function (was1I32And) (as int64: a, as int64: b) as int64 { emit(nice, was1IntrWrapI32((a & b) & 4294967295), "ok") }
+function (was1I32Or) (as int64: a, as int64: b) as int64 { emit(nice, was1IntrWrapI32((a | b) & 4294967295), "ok") }
+function (was1I32Xor) (as int64: a, as int64: b) as int64 { emit(nice, was1IntrWrapI32((a ^ b) & 4294967295), "ok") }
+function (was1I32Shl) (as int64: a, as int64: b) as int64 { emit(nice, was1IntrWrapI32(((a & 4294967295) << (b & 31)) & 4294967295), "ok") }
+function (was1I32ShrS) (as int64: a, as int64: b) as int64 { emit(nice, was1IntrWrapI32(was1IntrWrapI32(a) >> (b & 31)), "ok") }
+function (was1I32ShrU) (as int64: a, as int64: b) as int64 { emit(nice, (a & 4294967295) >>> (b & 31), "ok") }
+
+#L 11. Testops, Relops e ALU completa i64
+function (was1I64Eqz) (as int64: a) as int64 { route { a == 0 ==> { emit(nice, 1, "ok") } _ ==> { emit(nice, 0, "ok") } } }
+function (was1I64Eq) (as int64: a, as int64: b) as int64 { route { a == b ==> { emit(nice, 1, "ok") } _ ==> { emit(nice, 0, "ok") } } }
+function (was1I64Ne) (as int64: a, as int64: b) as int64 { route { a != b ==> { emit(nice, 1, "ok") } _ ==> { emit(nice, 0, "ok") } } }
+function (was1I64LtS) (as int64: a, as int64: b) as int64 { route { a < b ==> { emit(nice, 1, "ok") } _ ==> { emit(nice, 0, "ok") } } }
+function (was1I64GtS) (as int64: a, as int64: b) as int64 { route { a > b ==> { emit(nice, 1, "ok") } _ ==> { emit(nice, 0, "ok") } } }
+function (was1I64GtU) (as int64: a, as int64: b) as int64 { route { was1IntrCmpU64(a, b) > 0 ==> { emit(nice, 1, "ok") } _ ==> { emit(nice, 0, "ok") } } }
+function (was1I64LeS) (as int64: a, as int64: b) as int64 { route { a <= b ==> { emit(nice, 1, "ok") } _ ==> { emit(nice, 0, "ok") } } }
+function (was1I64LeU) (as int64: a, as int64: b) as int64 { route { was1IntrCmpU64(a, b) <= 0 ==> { emit(nice, 1, "ok") } _ ==> { emit(nice, 0, "ok") } } }
+function (was1I64GeS) (as int64: a, as int64: b) as int64 { route { a >= b ==> { emit(nice, 1, "ok") } _ ==> { emit(nice, 0, "ok") } } }
+function (was1I64GeU) (as int64: a, as int64: b) as int64 { route { was1IntrCmpU64(a, b) >= 0 ==> { emit(nice, 1, "ok") } _ ==> { emit(nice, 0, "ok") } } }
+function (was1I64Add) (as int64: a, as int64: b) as int64 { emit(nice, a + b, "ok") }
+function (was1I64Sub) (as int64: a, as int64: b) as int64 { emit(nice, a - b, "ok") }
+function (was1I64Mul) (as int64: a, as int64: b) as int64 { emit(nice, a * b, "ok") }
+function (was1I64DivS) (as int64: a, as int64: b) as int64 { emit(nice, was1IntrDivTrunc(a, b), "ok") }
+function (was1I64RemS) (as int64: a, as int64: b) as int64 { emit(nice, a - was1IntrDivTrunc(a, b) * b, "ok") }
+function (was1I64And) (as int64: a, as int64: b) as int64 { emit(nice, a & b, "ok") }
+function (was1I64Or) (as int64: a, as int64: b) as int64 { emit(nice, a | b, "ok") }
+function (was1I64Xor) (as int64: a, as int64: b) as int64 { emit(nice, a ^ b, "ok") }
+function (was1I64Shl) (as int64: a, as int64: b) as int64 { emit(nice, a << (b & 63), "ok") }
+function (was1I64ShrS) (as int64: a, as int64: b) as int64 { emit(nice, a >> (b & 63), "ok") }
+function (was1I64ShrU) (as int64: a, as int64: b) as int64 { emit(nice, a >>> (b & 63), "ok") }
+
+#L 12. IEEE-754 f32 & f64 Relops e Operadores
+function (was1F32Eq) (as float64: a, as float64: b) as int64 { route { was1IntrBitsToF32(was1IntrF32ToBits(a)) == was1IntrBitsToF32(was1IntrF32ToBits(b)) ==> { emit(nice, 1, "ok") } _ ==> { emit(nice, 0, "ok") } } }
+function (was1F32Ne) (as float64: a, as float64: b) as int64 { route { not (was1IntrBitsToF32(was1IntrF32ToBits(a)) == was1IntrBitsToF32(was1IntrF32ToBits(b))) ==> { emit(nice, 1, "ok") } _ ==> { emit(nice, 0, "ok") } } }
+function (was1F32Lt) (as float64: a, as float64: b) as int64 { route { was1IntrBitsToF32(was1IntrF32ToBits(a)) < was1IntrBitsToF32(was1IntrF32ToBits(b)) ==> { emit(nice, 1, "ok") } _ ==> { emit(nice, 0, "ok") } } }
+function (was1F32Gt) (as float64: a, as float64: b) as int64 { route { was1IntrBitsToF32(was1IntrF32ToBits(a)) > was1IntrBitsToF32(was1IntrF32ToBits(b)) ==> { emit(nice, 1, "ok") } _ ==> { emit(nice, 0, "ok") } } }
+function (was1F32Le) (as float64: a, as float64: b) as int64 { route { was1IntrBitsToF32(was1IntrF32ToBits(a)) <= was1IntrBitsToF32(was1IntrF32ToBits(b)) ==> { emit(nice, 1, "ok") } _ ==> { emit(nice, 0, "ok") } } }
+function (was1F32Ge) (as float64: a, as float64: b) as int64 { route { was1IntrBitsToF32(was1IntrF32ToBits(a)) >= was1IntrBitsToF32(was1IntrF32ToBits(b)) ==> { emit(nice, 1, "ok") } _ ==> { emit(nice, 0, "ok") } } }
+function (was1F32Abs) (as float64: x) as float64 { emit(nice, was1IntrBitsToF32(was1IntrF32ToBits(x) & 2147483647), "ok") }
+function (was1F32Neg) (as float64: x) as float64 { emit(nice, was1IntrBitsToF32(was1IntrF32ToBits(x) ^ 2147483648), "ok") }
+function (was1F32Ceil) (as float64: x) as float64 { emit(nice, was1IntrBitsToF32(was1IntrF32ToBits(was1F64Ceil(was1IntrBitsToF32(was1IntrF32ToBits(x))))), "ok") }
+function (was1F32Floor) (as float64: x) as float64 { emit(nice, was1IntrBitsToF32(was1IntrF32ToBits(was1F64Floor(was1IntrBitsToF32(was1IntrF32ToBits(x))))), "ok") }
+function (was1F32Trunc) (as float64: x) as float64 { emit(nice, was1IntrBitsToF32(was1IntrF32ToBits(was1F64Trunc(was1IntrBitsToF32(was1IntrF32ToBits(x))))), "ok") }
+function (was1F32Nearest) (as float64: x) as float64 { emit(nice, was1IntrBitsToF32(was1IntrF32ToBits(was1F64Nearest(was1IntrBitsToF32(was1IntrF32ToBits(x))))), "ok") }
+function (was1F32Sqrt) (as float64: x) as float64 { emit(nice, was1IntrBitsToF32(was1IntrF32ToBits(was1F64Sqrt(was1IntrBitsToF32(was1IntrF32ToBits(x))))), "ok") }
+function (was1F32Add) (as float64: a, as float64: b) as float64 { emit(nice, was1IntrBitsToF32(was1IntrF32ToBits(was1IntrBitsToF32(was1IntrF32ToBits(a)) + was1IntrBitsToF32(was1IntrF32ToBits(b)))), "ok") }
+function (was1F32Sub) (as float64: a, as float64: b) as float64 { emit(nice, was1IntrBitsToF32(was1IntrF32ToBits(was1IntrBitsToF32(was1IntrF32ToBits(a)) - was1IntrBitsToF32(was1IntrF32ToBits(b)))), "ok") }
+function (was1F32Mul) (as float64: a, as float64: b) as float64 { emit(nice, was1IntrBitsToF32(was1IntrF32ToBits(was1IntrBitsToF32(was1IntrF32ToBits(a)) * was1IntrBitsToF32(was1IntrF32ToBits(b)))), "ok") }
+function (was1F32Div) (as float64: a, as float64: b) as float64 { emit(nice, was1IntrBitsToF32(was1IntrF32ToBits(was1IntrBitsToF32(was1IntrF32ToBits(a)) /f was1IntrBitsToF32(was1IntrF32ToBits(b)))), "ok") }
+function (was1F32Min) (as float64: a, as float64: b) as float64 { emit(nice, was1IntrBitsToF32(was1IntrF32ToBits(was1F64Min(was1IntrBitsToF32(was1IntrF32ToBits(a)), was1IntrBitsToF32(was1IntrF32ToBits(b))))), "ok") }
+function (was1F32Max) (as float64: a, as float64: b) as float64 { emit(nice, was1IntrBitsToF32(was1IntrF32ToBits(was1F64Max(was1IntrBitsToF32(was1IntrF32ToBits(a)), was1IntrBitsToF32(was1IntrF32ToBits(b))))), "ok") }
+function (was1F32Copysign) (as float64: a, as float64: b) as float64 { emit(nice, was1IntrBitsToF32((was1IntrF32ToBits(a) & 2147483647) | (was1IntrF32ToBits(b) & 2147483648)), "ok") }
+
+function (was1F64Eq) (as float64: a, as float64: b) as int64 { route { a == b ==> { emit(nice, 1, "ok") } _ ==> { emit(nice, 0, "ok") } } }
+function (was1F64Ne) (as float64: a, as float64: b) as int64 { route { not (a == b) ==> { emit(nice, 1, "ok") } _ ==> { emit(nice, 0, "ok") } } }
+function (was1F64Lt) (as float64: a, as float64: b) as int64 { route { a < b ==> { emit(nice, 1, "ok") } _ ==> { emit(nice, 0, "ok") } } }
+function (was1F64Gt) (as float64: a, as float64: b) as int64 { route { a > b ==> { emit(nice, 1, "ok") } _ ==> { emit(nice, 0, "ok") } } }
+function (was1F64Le) (as float64: a, as float64: b) as int64 { route { a <= b ==> { emit(nice, 1, "ok") } _ ==> { emit(nice, 0, "ok") } } }
+function (was1F64Ge) (as float64: a, as float64: b) as int64 { route { a >= b ==> { emit(nice, 1, "ok") } _ ==> { emit(nice, 0, "ok") } } }
+function (was1F64Abs) (as float64: x) as float64 { emit(nice, was1IntrBitsToF64(was1IntrF64ToBits(x) & 9223372036854775807), "ok") }
+function (was1F64Neg) (as float64: x) as float64 { mut as int64: m = (-9223372036854775807) - 1; emit(nice, was1IntrBitsToF64(was1IntrF64ToBits(x) ^ m), "ok") }
+function (was1F64Add) (as float64: a, as float64: b) as float64 { emit(nice, a + b, "ok") }
+function (was1F64Sub) (as float64: a, as float64: b) as float64 { emit(nice, a - b, "ok") }
+function (was1F64Mul) (as float64: a, as float64: b) as float64 { emit(nice, a * b, "ok") }
+function (was1F64Div) (as float64: a, as float64: b) as float64 { emit(nice, a /f b, "ok") }
+
+#L 13. Conversoes e Reinterpretacoes Completas (0xA7..0xBF)
+function (was1I32WrapI64) (as int64: a) as int64 { emit(nice, was1IntrWrapI32(a), "ok") }
+function (was1I32TruncF32S) (as float64: x) as int64 { emit(nice, was1IntrWrapI32((was1F64Trunc(was1IntrBitsToF32(was1IntrF32ToBits(x)))) as int64), "ok") }
+function (was1I32TruncF32U) (as float64: x) as int64 { emit(nice, ((was1F64Trunc(was1IntrBitsToF32(was1IntrF32ToBits(x)))) as int64) & 4294967295, "ok") }
+function (was1I32TruncF64S) (as float64: x) as int64 { emit(nice, was1IntrWrapI32((was1F64Trunc(x)) as int64), "ok") }
+function (was1I64ExtendI32S) (as int64: a) as int64 { emit(nice, was1IntrWrapI32(a), "ok") }
+function (was1I64ExtendI32U) (as int64: a) as int64 { emit(nice, a & 4294967295, "ok") }
+function (was1I64TruncF32S) (as float64: x) as int64 { emit(nice, (was1F64Trunc(was1IntrBitsToF32(was1IntrF32ToBits(x)))) as int64, "ok") }
+function (was1I64TruncF32U) (as float64: x) as int64 {
+      mut as float64: tf = was1F64Trunc(was1IntrBitsToF32(was1IntrF32ToBits(x)))
+      route {
+            tf < 9223372036854775808.0 ==> { emit(nice, tf as int64, "ok") }
+            _ ==> {
+                  mut as int64: i64_min = (-9223372036854775807) - 1
+                  emit(nice, ((tf - 9223372036854775808.0) as int64) | i64_min, "ok")
+            }
+      }
+}
+function (was1I64TruncF64U) (as float64: x) as int64 {
+      mut as float64: tf = was1F64Trunc(x)
+      route {
+            tf < 9223372036854775808.0 ==> { emit(nice, tf as int64, "ok") }
+            _ ==> {
+                  mut as int64: i64_min = (-9223372036854775807) - 1
+                  emit(nice, ((tf - 9223372036854775808.0) as int64) | i64_min, "ok")
+            }
+      }
+}
+function (was1F32ConvertI32S) (as int64: a) as float64 { emit(nice, was1IntrBitsToF32(was1IntrF32ToBits(was1IntrWrapI32(a) as float64)), "ok") }
+function (was1F32ConvertI32U) (as int64: a) as float64 { emit(nice, was1IntrBitsToF32(was1IntrF32ToBits((a & 4294967295) as float64)), "ok") }
+function (was1F32ConvertI64S) (as int64: a) as float64 { emit(nice, was1IntrBitsToF32(was1IntrF32ToBits(a as float64)), "ok") }
+function (was1F32ConvertI64U) (as int64: u) as float64 {
+      mut as float64: fv = 0.0
+      route { u >= 0 ==> { fv = u as float64 } _ ==> { fv = ((u >>> 1) as float64) * 2.0 + ((u & 1) as float64) } }
+      emit(nice, was1IntrBitsToF32(was1IntrF32ToBits(fv)), "ok")
+}
+function (was1F32DemoteF64) (as float64: x) as float64 { emit(nice, was1IntrBitsToF32(was1IntrF32ToBits(x)), "ok") }
+function (was1F64ConvertI32S) (as int64: a) as float64 { emit(nice, was1IntrWrapI32(a) as float64, "ok") }
+function (was1F64ConvertI32U) (as int64: a) as float64 { emit(nice, (a & 4294967295) as float64, "ok") }
+function (was1F64ConvertI64S) (as int64: a) as float64 { emit(nice, a as float64, "ok") }
+function (was1F64ConvertI64U) (as int64: u) as float64 {
+      route { u >= 0 ==> { emit(nice, u as float64, "ok") } _ ==> { emit(nice, ((u >>> 1) as float64) * 2.0 + ((u & 1) as float64), "ok") } }
+}
+function (was1F64PromoteF32) (as float64: x) as float64 { emit(nice, was1IntrBitsToF32(was1IntrF32ToBits(x)), "ok") }
+function (was1I32ReinterpretF32) (as float64: x) as int64 { emit(nice, was1IntrF32ToBits(x) & 4294967295, "ok") }
+function (was1F32ReinterpretI32) (as int64: bits) as float64 { emit(nice, was1IntrBitsToF32(bits & 4294967295), "ok") }

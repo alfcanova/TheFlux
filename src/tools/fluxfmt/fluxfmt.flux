@@ -1,7 +1,7 @@
 #L ==============================================================================
 #L TheFlux Canonical Code Formatter: fluxfmt
 #L Arquivo: src/tools/fluxfmt/fluxfmt.flux
-#L Versao: 1.0.5
+#L Versao: 1.1.0
 #L ==============================================================================
 
 use RuntimeStdLib
@@ -12,7 +12,7 @@ use ListStdLib
 use MapStdLib
 
 function (fmtPrintHelp) () as int64 {
-      print("fluxfmt - Utilitario de Formatacao Canonica TheFlux (v1.0.5)")
+      print("fluxfmt - Utilitario de Formatacao Canonica TheFlux (v1.1.0)")
       print("")
       print("Sintaxe:")
       print("  fluxfmt [flags] [caminho ...]")
@@ -31,7 +31,7 @@ function (fmtPrintHelp) () as int64 {
       print("  -s, --simplify           Simplifica codigo (# -> #L, parenteses superfluos em rotas)")
       print("  -e, --all-errors         Reporta todos os erros lexicos/estruturais sem abortar cedo")
       print("  -r, --recursive          Percorre subdiretorios recursivamente")
-      print("  -v, --version            Exibe a versao (fluxfmt version 1.0.5)")
+      print("  -v, --version            Exibe a versao (fluxfmt version 1.1.0)")
       print("  -h, --help               Exibe esta mensagem de ajuda")
       print("")
       print("Exemplos:")
@@ -201,7 +201,7 @@ function (fmtLeadingVisualCols) (as string: s) as int64 {
                                     i = i + 1
                               }
                               ch == "\t" ==> {
-                                    cols = cols + 6
+                                    cols = cols + 3
                                     i = i + 1
                               }
                               _ ==> { break }
@@ -1475,6 +1475,46 @@ function (fmtFormatCodePart) (as string: code_in, as bool: flag_simplify) as map
       emit(nice, res, "ok")
 }
 
+function (fmtEndsWithContOp) (as string: f_code) as bool {
+      mut as int64: n = stdCollectionLength(f_code)
+      route { n < 1 ==> { emit(nice, false, "ok") } _ ==> {} }
+      mut as int64: s = n
+      infinite {
+            route {
+                  s < 1 ==> { break }
+                  f_code[s] == " " or f_code[s] == "\t" ==> { s = s - 1 }
+                  _ ==> { break }
+            }
+      }
+      route { s < 1 ==> { emit(nice, false, "ok") } _ ==> {} }
+      mut as string: ch = f_code[s]
+      route {
+            ch == "+" or ch == "-" or ch == "*" or ch == "&" or ch == "|" or ch == "^" or ch == "=" or ch == "<" or ch == ">" or ch == "." or ch == "(" ==> {
+                  emit(nice, true, "ok")
+            }
+            _ ==> {}
+      }
+      mut as int64: wstart = s
+      infinite {
+            route {
+                  wstart < 1 ==> { break }
+                  (f_code[wstart] >= "a" and f_code[wstart] <= "z") or (f_code[wstart] >= "A" and f_code[wstart] <= "Z") or f_code[wstart] == "_" ==> { wstart = wstart - 1 }
+                  _ ==> { break }
+            }
+      }
+      mut as string: tail_w = ""
+      route {
+            wstart < s ==> { tail_w = f_code[(wstart + 1)..s] }
+            _ ==> {}
+      }
+      route {
+            tail_w == "and" or tail_w == "or" or tail_w == "in" or tail_w == "split" or tail_w == "join" or tail_w == "catch" or tail_w == "fallback" ==> {
+                  emit(nice, true, "ok")
+            }
+            _ ==> { emit(nice, false, "ok") }
+      }
+}
+
 function (fmtFormatSource) (as string: src, as bool: flag_simplify) as string {
       mut as list of string: raw_lines = fmtSplitLines(src)
       mut as int64: n_lines = stdCollectionLength(raw_lines)
@@ -1484,6 +1524,7 @@ function (fmtFormatSource) (as string: src, as bool: flag_simplify) as string {
       mut as string: block_tag = ""
       mut as bool: prev_blank = false
       mut as bool: prev_opened_block = false
+      mut as bool: prev_is_cont = false
 
       mut as int64: li = 1
       infinite {
@@ -1527,7 +1568,7 @@ function (fmtFormatSource) (as string: src, as bool: flag_simplify) as string {
                                           }
                                           tlen >= 2 and (trimmed[1..2] == "#B" or trimmed[1..2] == "#D") ==> {
                                                 mut as string: btag = trimmed[2]
-                                                mut as string: ind = fmtRepeatSpaces(depth * 6)
+                                                mut as string: ind = fmtRepeatSpaces(depth * 3)
                                                 route {
                                                       orig_cols == 0 and depth == 0 ==> { ind = "" }
                                                       _ ==> {}
@@ -1574,7 +1615,7 @@ function (fmtFormatSource) (as string: src, as bool: flag_simplify) as string {
                                                 route {
                                                       code_part == "" ==> {
                                                             mut as string: norm_cmt = fmtNormalizeComment(cmt_part, flag_simplify)
-                                                            mut as string: c_ind = fmtRepeatSpaces(depth * 6)
+                                                            mut as string: c_ind = fmtRepeatSpaces(depth * 3)
                                                             route {
                                                                   fmtIsBannerComment(norm_cmt, orig_cols) ==> { c_ind = "" }
                                                                   _ ==> {}
@@ -1617,7 +1658,9 @@ function (fmtFormatSource) (as string: src, as bool: flag_simplify) as string {
 
                                                             mut as int64: disp_level = depth - lead_cl
                                                             route { disp_level < 0 ==> { disp_level = 0 } _ ==> {} }
-                                                            mut as string: line_ind = fmtRepeatSpaces(disp_level * 6)
+                                                            mut as int64: cont_add = 0
+                                                            route { prev_is_cont and lead_cl == 0 ==> { cont_add = 1 } _ ==> {} }
+                                                            mut as string: line_ind = fmtRepeatSpaces((disp_level + cont_add) * 3)
                                                             mut as string: full_line = line_ind + f_code
                                                             route {
                                                                   cmt_part != "" ==> {
@@ -1636,6 +1679,7 @@ function (fmtFormatSource) (as string: src, as bool: flag_simplify) as string {
                                                                   }
                                                                   _ ==> {}
                                                             }
+                                                            prev_is_cont = fmtEndsWithContOp(f_code)
 
                                                             depth = depth + delta
                                                             route { depth < 0 ==> { depth = 0 } _ ==> {} }
@@ -1926,7 +1970,7 @@ program (FluxFmt) {
                   stdOsExit(hrc)
             }
             flag_version ==> {
-                  print("fluxfmt version 1.0.5 (TheFlux Canonical Code Formatter)")
+                  print("fluxfmt version 1.1.0 (TheFlux Canonical Code Formatter)")
                   stdOsExit(0)
             }
             _ ==> {}

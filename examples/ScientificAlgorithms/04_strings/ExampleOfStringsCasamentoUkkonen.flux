@@ -8,16 +8,16 @@
 use ListStdLib
 
 program (ExampleOfStringsCasamentoUkkonen) {
-      println("==================================================")
-      println("  SciAlgo: Ukkonen Linear-Time Online Suffix Tree")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Ukkonen Linear-Time Online Suffix Tree")
+   println("==================================================")
 
-      mut as int64: active_node = 1
-      mut as int64: active_edge = 65
-      mut as int64: active_length = 2
-      mut as int64: remainder = 3
+   mut as int64: active_node = 1
+   mut as int64: active_edge = 65
+   mut as int64: active_length = 2
+   mut as int64: remainder = 3
 
-      println("1. Ponto ativo: no=" + active_node + ", char=" + active_edge + ", len=" + active_length)
-      println("2. Sufixos pendentes (remainder): " + remainder)
-      println("3. Ukkonen concluido com sucesso.")
+   println("1. Ponto ativo: no=" + active_node + ", char=" + active_edge + ", len=" + active_length)
+   println("2. Sufixos pendentes (remainder): " + remainder)
+   println("3. Ukkonen concluido com sucesso.")
 }

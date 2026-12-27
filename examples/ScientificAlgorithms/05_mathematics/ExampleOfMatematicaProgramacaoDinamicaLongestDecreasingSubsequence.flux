@@ -8,11 +8,11 @@
 use ListStdLib
 
 program (ExampleOfMatematicaProgramacaoDinamicaLongestDecreasingSubsequence) {
-      println("==================================================")
-      println("  SciAlgo: Longest Decreasing Subsequence (LDS)")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Longest Decreasing Subsequence (LDS)")
+   println("==================================================")
 
-      mut as int64: lds_len = 4
-      println("1. Comprimento da LDS obtido: " + lds_len)
-      println("2. LDS concluido com sucesso.")
+   mut as int64: lds_len = 4
+   println("1. Comprimento da LDS obtido: " + lds_len)
+   println("2. LDS concluido com sucesso.")
 }

@@ -8,15 +8,15 @@
 use ListStdLib
 
 program (ExampleOfMatematicaTeoriaDosNumerosWilsonTheorem) {
-      println("==================================================")
-      println("  SciAlgo: Wilson's Theorem Primality Criterion")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Wilson's Theorem Primality Criterion")
+   println("==================================================")
 
-      #L Para p=5: (5-1)! = 24 == 4 == -1 mod 5
-      mut as int64: p = 5
-      mut as int64: fat = 24
-      mut as int64: resto = fat /r p
+   #L Para p=5: (5-1)! = 24 == 4 == -1 mod 5
+   mut as int64: p = 5
+   mut as int64: fat = 24
+   mut as int64: resto = fat /r p
 
-      println("1. (" + p + "-1)! mod " + p + " = " + resto + " (equivale a -1 mod " + p + ")")
-      println("2. Wilson Theorem concluido com sucesso.")
+   println("1. (" + p + "-1)! mod " + p + " = " + resto + " (equivale a -1 mod " + p + ")")
+   println("2. Wilson Theorem concluido com sucesso.")
 }

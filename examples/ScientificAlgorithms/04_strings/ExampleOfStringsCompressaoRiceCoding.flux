@@ -8,18 +8,18 @@
 use ListStdLib
 
 program (ExampleOfStringsCompressaoRiceCoding) {
-      println("==================================================")
-      println("  SciAlgo: Rice Coding")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Rice Coding")
+   println("==================================================")
 
-      mut as int64: x = 27
-      mut as int64: k = 3
-      mut as int64: m = 8
+   mut as int64: x = 27
+   mut as int64: k = 3
+   mut as int64: m = 8
 
-      mut as int64: q = x /i m
-      mut as int64: r = x /r m
+   mut as int64: q = x /i m
+   mut as int64: r = x /r m
 
-      println("1. Valor x: " + x + ", potencia k=" + k + " (M=" + m + ")")
-      println("2. Parte unaria: " + q + ", parte residual: " + r)
-      println("3. Rice Coding concluido com sucesso.")
+   println("1. Valor x: " + x + ", potencia k=" + k + " (M=" + m + ")")
+   println("2. Parte unaria: " + q + ", parte residual: " + r)
+   println("3. Rice Coding concluido com sucesso.")
 }

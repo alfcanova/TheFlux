@@ -8,19 +8,19 @@
 use ListStdLib
 
 program (ExampleOfMatematicaTeoriaDosNumerosEuclideanAlgorithm) {
-      println("==================================================")
-      println("  SciAlgo: Euclidean Algorithm for GCD")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Euclidean Algorithm for GCD")
+   println("==================================================")
 
-      mut as int64: a = 252
-      mut as int64: b = 105
+   mut as int64: a = 252
+   mut as int64: b = 105
 
-      infinite (b != 0) {
-            mut as int64: rem = a /r b
-            a = b
-            b = rem
-      }
+   infinite (b != 0) {
+      mut as int64: rem = a /r b
+      a = b
+      b = rem
+   }
 
-      println("1. MDC calculado: " + a)
-      println("2. Euclidean Algorithm concluido com sucesso.")
+   println("1. MDC calculado: " + a)
+   println("2. Euclidean Algorithm concluido com sucesso.")
 }

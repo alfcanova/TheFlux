@@ -15,6 +15,24 @@ agent (CompilerLib) impl BackendContract {
                   stdMapContainsKey(options, "no_run") and options["no_run"] == true ==> { no_run = true }
                   _ ==> {}
             }
+            mut as string: wasm_ver = "1.0"
+            route {
+                  stdMapContainsKey(options, "was_version") ==> { wasm_ver = "" + options["was_version"] }
+                  stdMapContainsKey(options, "wasm_version") ==> { wasm_ver = "" + options["wasm_version"] }
+                  _ ==> {}
+            }
+            route {
+                  target == "wat-1.0" or target == "wat1" or target == "wasm-1.0" or target == "was-1.0" or target == "was1" or target == "wasm1" ==> {
+                        wasm_ver = "1.0"
+                  }
+                  target == "wat-2.0" or target == "wat2" or target == "wasm-2.0" or target == "was-2.0" or target == "was2" or target == "wasm2" ==> {
+                        wasm_ver = "2.0"
+                  }
+                  target == "wat-3.0" or target == "wat3" or target == "wasm-3.0" or target == "was-3.0" or target == "was3" or target == "wasm3" ==> {
+                        wasm_ver = "3.0"
+                  }
+                  _ ==> {}
+            }
 
             route {
                   target == "in" or target == "run" ==> {
@@ -33,45 +51,160 @@ agent (CompilerLib) impl BackendContract {
                         mut as map: res = llvmCompileModule(fmir_module, out_path)
                         emit(nice, res, "ok")
                   }
-                  target == "wat" ==> {
-                        mut as bool: has_run = false
-                        mut as map: pre_run_res = map{}
+                  target == "wat" or target == "wat-1.0" or target == "wat-2.0" or target == "wat-3.0" or target == "wat1" or target == "wat2" or target == "wat3" ==> {
                         route {
-                              not no_run ==> {
-                                    pre_run_res = interpExecuteFmir(fmir_module)
-                                    fmir_module["_cached_pre_out"] = "" + pre_run_res["output"]
-                                    has_run = true
+                              wasm_ver == "2.0" ==> {
+                                    mut as map: res = wat20CompileModuleWithOptions(fmir_module, out_path, options)
+                                    route {
+                                          res["success"] and stdMapContainsKey(options, "inspect") and options["inspect"] == true ==> {
+                                                mut as string: hx = was2EncodeModuleHex(res["module"])
+                                                print(was2InspectModule(res["module"], stdCollectionLength(hx) /i 2))
+                                          }
+                                          _ ==> {}
+                                    }
+                                    route {
+                                          res["success"] and not no_run ==> {
+                                                mut as map: run_r = was2ExecuteFile("" + res["wat_file"], options)
+                                                res["success"] = run_r["success"]
+                                                res["exit_code"] = run_r["exit_code"]
+                                                route {
+                                                      run_r["success"] != true and stdMapContainsKey(run_r, "error") ==> {
+                                                            print("" + run_r["error"])
+                                                      }
+                                                      _ ==> {}
+                                                }
+                                          }
+                                          _ ==> {}
+                                    }
+                                    emit(nice, res, "ok")
                               }
-                              _ ==> {}
-                        }
-                        mut as map: res = watCompileModule(fmir_module, out_path)
-                        route {
-                              res["success"] and has_run ==> {
-                                    res["exit_code"] = pre_run_res["exit_code"]
+                              wasm_ver == "3.0" ==> {
+                                    mut as map: res = wat30CompileModuleWithOptions(fmir_module, out_path, options)
+                                    route {
+                                          res["success"] and stdMapContainsKey(options, "inspect") and options["inspect"] == true ==> {
+                                                mut as string: hx = was3EncodeModuleHex(res["module"])
+                                                print(was3InspectModule(res["module"], stdCollectionLength(hx) /i 2))
+                                          }
+                                          _ ==> {}
+                                    }
+                                    route {
+                                          res["success"] and not no_run ==> {
+                                                mut as map: run_r = was3ExecuteFile("" + res["wat_file"], options)
+                                                res["success"] = run_r["success"]
+                                                res["exit_code"] = run_r["exit_code"]
+                                                route {
+                                                      run_r["success"] != true and stdMapContainsKey(run_r, "error") ==> {
+                                                            print("" + run_r["error"])
+                                                      }
+                                                      _ ==> {}
+                                                }
+                                          }
+                                          _ ==> {}
+                                    }
+                                    emit(nice, res, "ok")
                               }
-                              _ ==> {}
+                              _ ==> {
+                                    mut as map: res = wat10CompileModuleWithOptions(fmir_module, out_path, options)
+                                    route {
+                                          res["success"] and stdMapContainsKey(options, "inspect") and options["inspect"] == true ==> {
+                                                mut as string: hx = was1EncodeModuleHex(res["module"])
+                                                print(was1InspectModule(res["module"], stdCollectionLength(hx) /i 2))
+                                          }
+                                          _ ==> {}
+                                    }
+                                    route {
+                                          res["success"] and not no_run ==> {
+                                                mut as map: run_r = was1ExecuteFile("" + res["wat_file"], options)
+                                                res["success"] = run_r["success"]
+                                                res["exit_code"] = run_r["exit_code"]
+                                                route {
+                                                      run_r["success"] != true and stdMapContainsKey(run_r, "error") ==> {
+                                                            print("" + run_r["error"])
+                                                      }
+                                                      _ ==> {}
+                                                }
+                                          }
+                                          _ ==> {}
+                                    }
+                                    emit(nice, res, "ok")
+                              }
                         }
-                        emit(nice, res, "ok")
                   }
-                  target == "wasm" or target == "was" ==> {
-                        mut as bool: has_run = false
-                        mut as map: pre_run_res = map{}
+                  target == "was" or target == "was-1.0" or target == "was-2.0" or target == "was-3.0" or target == "was1" or target == "was2" or target == "was3" or target == "wasm" or target == "wasm-1.0" or target == "wasm-2.0" or target == "wasm-3.0" or target == "wasm1" or target == "wasm2" or target == "wasm3" ==> {
                         route {
-                              not no_run ==> {
-                                    pre_run_res = interpExecuteFmir(fmir_module)
-                                    fmir_module["_cached_pre_out"] = "" + pre_run_res["output"]
-                                    has_run = true
+                              wasm_ver == "2.0" ==> {
+                                    mut as map: res = was20CompileModuleWithOptions(fmir_module, out_path, options)
+                                    route {
+                                          res["success"] and stdMapContainsKey(options, "inspect") and options["inspect"] == true ==> {
+                                                print(was2InspectModule(res["module"], stdCollectionLength("" + res["hex"]) /i 2))
+                                          }
+                                          _ ==> {}
+                                    }
+                                    route {
+                                          res["success"] and not no_run ==> {
+                                                mut as map: run_r = was2ExecuteFile("" + res["wasm_file"], options)
+                                                res["success"] = run_r["success"]
+                                                res["exit_code"] = run_r["exit_code"]
+                                                route {
+                                                      run_r["success"] != true and stdMapContainsKey(run_r, "error") ==> {
+                                                            print("" + run_r["error"])
+                                                      }
+                                                      _ ==> {}
+                                                }
+                                          }
+                                          _ ==> {}
+                                    }
+                                    emit(nice, res, "ok")
                               }
-                              _ ==> {}
-                        }
-                        mut as map: res = wasmCompileModule(fmir_module, out_path)
-                        route {
-                              res["success"] and has_run ==> {
-                                    res["exit_code"] = pre_run_res["exit_code"]
+                              wasm_ver == "3.0" ==> {
+                                    mut as map: res = was30CompileModuleWithOptions(fmir_module, out_path, options)
+                                    route {
+                                          res["success"] and stdMapContainsKey(options, "inspect") and options["inspect"] == true ==> {
+                                                print(was3InspectModule(res["module"], stdCollectionLength("" + res["hex"]) /i 2))
+                                          }
+                                          _ ==> {}
+                                    }
+                                    route {
+                                          res["success"] and not no_run ==> {
+                                                mut as map: run_r = was3ExecuteFile("" + res["wasm_file"], options)
+                                                res["success"] = run_r["success"]
+                                                res["exit_code"] = run_r["exit_code"]
+                                                route {
+                                                      run_r["success"] != true and stdMapContainsKey(run_r, "error") ==> {
+                                                            print("" + run_r["error"])
+                                                      }
+                                                      _ ==> {}
+                                                }
+                                          }
+                                          _ ==> {}
+                                    }
+                                    emit(nice, res, "ok")
                               }
-                              _ ==> {}
+                              _ ==> {
+                                    mut as map: res = was10CompileModuleWithOptions(fmir_module, out_path, options)
+                                    route {
+                                          res["success"] and stdMapContainsKey(options, "inspect") and options["inspect"] == true ==> {
+                                                print(was1InspectModule(res["module"], stdCollectionLength("" + res["hex"]) /i 2))
+                                          }
+                                          _ ==> {}
+                                    }
+                                    route {
+                                          res["success"] and not no_run ==> {
+                                                mut as map: run_r = was1ExecuteFile("" + res["wasm_file"], options)
+                                                res["success"] = run_r["success"]
+                                                res["exit_code"] = run_r["exit_code"]
+                                                route {
+                                                      run_r["success"] != true and stdMapContainsKey(run_r, "error") ==> {
+                                                            print("" + run_r["error"])
+                                                      }
+                                                      _ ==> {}
+                                                }
+                                          }
+                                          _ ==> {}
+                                    }
+                                    emit(nice, res, "ok")
+                              }
                         }
-                        emit(nice, res, "ok")
                   }
                   _ ==> {
                         #L Fallback para interpreter

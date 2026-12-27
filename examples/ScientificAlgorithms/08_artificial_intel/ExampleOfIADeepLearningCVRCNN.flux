@@ -7,10 +7,10 @@
 use ListStdLib
 
 program (ExampleOfIADeepLearningCVRCNN) {
-      println("=== Algoritmo: R-CNN Region Proposal ===")
-      mut as int64: proposalsCount = 2000
-      mut as int64: croppedSize = 227
-      println("1. Propostas de regiao extraidas por imagem: " + proposalsCount)
-      println("2. Dimensoes das regioes redimensionadas: " + croppedSize)
-      println("Teste concluido com sucesso.")
+   println("=== Algoritmo: R-CNN Region Proposal ===")
+   mut as int64: proposalsCount = 2000
+   mut as int64: croppedSize = 227
+   println("1. Propostas de regiao extraidas por imagem: " + proposalsCount)
+   println("2. Dimensoes das regioes redimensionadas: " + croppedSize)
+   println("Teste concluido com sucesso.")
 }

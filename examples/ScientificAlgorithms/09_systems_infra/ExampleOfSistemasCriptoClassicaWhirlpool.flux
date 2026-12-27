@@ -40,81 +40,81 @@ mut as list of int64: MDS = [1, 1, 4, 1, 8, 5, 2, 9, 9, 1, 1, 4, 1, 8, 5, 2, 2, 
 mut as list of int64: S = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 mut as int64: si = 1
 infinite (si <= 64) {
-      mut as int64: b = M[si]
-      mut as int64: hi = b >> 4
-      mut as int64: lo = b & 15
-      mut as int64: eHi = E[hi + 1]
-      mut as int64: rLo = R[lo + 1]
-      mut as int64: xorER = eHi ^ rLo
-      mut as int64: sHi = R[xorER + 1]
-      mut as int64: sLo = E[xorER + 1]
-      S[si] = (sHi << 4) | sLo
-      si = si + 1
+   mut as int64: b = M[si]
+   mut as int64: hi = b >> 4
+   mut as int64: lo = b & 15
+   mut as int64: eHi = E[hi + 1]
+   mut as int64: rLo = R[lo + 1]
+   mut as int64: xorER = eHi ^ rLo
+   mut as int64: sHi = R[xorER + 1]
+   mut as int64: sLo = E[xorER + 1]
+   S[si] = (sHi << 4) | sLo
+   si = si + 1
 }
 
 #L 2. ShiftColumns: Deslocamento ciclico da linha r por r posicoes
 mut as list of int64: shifted = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 mut as int64: row = 0
 infinite (row < 8) {
-      mut as int64: col = 0
-      infinite (col < 8) {
-            mut as int64: origCol = col - row
-            infinite (origCol < 0) { origCol = origCol + 8 }
-            mut as int64: srcIdx = (row * 8) + (origCol /r 8) + 1
-            mut as int64: dstIdx = (row * 8) + col + 1
-            shifted[dstIdx] = S[srcIdx]
-            col = col + 1
-      }
-      row = row + 1
+   mut as int64: col = 0
+   infinite (col < 8) {
+      mut as int64: origCol = col - row
+      infinite (origCol < 0) { origCol = origCol + 8 }
+      mut as int64: srcIdx = (row * 8) + (origCol /r 8) + 1
+      mut as int64: dstIdx = (row * 8) + col + 1
+      shifted[dstIdx] = S[srcIdx]
+      col = col + 1
+   }
+   row = row + 1
 }
 
 #L 3. MixRows: Multiplicacao matricial sobre GF(2^8) mod 0x11D
 mut as list of int64: mixed = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 row = 0
 infinite (row < 8) {
-      mut as int64: col = 0
-      infinite (col < 8) {
-            mut as int64: sumGF = 0
-            mut as int64: k = 0
-            infinite (k < 8) {
-                  mut as int64: sByte = shifted[(row * 8) + k + 1]
-                  mut as int64: mdsWeight = MDS[(col * 8) + k + 1]
+   mut as int64: col = 0
+   infinite (col < 8) {
+      mut as int64: sumGF = 0
+      mut as int64: k = 0
+      infinite (k < 8) {
+         mut as int64: sByte = shifted[(row * 8) + k + 1]
+         mut as int64: mdsWeight = MDS[(col * 8) + k + 1]
 
-                  #L Multiplicacao elementar em GF(2^8)
-                  mut as int64: p = 0
-                  mut as int64: curA = sByte
-                  mut as int64: curB = mdsWeight
-                  mut as int64: bit = 0
-                  infinite (bit < 8) {
-                        route {
-                              (curB & 1) == 1 ==> { p = p ^ curA }
-                              _ ==> {}
-                        }
-                        mut as int64: hiBit = curA & 128
-                        curA = (curA << 1) & 255
-                        route {
-                              hiBit != 0 ==> { curA = curA ^ 29 }
-                              _ ==> {}
-                        }
-                        curB = curB >> 1
-                        bit = bit + 1
-                  }
-
-                  sumGF = sumGF ^ p
-                  k = k + 1
+         #L Multiplicacao elementar em GF(2^8)
+         mut as int64: p = 0
+         mut as int64: curA = sByte
+         mut as int64: curB = mdsWeight
+         mut as int64: bit = 0
+         infinite (bit < 8) {
+            route {
+               (curB & 1) == 1 ==> { p = p ^ curA }
+               _ ==> {}
             }
-            mixed[(row * 8) + col + 1] = sumGF
-            col = col + 1
+            mut as int64: hiBit = curA & 128
+            curA = (curA << 1) & 255
+            route {
+               hiBit != 0 ==> { curA = curA ^ 29 }
+               _ ==> {}
+            }
+            curB = curB >> 1
+            bit = bit + 1
+         }
+
+         sumGF = sumGF ^ p
+         k = k + 1
       }
-      row = row + 1
+      mixed[(row * 8) + col + 1] = sumGF
+      col = col + 1
+   }
+   row = row + 1
 }
 
 #L 4. Compressao Miyaguchi-Preneel: H_new = H ^ mixed ^ M
 mut as list of int64: H_new = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 mut as int64: hiIdx = 1
 infinite (hiIdx <= 64) {
-      H_new[hiIdx] = H[hiIdx] ^ mixed[hiIdx] ^ M[hiIdx]
-      hiIdx = hiIdx + 1
+   H_new[hiIdx] = H[hiIdx] ^ mixed[hiIdx] ^ M[hiIdx]
+   hiIdx = hiIdx + 1
 }
 
 println("==================================================")
@@ -127,10 +127,10 @@ println("   H_new[1..8]: " + digestHeader)
 mut as bool: isMatch = (H_new[1] == 37) and (H_new[2] == 60) and (H_new[3] == 172) and (H_new[4] == 112) and (H_new[5] == 24) and (H_new[6] == 251) and (H_new[7] == 144) and (H_new[8] == 54)
 
 route {
-      isMatch ==> {
-            println("   SUCESSO: Compressao Miyaguchi-Preneel e transformacao Whirlpool validadas estritamente!")
-      }
-      _ ==> {
-            println("   FALHA: Divergencia na compressao Whirlpool!")
-      }
+   isMatch ==> {
+      println("   SUCESSO: Compressao Miyaguchi-Preneel e transformacao Whirlpool validadas estritamente!")
+   }
+   _ ==> {
+      println("   FALHA: Divergencia na compressao Whirlpool!")
+   }
 }

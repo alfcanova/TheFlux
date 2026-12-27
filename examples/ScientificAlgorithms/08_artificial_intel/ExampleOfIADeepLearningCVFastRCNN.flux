@@ -7,10 +7,10 @@
 use ListStdLib
 
 program (ExampleOfIADeepLearningCVFastRCNN) {
-      println("=== Algoritmo: Fast R-CNN RoIPooling ===")
-      mut as int64: roiHeight = 7
-      mut as int64: roiWidth = 7
-      mut as int64: pooledFeatureDim = roiHeight * roiWidth
-      println("1. Dimensao espacial fixa do vetor RoI: " + pooledFeatureDim)
-      println("Teste concluido com sucesso.")
+   println("=== Algoritmo: Fast R-CNN RoIPooling ===")
+   mut as int64: roiHeight = 7
+   mut as int64: roiWidth = 7
+   mut as int64: pooledFeatureDim = roiHeight * roiWidth
+   println("1. Dimensao espacial fixa do vetor RoI: " + pooledFeatureDim)
+   println("Teste concluido com sucesso.")
 }

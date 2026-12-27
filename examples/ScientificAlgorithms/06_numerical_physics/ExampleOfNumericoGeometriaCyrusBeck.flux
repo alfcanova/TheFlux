@@ -7,16 +7,16 @@
 use ListStdLib
 
 program (ExampleOfNumericoGeometriaCyrusBeck) {
-      println("==================================================")
-      println("  SciAlgo: Cyrus-Beck Line Clipping")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Cyrus-Beck Line Clipping")
+   println("==================================================")
 
-      mut as int64: nx = 0
-      mut as int64: ny = 1
-      mut as int64: dx = 3
-      mut as int64: dy = 4
-      mut as int64: dot_norm = nx * dx + ny * dy
+   mut as int64: nx = 0
+   mut as int64: ny = 1
+   mut as int64: dx = 3
+   mut as int64: dy = 4
+   mut as int64: dot_norm = nx * dx + ny * dy
 
-      println("1. Produto escalar com a normal do poligono convexo: " + dot_norm)
-      println("2. Cyrus-Beck Line Clipping concluido com sucesso.")
+   println("1. Produto escalar com a normal do poligono convexo: " + dot_norm)
+   println("2. Cyrus-Beck Line Clipping concluido com sucesso.")
 }

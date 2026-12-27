@@ -7,14 +7,14 @@
 use ListStdLib
 
 program (ExampleOfNumericoGeometriaGilbertJohnsonKeerthi) {
-      println("==================================================")
-      println("  SciAlgo: Gilbert-Johnson-Keerthi (GJK)")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Gilbert-Johnson-Keerthi (GJK)")
+   println("==================================================")
 
-      mut as int64: dot_dir = 45
-      mut as int64: support_sign = -1
-      route { dot_dir > 0 ==> { support_sign = 1 } _ ==> {} }
+   mut as int64: dot_dir = 45
+   mut as int64: support_sign = -1
+   route { dot_dir > 0 ==> { support_sign = 1 } _ ==> {} }
 
-      println("1. Vetor suporte do simplex no algoritmo GJK: " + support_sign)
-      println("2. Gilbert-Johnson-Keerthi (GJK) concluido com sucesso.")
+   println("1. Vetor suporte do simplex no algoritmo GJK: " + support_sign)
+   println("2. Gilbert-Johnson-Keerthi (GJK) concluido com sucesso.")
 }

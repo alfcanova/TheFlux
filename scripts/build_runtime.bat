@@ -8,7 +8,7 @@ echo ===========================================================================
 if not exist "build\runtime" mkdir "build\runtime"
 if not exist "lib" mkdir "lib"
 
-set CFLAGS=-O2 -Wno-deprecated-declarations -Wno-override-module -Wno-incompatible-pointer-types -Iruntime/include
+set CFLAGS=-O2 -Wno-deprecated-declarations -Wno-override-module -Iruntime/include
 
 del /q /f build\runtime\*.o 2>nul
 
@@ -39,6 +39,13 @@ copy /y lib\libfluxrt.a lib\fluxrt.lib >nul 2>&1
 echo ==============================================================================
 echo [OK] Sucesso! lib/libfluxrt.a e lib/fluxrt.lib gerados com exito.
 echo ==============================================================================
+if /i "%~1"=="test" (
+    echo [+] Compilando e executando runtime/tests/test_libfluxrt.c...
+    clang -O2 -Iruntime/include runtime/tests/test_libfluxrt.c -Llib -lfluxrt -ladvapi32 -lws2_32 -lkernel32 -o build\test_libfluxrt.exe
+    if errorlevel 1 goto fail
+    build\test_libfluxrt.exe
+    if errorlevel 1 goto fail
+)
 exit /b 0
 
 :fail

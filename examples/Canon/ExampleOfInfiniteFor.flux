@@ -10,69 +10,69 @@ mut as string: texto = "flux"
 mut as list of string: letras = ["f", "l", "u", "x"]
 
 program (ExampleOfInfiniteFor) {
-      print("=== InfiniteFor: range crescente ===")
-      infinite (i in 1 .. 4) {
-            total =+ i
-            print("For iteracao: " + i)
-            print("For total: " + total)
-      }
+   print("=== InfiniteFor: range crescente ===")
+   infinite (i in 1 .. 4) {
+      total =+ i
+      print("For iteracao: " + i)
+      print("For total: " + total)
+   }
 
-      print("=== InfiniteFor: range negativo ===")
-      infinite (j in -4 .. 2) {
-            print(j)
-      }
+   print("=== InfiniteFor: range negativo ===")
+   infinite (j in -4 .. 2) {
+      print(j)
+   }
 
-      print("=== InfiniteFor: range descendente ===")
-      infinite (d in 3 .. 1) {
-            print(d)
-      }
+   print("=== InfiniteFor: range descendente ===")
+   infinite (d in 3 .. 1) {
+      print(d)
+   }
 
-      print("=== InfiniteFor: break aninhado ===")
+   print("=== InfiniteFor: break aninhado ===")
+   infinite (ext <= 5) {
       infinite (ext <= 5) {
-            infinite (ext <= 5) {
-                  print("Interno #{ext}")
-                  break
-            }
-            print("Externo: #{ext}")
-            ext =+ 1
+         print("Interno #{ext}")
+         break
       }
+      print("Externo: #{ext}")
+      ext =+ 1
+   }
 
-      print("=== InfiniteFor: pares com /r ===")
-      infinite (k <= 10) {
-            infinite ((k /r 2) == 0) {
-                  print("Numero par: " + k)
-                  break
-            }
-            k =+ 1
+   print("=== InfiniteFor: pares com /r ===")
+   infinite (k <= 10) {
+      infinite ((k /r 2) == 0) {
+         print("Numero par: " + k)
+         break
       }
+      k =+ 1
+   }
 
-      print("=== InfiniteFor: iteraveis ===")
+   print("=== InfiniteFor: iteraveis ===")
 
-      print("-- list --")
-      infinite (numero in numeros) {
-            print(numero)
-      }
+   print("-- list --")
+   infinite (numero in numeros) {
+      print(numero)
+   }
 
-      print("-- set --")
-      infinite (item in unicos) {
-            print(item)
-      }
+   print("-- set --")
+   infinite (item in unicos) {
+      print(item)
+   }
 
-      print("-- map --")
-      infinite (chave in metricas) {
-            print(chave + " = " + metricas[chave])
-      }
+   print("-- map --")
+   infinite (chave in metricas) {
+      print(chave + " = " + metricas[chave])
+   }
 
-      print("-- data --")
-      infinite (idx in 1 .. 2) {
-            print(payload[idx])
-      }
+   print("-- data --")
+   infinite (idx in 1 .. 2) {
+      print(payload[idx])
+   }
 
-      print("-- string --")
-      print(texto)
-      infinite (letra in letras) {
-            print(letra)
-      }
+   print("-- string --")
+   print(texto)
+   infinite (letra in letras) {
+      print(letra)
+   }
 
-      print("InfiniteFor executado com sucesso!")
+   print("InfiniteFor executado com sucesso!")
 }

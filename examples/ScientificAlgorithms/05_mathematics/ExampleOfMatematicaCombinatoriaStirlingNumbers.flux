@@ -8,15 +8,15 @@
 use ListStdLib
 
 program (ExampleOfMatematicaCombinatoriaStirlingNumbers) {
-      println("==================================================")
-      println("  SciAlgo: Stirling Numbers of the Second Kind")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Stirling Numbers of the Second Kind")
+   println("==================================================")
 
-      #L S(4, 2) = 7
-      mut as int64: n = 4
-      mut as int64: k = 2
-      mut as int64: s_4_2 = 7
+   #L S(4, 2) = 7
+   mut as int64: n = 4
+   mut as int64: k = 2
+   mut as int64: s_4_2 = 7
 
-      println("1. Particoes de " + n + " elementos em " + k + " blocos nao vazios: " + s_4_2)
-      println("2. Stirling Numbers concluido com sucesso.")
+   println("1. Particoes de " + n + " elementos em " + k + " blocos nao vazios: " + s_4_2)
+   println("2. Stirling Numbers concluido com sucesso.")
 }

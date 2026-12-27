@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaAlgebraBerlekampMassey) {
-      println("==================================================")
-      println("  SciAlgo: Algebraic Berlekamp-Massey Algorithm")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Algebraic Berlekamp-Massey Algorithm")
+   println("==================================================")
 
-      mut as int64: n_termos = 6
-      mut as int64: grau_minimal = 3
+   mut as int64: n_termos = 6
+   mut as int64: grau_minimal = 3
 
-      println("1. Sequencia analisada com " + n_termos + " termos")
-      println("2. Grau do polinomio caracteristico minimal: " + grau_minimal)
-      println("3. Berlekamp-Massey concluido com sucesso.")
+   println("1. Sequencia analisada com " + n_termos + " termos")
+   println("2. Grau do polinomio caracteristico minimal: " + grau_minimal)
+   println("3. Berlekamp-Massey concluido com sucesso.")
 }

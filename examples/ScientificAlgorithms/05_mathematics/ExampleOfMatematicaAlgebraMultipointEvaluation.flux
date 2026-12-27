@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaAlgebraMultipointEvaluation) {
-      println("==================================================")
-      println("  SciAlgo: Multipoint Polynomial Evaluation Tree")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Multipoint Polynomial Evaluation Tree")
+   println("==================================================")
 
-      mut as int64: pontos_avaliados = 4
-      mut as int64: avaliacoes_concluidas = 4
+   mut as int64: pontos_avaliados = 4
+   mut as int64: avaliacoes_concluidas = 4
 
-      println("1. Subproduct tree montada para " + pontos_avaliados + " pontos")
-      println("2. Avaliacoes concluidas em tempo subquadratico: " + avaliacoes_concluidas)
-      println("3. Multipoint Evaluation concluido com sucesso.")
+   println("1. Subproduct tree montada para " + pontos_avaliados + " pontos")
+   println("2. Avaliacoes concluidas em tempo subquadratico: " + avaliacoes_concluidas)
+   println("3. Multipoint Evaluation concluido com sucesso.")
 }

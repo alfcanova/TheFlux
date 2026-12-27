@@ -1,0 +1,245 @@
+#L ==============================================================================
+#L TheFlux Official W3C WebAssembly Script (.wast) Runner CLI Core (fluxwast)
+#L Arquivo: src/tools/fluxwast/FluxWastTool.fdsl
+#L Executa suites normativas W3C WebAssembly 1.0, 2.0 e 3.0 (.wast) 100% internas
+#L ==============================================================================
+
+use RuntimeStdLib
+use IoStdLib
+use OsStdLib
+use CompilerLib
+use FluxWastEngine.fdsl
+
+contract (FluxWastToolContract) {
+      op fwtContains (as string: hay, as string: needle) as bool
+      op fwtDetectVer (as string: file_path) as string
+      op fwtPrintHelp () as void
+      op fluxWastMain (as list of data: args) as int64
+}
+
+agent (FluxWastTool) impl FluxWastToolContract {
+      op fwtContains (as string: hay, as string: needle) as bool ==> {
+            mut as int64: hlen = stdCollectionLength(hay)
+            mut as int64: nlen = stdCollectionLength(needle)
+            route {
+                  nlen <= 0 ==> { emit(nice, true, "ok") }
+                  nlen > hlen ==> { emit(nice, false, "ok") }
+                  _ ==> {
+                        mut as int64: i = 1
+                        mut as int64: lim = hlen - nlen + 1
+                        infinite {
+                              route {
+                                    i > lim ==> { break }
+                                    hay[i..(i + nlen - 1)] == needle ==> { emit(nice, true, "ok") }
+                                    _ ==> { i = i + 1 }
+                              }
+                        }
+                        emit(nice, false, "ok")
+                  }
+            }
+      }
+
+      op fwtDetectVer (as string: file_path) as string ==> {
+            route {
+                  fwtContains(file_path, "wa-3.0") or fwtContains(file_path, "was-3.0") ==> { emit(nice, "3.0", "ok") }
+                  fwtContains(file_path, "wa-2.0") or fwtContains(file_path, "was-2.0") ==> { emit(nice, "2.0", "ok") }
+                  fwtContains(file_path, "wa-1.0") or fwtContains(file_path, "was-1.0") ==> { emit(nice, "1.0", "ok") }
+                  _ ==> {
+                        mut as string: src = stdIoReadFile(file_path)
+                        route {
+                              fwtContains(src, "assert_exception") or fwtContains(src, "(tag ") or fwtContains(src, "try_table") or fwtContains(src, "(try ") or fwtContains(src, "rethrow") or fwtContains(src, "(module definition") or fwtContains(src, "(rec ") or fwtContains(src, "struct.") or fwtContains(src, "array.") or fwtContains(src, "i31.") or fwtContains(src, "return_call") ==> {
+                                    emit(nice, "3.0", "ok")
+                              }
+                              fwtContains(src, "v128") or fwtContains(src, "externref") or fwtContains(src, "ref.null") or fwtContains(src, "memory.copy") or fwtContains(src, "memory.fill") or fwtContains(src, "table.get") or fwtContains(src, "trunc_sat") ==> {
+                                    emit(nice, "2.0", "ok")
+                              }
+                              _ ==> {
+                                    emit(nice, "1.0", "ok")
+                              }
+                        }
+                  }
+            }
+      }
+
+      op fwtPrintHelp () as void ==> {
+            print("TheFlux Official W3C WebAssembly Test Script Runner (fluxwast) v1.0.0")
+            print("Uso: fluxwast [opcoes] <arquivo.wast>")
+            print("")
+            print("Opcoes:")
+            print("  -s, --std, --was-version <1.0|2.0|3.0|auto>  Versao W3C WebAssembly (padrao: auto)")
+            print("  --no-roundtrip                               Pula verificacao was2wat -> wat2was nos modulos positivos")
+            print("  --max-errors <N>                             Limite de erros detalhados reportados (padrao: 50, 0=ilimitado)")
+            print("  --machine                                    Emite protocolo estruturado FLUXWAST_STAT / FLUXWAST_ERR")
+            print("  -v, --version                                Exibe versao")
+            print("  -h, --help                                   Exibe esta ajuda")
+      }
+
+      op fluxWastMain (as list of data: args) as int64 ==> {
+            mut as int64: n_args = stdCollectionLength(args)
+            route {
+                  n_args < 1 ==> {
+                        fwtPrintHelp()
+                        emit(nice, 0, "ok")
+                  }
+                  _ ==> {}
+            }
+
+            mut as string: input_file = ""
+            mut as string: was_ver = "auto"
+            mut as bool: flag_version = false
+            mut as bool: flag_help = false
+            mut as bool: flag_no_rt = false
+            mut as bool: flag_machine = false
+            mut as bool: flag_probe = false
+            mut as int64: probe_idx = 0
+            mut as int64: max_errors = 50
+
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > n_args ==> { break }
+                        _ ==> {
+                              mut as string: a = "" + args[i]
+                              route {
+                                    a == "-v" or a == "--version" ==> { flag_version = true }
+                                    a == "-h" or a == "--help" ==> { flag_help = true }
+                                    a == "--no-roundtrip" ==> { flag_no_rt = true }
+                                    a == "--machine" ==> { flag_machine = true }
+                                    a == "--probe-exhaustion" ==> { flag_probe = true }
+                                    a == "--directive-idx" ==> {
+                                          i = i + 1
+                                          route { i <= n_args ==> { probe_idx = CompilerLib::was3ParseInt("" + args[i]) } _ ==> {} }
+                                    }
+                                    a == "--max-errors" ==> {
+                                          i = i + 1
+                                          route { i <= n_args ==> { max_errors = CompilerLib::was3ParseInt("" + args[i]) } _ ==> {} }
+                                    }
+                                    a == "-s" or a == "--std" or a == "--was-version" or a == "--wasm-version" ==> {
+                                          i = i + 1
+                                          route { i <= n_args ==> { was_ver = "" + args[i] } _ ==> {} }
+                                    }
+                                    input_file == "" and stdCollectionLength(a) > 0 and a[1] != "-" ==> {
+                                          input_file = a
+                                    }
+                                    _ ==> {}
+                              }
+                              i = i + 1
+                        }
+                  }
+            }
+
+            route {
+                  flag_version ==> {
+                        print("fluxwast version 1.0.0 (TheFlux 100% Internal W3C .wast Test Runner)")
+                        emit(nice, 0, "ok")
+                  }
+                  flag_help ==> {
+                        fwtPrintHelp()
+                        emit(nice, 0, "ok")
+                  }
+                  _ ==> {}
+            }
+
+            route {
+                  was_ver == "1" ==> { was_ver = "1.0" }
+                  was_ver == "2" ==> { was_ver = "2.0" }
+                  was_ver == "3" ==> { was_ver = "3.0" }
+                  _ ==> {}
+            }
+
+            route {
+                  was_ver != "auto" and was_ver != "1.0" and was_ver != "2.0" and was_ver != "3.0" ==> {
+                        print("Erro: Versao WebAssembly invalida: " + was_ver + " (use 1.0, 2.0, 3.0 ou auto)")
+                        emit(nice, 1, "ok")
+                  }
+                  input_file == "" or not stdIoFileExists(input_file) ==> {
+                        print("Erro: Arquivo .wast nao encontrado: " + input_file)
+                        emit(nice, 1, "ok")
+                  }
+                  _ ==> {}
+            }
+
+            mut as string: resolved_ver = was_ver
+            route {
+                  resolved_ver == "auto" ==> { resolved_ver = fwtDetectVer(input_file) }
+                  _ ==> {}
+            }
+
+            mut as map: opts = map{
+                  "no_roundtrip": flag_no_rt,
+                  "max_errors": max_errors,
+                  "probe_exhaustion": flag_probe,
+                  "directive_idx": probe_idx
+            }
+
+            mut as map: rep = FluxWastEngine::fwastRunFile(input_file, resolved_ver, opts)
+            route {
+                  flag_probe ==> {
+                        route {
+                              rep["probe_done"] == true and rep["probe_passed"] == true ==> { emit(nice, 0, "ok") }
+                              _ ==> { emit(nice, 1, "ok") }
+                        }
+                  }
+                  _ ==> {}
+            }
+
+            mut as int64: mod_ok = rep["mod_ok"] as int64
+            mut as int64: mod_tot = rep["mod_tot"] as int64
+            mut as int64: rt_ok = rep["rt_ok"] as int64
+            mut as int64: rt_tot = rep["rt_tot"] as int64
+            mut as int64: mal_ok = rep["mal_ok"] as int64
+            mut as int64: mal_tot = rep["mal_tot"] as int64
+            mut as int64: inv_ok = rep["inv_ok"] as int64
+            mut as int64: inv_tot = rep["inv_tot"] as int64
+            mut as int64: lnk_ok = rep["lnk_ok"] as int64
+            mut as int64: lnk_tot = rep["lnk_tot"] as int64
+            mut as int64: exec_ok = rep["exec_ok"] as int64
+            mut as int64: exec_tot = rep["exec_tot"] as int64
+
+            mut as int64: pass_all = mod_ok + mal_ok + inv_ok + lnk_ok + exec_ok
+            mut as int64: tot_all = mod_tot + mal_tot + inv_tot + lnk_tot + exec_tot
+            mut as bool: all_green = (rep["parse_ok"] == true and mod_ok == mod_tot and rt_ok == rt_tot and mal_ok == mal_tot and inv_ok == inv_tot and lnk_ok == lnk_tot and exec_ok == exec_tot)
+
+            mut as list of data: errs = rep["errors"]
+            mut as int64: n_errs = stdCollectionLength(errs)
+
+            route {
+                  flag_machine ==> {
+                        print("FLUXWAST_STAT|ver=" + resolved_ver + "|mod_ok=" + mod_ok + "|mod_tot=" + mod_tot + "|rt_ok=" + rt_ok + "|rt_tot=" + rt_tot + "|mal_ok=" + mal_ok + "|mal_tot=" + mal_tot + "|inv_ok=" + inv_ok + "|inv_tot=" + inv_tot + "|lnk_ok=" + lnk_ok + "|lnk_tot=" + lnk_tot + "|exec_ok=" + exec_ok + "|exec_tot=" + exec_tot)
+                        mut as int64: k = 1
+                        infinite {
+                              route {
+                                    k > n_errs ==> { break }
+                                    _ ==> {
+                                          mut as map: ei = errs[k]
+                                          print("FLUXWAST_ERR|" + ("" + ei["cat"]) + "|" + (ei["line"] as int64) + "|" + ("" + ei["msg"]))
+                                          k = k + 1
+                                    }
+                              }
+                        }
+                  }
+                  _ ==> {
+                        mut as string: st_lbl = "PASS"
+                        route { not all_green ==> { st_lbl = "FAIL" } _ ==> {} }
+                        print("[" + st_lbl + "] " + input_file + " (WA-" + resolved_ver + ")")
+                        print("  mod=" + mod_ok + "/" + mod_tot + " | rt=" + rt_ok + "/" + rt_tot + " | mal=" + mal_ok + "/" + mal_tot + " | inv=" + inv_ok + "/" + inv_tot + " | lnk=" + lnk_ok + "/" + lnk_tot + " | exec=" + exec_ok + "/" + exec_tot + " | asserts=" + pass_all + "/" + tot_all)
+                        mut as int64: k = 1
+                        infinite {
+                              route {
+                                    k > n_errs ==> { break }
+                                    _ ==> {
+                                          mut as map: ei = errs[k]
+                                          print("  [L" + (ei["line"] as int64) + " " + ("" + ei["cat"]) + "] " + ("" + ei["msg"]))
+                                          k = k + 1
+                                    }
+                              }
+                        }
+                  }
+            }
+
+            route {
+                  all_green ==> { emit(nice, 0, "ok") }
+                  _ ==> { emit(nice, 1, "ok") }
+            }
+      }
+}

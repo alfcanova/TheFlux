@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaAlgebraNewtonInterpolation) {
-      println("==================================================")
-      println("  SciAlgo: Newton's Divided Differences")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Newton's Divided Differences")
+   println("==================================================")
 
-      mut as list of int64: coeficientes_newton = [1, 3, 1]
-      mut as int64: ordem = listLength(coeficientes_newton) - 1
+   mut as list of int64: coeficientes_newton = [1, 3, 1]
+   mut as int64: ordem = listLength(coeficientes_newton) - 1
 
-      println("1. Tabela triangular de diferencas divididas calculada")
-      println("2. Polinomio de Newton de ordem: " + ordem)
-      println("3. Newton Interpolation concluido com sucesso.")
+   println("1. Tabela triangular de diferencas divididas calculada")
+   println("2. Polinomio de Newton de ordem: " + ordem)
+   println("3. Newton Interpolation concluido com sucesso.")
 }

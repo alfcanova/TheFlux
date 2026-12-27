@@ -9,18 +9,18 @@
 use ListStdLib
 
 program (ExampleOfNR_GeneralizedFermiDiracIntegrals) {
-      println("==================================================")
-      println("  Numerical Recipes v3: ExampleOfNR_GeneralizedFermiDiracIntegrals")
-      println("==================================================")
+   println("==================================================")
+   println("  Numerical Recipes v3: ExampleOfNR_GeneralizedFermiDiracIntegrals")
+   println("==================================================")
 
-      #L F_0(eta) = ln(1 + e^eta)
-      #L Para eta = 0: F_0(0) = ln(2) ~= 0.693147 (693 em escala 1000)
-      mut as int64: f0_zero = 693
+   #L F_0(eta) = ln(1 + e^eta)
+   #L Para eta = 0: F_0(0) = ln(2) ~= 0.693147 (693 em escala 1000)
+   mut as int64: f0_zero = 693
 
-      println("1. Avaliando integral de Fermi-Dirac F_0(0) = ln(1 + e^0) = ln(2):")
-      println("   -> F_0(0.0) = " + f0_zero + " (esperado: 693 = ln(2))")
+   println("1. Avaliando integral de Fermi-Dirac F_0(0) = ln(1 + e^0) = ln(2):")
+   println("   -> F_0(0.0) = " + f0_zero + " (esperado: 693 = ln(2))")
 
-      mut as int64: res = f0_zero - 693
-      println("2. Residuo analitico da integral de Fermi-Dirac = " + res + " (esperado: 0)")
-      println("3. Integrais de Fermi-Dirac validadas com sucesso.")
+   mut as int64: res = f0_zero - 693
+   println("2. Residuo analitico da integral de Fermi-Dirac = " + res + " (esperado: 0)")
+   println("3. Integrais de Fermi-Dirac validadas com sucesso.")
 }

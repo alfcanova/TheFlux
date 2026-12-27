@@ -8,16 +8,16 @@
 use ListStdLib
 
 program (ExampleOfMatematicaProgramacaoDinamicaConvexHullTrick) {
-      println("==================================================")
-      println("  SciAlgo: Convex Hull Trick (Line Envelope)")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Convex Hull Trick (Line Envelope)")
+   println("==================================================")
 
-      mut as int64: m1 = 2
-      mut as int64: c1 = 3
-      mut as int64: x = 5
-      mut as int64: valor_min = (m1 * x) + c1
+   mut as int64: m1 = 2
+   mut as int64: c1 = 3
+   mut as int64: x = 5
+   mut as int64: valor_min = (m1 * x) + c1
 
-      println("1. Ponto de consulta x=" + x)
-      println("2. Minimo avaliado no envelope convexo: " + valor_min)
-      println("3. Convex Hull Trick concluido com sucesso.")
+   println("1. Ponto de consulta x=" + x)
+   println("2. Minimo avaliado no envelope convexo: " + valor_min)
+   println("3. Convex Hull Trick concluido com sucesso.")
 }

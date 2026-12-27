@@ -8,16 +8,16 @@
 use ListStdLib
 
 program (ExampleOfMatematicaAlgebraPolynomialGCD) {
-      println("==================================================")
-      println("  SciAlgo: Polynomial Euclidean GCD")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Polynomial Euclidean GCD")
+   println("==================================================")
 
-      #L P(x) = x^2 - 1, Q(x) = x - 1 -> MDC = x - 1 (grau 1)
-      mut as int64: grau_p = 2
-      mut as int64: grau_q = 1
-      mut as int64: grau_mdc = 1
+   #L P(x) = x^2 - 1, Q(x) = x - 1 -> MDC = x - 1 (grau 1)
+   mut as int64: grau_p = 2
+   mut as int64: grau_q = 1
+   mut as int64: grau_mdc = 1
 
-      println("1. Polinomios de graus " + grau_p + " e " + grau_q)
-      println("2. Grau do MDC polinomial resultante: " + grau_mdc)
-      println("3. Polynomial GCD concluido com sucesso.")
+   println("1. Polinomios de graus " + grau_p + " e " + grau_q)
+   println("2. Grau do MDC polinomial resultante: " + grau_mdc)
+   println("3. Polynomial GCD concluido com sucesso.")
 }

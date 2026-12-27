@@ -274,12 +274,12 @@ Benchmarks measured using Windows high-resolution performance counters (`QueryPe
         "title_pt": "Conector FDSL e Interface de Agente FvmClient",
         "title_en": "FDSL Connector and FvmClient Agent Interface",
         "binary": "bin/fluxvm.exe",
-        "source": "src/Fvm/FvmClient.fdsl",
+        "source": "src/tools/fluxvm/FvmClient.fdsl",
         "version": "1.0.0",
         "pt": """# 🔌 Conector FDSL e Interface de Agente FvmClient
 
-> **Código-Fonte do Agente**: [`src/Fvm/FvmClient.fdsl`](file:///D:/Projetos/TheFlux/src/Fvm/FvmClient.fdsl)  
-> **Contrato Canônico**: [`src/Fvm/FvmContract.fdsl`](file:///D:/Projetos/TheFlux/src/Fvm/FvmContract.fdsl)  
+> **Código-Fonte do Agente**: [`src/tools/fluxvm/FvmClient.fdsl`](file:///D:/Projetos/TheFlux/src/tools/fluxvm/FvmClient.fdsl)  
+> **Contrato Canônico**: [`src/tools/fluxvm/FvmContract.fdsl`](file:///D:/Projetos/TheFlux/src/tools/fluxvm/FvmContract.fdsl)  
 > **Versão Oficial**: `v1.0.0`  
 > **Status**: ✅ Componente Canônico Oficial do TheFlux v1.0.0
 
@@ -287,7 +287,7 @@ Benchmarks measured using Windows high-resolution performance counters (`QueryPe
 
 ## 1. Visão Geral e Papel do Conector FDSL
 
-O módulo [`src/Fvm`](file:///D:/Projetos/TheFlux/src/Fvm) implementa o conector oficial de alto nível da linguagem TheFlux para interação direta com a máquina virtual **Fast Virtual Machine (`bin/fluxvm.exe`)**. Seguindo o paradigma orientado a contratos e agentes de TheFlux, o conector expõe uma API limpa e declarativa que abstrai:
+O módulo [`src/tools/fluxvm`](file:///D:/Projetos/TheFlux/src/tools/fluxvm) implementa o conector oficial de alto nível da linguagem TheFlux para interação direta com a máquina virtual **Fast Virtual Machine (`bin/fluxvm.exe`)**. Seguindo o paradigma orientado a contratos e agentes de TheFlux, o conector expõe uma API limpa e declarativa que abstrai:
 
 - Detecção de atividade do serviço residente Windows ou daemon local.
 - Execução protegida de arquivos de bytecode `.fvmbc` locais.
@@ -297,7 +297,7 @@ O módulo [`src/Fvm`](file:///D:/Projetos/TheFlux/src/Fvm) implementa o conector
 
 ## 2. Especificação do Contrato `FvmContract`
 
-O contrato canônico é definido em [`src/Fvm/FvmContract.fdsl`](file:///D:/Projetos/TheFlux/src/Fvm/FvmContract.fdsl):
+O contrato canônico é definido em [`src/tools/fluxvm/FvmContract.fdsl`](file:///D:/Projetos/TheFlux/src/tools/fluxvm/FvmContract.fdsl):
 
 ```flux
 contract (FvmContract) {
@@ -340,7 +340,7 @@ contract (FvmContract) {
 
 ## 3. Implementação do Agente `FvmClient`
 
-O agente [`src/Fvm/FvmClient.fdsl`](file:///D:/Projetos/TheFlux/src/Fvm/FvmClient.fdsl) implementa o contrato `FvmContract`:
+O agente [`src/tools/fluxvm/FvmClient.fdsl`](file:///D:/Projetos/TheFlux/src/tools/fluxvm/FvmClient.fdsl) implementa o contrato `FvmContract`:
 
 ```flux
 use RuntimeStdLib
@@ -364,7 +364,7 @@ agent (FvmClient) impl FvmContract {
 O exemplo oficial demonstrando o consumo do agente está disponível em [`examples/Canon/ExampleOfFvmClient.flux`](file:///D:/Projetos/TheFlux/examples/Canon/ExampleOfFvmClient.flux):
 
 ```flux
-use src::Fvm::FvmClient as FC
+use src::tools::fluxvm::FvmClient as FC
 
 program (ExampleOfFvmClient) {
       print("=== FVM Client: Verificando status do servico ===")
@@ -388,8 +388,8 @@ program (ExampleOfFvmClient) {
 """,
         "en": """# 🔌 FDSL Connector and FvmClient Agent Interface
 
-> **Agent Source Code**: [`src/Fvm/FvmClient.fdsl`](file:///D:/Projetos/TheFlux/src/Fvm/FvmClient.fdsl)  
-> **Canonical Contract**: [`src/Fvm/FvmContract.fdsl`](file:///D:/Projetos/TheFlux/src/Fvm/FvmContract.fdsl)  
+> **Agent Source Code**: [`src/tools/fluxvm/FvmClient.fdsl`](file:///D:/Projetos/TheFlux/src/tools/fluxvm/FvmClient.fdsl)  
+> **Canonical Contract**: [`src/tools/fluxvm/FvmContract.fdsl`](file:///D:/Projetos/TheFlux/src/tools/fluxvm/FvmContract.fdsl)  
 > **Supported Version**: `v1.0.0`  
 > **Status**: ✅ Official Canonical Subsystem of TheFlux v1.0.0
 
@@ -397,7 +397,7 @@ program (ExampleOfFvmClient) {
 
 ## 1. Overview and Architectural Purpose
 
-The [`src/Fvm`](file:///D:/Projetos/TheFlux/src/Fvm) module implements the official high-level TheFlux language connector for interacting with the **Fast Virtual Machine (`bin/fluxvm.exe`)**. In accordance with TheFlux contract-and-agent programming paradigm, the connector provides a declarative API that abstracts:
+The [`src/tools/fluxvm`](file:///D:/Projetos/TheFlux/src/tools/fluxvm) module implements the official high-level TheFlux language connector for interacting with the **Fast Virtual Machine (`bin/fluxvm.exe`)**. In accordance with TheFlux contract-and-agent programming paradigm, the connector provides a declarative API that abstracts:
 
 - Operational status detection for the background Windows Service or console daemon.
 - Safe execution of local `.fvmbc` bytecode files.
@@ -407,7 +407,7 @@ The [`src/Fvm`](file:///D:/Projetos/TheFlux/src/Fvm) module implements the offic
 
 ## 2. `FvmContract` Specification
 
-The canonical interface is declared in [`src/Fvm/FvmContract.fdsl`](file:///D:/Projetos/TheFlux/src/Fvm/FvmContract.fdsl):
+The canonical interface is declared in [`src/tools/fluxvm/FvmContract.fdsl`](file:///D:/Projetos/TheFlux/src/tools/fluxvm/FvmContract.fdsl):
 
 ```flux
 contract (FvmContract) {
@@ -450,7 +450,7 @@ contract (FvmContract) {
 
 ## 3. `FvmClient` Agent Implementation
 
-The agent in [`src/Fvm/FvmClient.fdsl`](file:///D:/Projetos/TheFlux/src/Fvm/FvmClient.fdsl) implements `FvmContract`:
+The agent in [`src/tools/fluxvm/FvmClient.fdsl`](file:///D:/Projetos/TheFlux/src/tools/fluxvm/FvmClient.fdsl) implements `FvmContract`:
 
 ```flux
 use RuntimeStdLib
@@ -474,7 +474,7 @@ agent (FvmClient) impl FvmContract {
 The standard usage pattern is demonstrated in [`examples/Canon/ExampleOfFvmClient.flux`](file:///D:/Projetos/TheFlux/examples/Canon/ExampleOfFvmClient.flux):
 
 ```flux
-use src::Fvm::FvmClient as FC
+use src::tools::fluxvm::FvmClient as FC
 
 program (ExampleOfFvmClient) {
       print("=== FVM Client: Verificando status do servico ===")

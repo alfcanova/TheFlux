@@ -7,11 +7,11 @@
 use ListStdLib
 
 program (ExampleOfIARedesNeuraisGRU) {
-      println("=== Algoritmo: Gated Recurrent Unit ===")
-      mut as int64: hPrev = 40
-      mut as int64: zUpdate = 70
-      mut as int64: hCand = 60
-      mut as int64: hNew = ((100 - zUpdate) * hPrev + zUpdate * hCand) /i 100
-      println("1. Novo estado oculto interpolado GRU: " + hNew)
-      println("Teste concluido com sucesso.")
+   println("=== Algoritmo: Gated Recurrent Unit ===")
+   mut as int64: hPrev = 40
+   mut as int64: zUpdate = 70
+   mut as int64: hCand = 60
+   mut as int64: hNew = ((100 - zUpdate) * hPrev + zUpdate * hCand) /i 100
+   println("1. Novo estado oculto interpolado GRU: " + hNew)
+   println("Teste concluido com sucesso.")
 }

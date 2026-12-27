@@ -7,14 +7,14 @@
 use ListStdLib
 
 program (ExampleOfNumericoFisicaGlauberDynamics) {
-      println("==================================================")
-      println("  SciAlgo: Glauber Dynamics Spin Flip")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Glauber Dynamics Spin Flip")
+   println("==================================================")
 
-      mut as int64: field = 2
-      mut as int64: temp = 10
-      mut as int64: flip_prob = 50 + (field * 25) /i temp
+   mut as int64: field = 2
+   mut as int64: temp = 10
+   mut as int64: flip_prob = 50 + (field * 25) /i temp
 
-      println("1. Probabilidade de flip de spin termico de Glauber: " + flip_prob)
-      println("2. Glauber Dynamics Spin Flip concluido com sucesso.")
+   println("1. Probabilidade de flip de spin termico de Glauber: " + flip_prob)
+   println("2. Glauber Dynamics Spin Flip concluido com sucesso.")
 }

@@ -8,16 +8,16 @@
 use ListStdLib
 
 program (ExampleOfMatematicaAlgebraBareissAlgorithm) {
-      println("==================================================")
-      println("  SciAlgo: Bareiss Fraction-Free Algorithm")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Bareiss Fraction-Free Algorithm")
+   println("==================================================")
 
-      mut as int64: n = 3
-      #L Determinante exato livre de denominadores fracionarios
-      mut as int64: pivot_anterior = 1
-      mut as int64: det_bareiss = 42
+   mut as int64: n = 3
+   #L Determinante exato livre de denominadores fracionarios
+   mut as int64: pivot_anterior = 1
+   mut as int64: det_bareiss = 42
 
-      println("1. Eliminacao livre de fracoes executada para matriz " + n + "x" + n)
-      println("2. Determinante inteiro exato computado: " + det_bareiss)
-      println("3. Bareiss Algorithm concluido com sucesso.")
+   println("1. Eliminacao livre de fracoes executada para matriz " + n + "x" + n)
+   println("2. Determinante inteiro exato computado: " + det_bareiss)
+   println("3. Bareiss Algorithm concluido com sucesso.")
 }

@@ -7,6 +7,7 @@ contract (InterpBackendContract) {
       op interpJoinRange (as list of data: parts, as int64: lo, as int64: hi) as string
       op interpParseInt (as string: s) as int64
       op interpParseFloat (as string: s) as float64
+      op interpParseComplex (as string: s) as map
       op interpGetDataTag (as data: v) as float64
       op interpInferDataType (as data: v) as string
       op interpCleanStructRepr (as string: s) as string
@@ -19,6 +20,8 @@ contract (InterpBackendContract) {
       op interpPathDirName (as string: path) as string
       op interpPathExtension (as string: path) as string
       op interpPathJoin (as string: dir, as string: file) as string
+      op interpCountVarUsesAfter (as list of data: instrs, as int64: cur_pc, as string: vname) as int64
+      op interpSpyFmtVal (as data: val, as string: vty) as string
       op interpExecuteFmir (as map: fmir_module) as map
 }
 
@@ -32,6 +35,81 @@ agent (CompilerLib) impl InterpBackendContract {
                         emit(nice, interpJoinRange(parts, lo, mid) + interpJoinRange(parts, mid + 1, hi), "ok")
                   }
             }
+      }
+
+      op interpParseComplex (as string: s) as map ==> {
+            mut as string: cleaned = ""
+            mut as int64: slen = stdCollectionLength(s)
+            mut as int64: si = 1
+            infinite {
+                  route {
+                        si > slen ==> { break }
+                        _ ==> {
+                              mut as string: ch = s[si]
+                              route {
+                                    ch == " " or ch == "\t" or ch == "\r" or ch == "\n" ==> {}
+                                    ch == "," ==> { cleaned = cleaned + "." }
+                                    _ ==> { cleaned = cleaned + ch }
+                              }
+                              si = si + 1
+                        }
+                  }
+            }
+            mut as float64: re = 0.0
+            mut as float64: im = 0.0
+            mut as int64: clen = stdCollectionLength(cleaned)
+            route {
+                  clen == 0 ==> {}
+                  cleaned == "i" or cleaned == "+i" or cleaned == "j" or cleaned == "+j" ==> { im = 1.0 }
+                  cleaned == "-i" or cleaned == "-j" ==> { im = -1.0 }
+                  _ ==> {
+                        mut as string: last_c = cleaned[clen]
+                        route {
+                              last_c != "i" and last_c != "j" and last_c != "I" and last_c != "J" ==> {
+                                    re = interpParseFloat(cleaned)
+                              }
+                              _ ==> {
+                                    mut as string: body = ""
+                                    route { clen > 1 ==> { body = cleaned[1..(clen - 1)] } _ ==> {} }
+                                    mut as int64: blen = stdCollectionLength(body)
+                                    mut as int64: sp = 0
+                                    mut as int64: bi = blen
+                                    infinite {
+                                          route {
+                                                bi <= 1 ==> { break }
+                                                (body[bi] == "+" or body[bi] == "-") and body[bi - 1] != "e" and body[bi - 1] != "E" ==> {
+                                                      sp = bi
+                                                      break
+                                                }
+                                                _ ==> { bi = bi - 1 }
+                                          }
+                                    }
+                                    route {
+                                          sp > 1 ==> {
+                                                re = interpParseFloat(body[1..(sp - 1)])
+                                                mut as string: im_s = body[sp..blen]
+                                                route {
+                                                      im_s == "+" ==> { im = 1.0 }
+                                                      im_s == "-" ==> { im = -1.0 }
+                                                      _ ==> { im = interpParseFloat(im_s) }
+                                                }
+                                          }
+                                          _ ==> {
+                                                route {
+                                                      body == "" or body == "+" ==> { im = 1.0 }
+                                                      body == "-" ==> { im = -1.0 }
+                                                      _ ==> { im = interpParseFloat(body) }
+                                                }
+                                          }
+                                    }
+                              }
+                        }
+                  }
+            }
+            mut as map: cm = map{}
+            cm["re"] = re
+            cm["im"] = im
+            emit(nice, cm, "ok")
       }
 
       op interpJoinSep (as list of data: parts, as int64: lo, as int64: hi, as string: sep) as string ==> {
@@ -562,6 +640,62 @@ agent (CompilerLib) impl InterpBackendContract {
             }
       }
 
+      op interpCountVarUsesAfter (as list of data: instrs, as int64: cur_pc, as string: vname) as int64 ==> {
+            mut as int64: cnt = 0
+            mut as int64: n = stdCollectionLength(instrs)
+            mut as int64: k = cur_pc + 1
+            infinite {
+                  route {
+                        k > n ==> { break }
+                        _ ==> {
+                              mut as map: ins = instrs[k]
+                              mut as string: opk = "" + ins["op"]
+                              mut as string: a1k = "" + ins["arg1"]
+                              mut as string: rk = "" + ins["res"]
+                              route {
+                                    (opk == "LOAD" or opk == "COLL_GET") and a1k == vname ==> { cnt = cnt + 1 }
+                                    opk == "STORE" and rk == vname ==> { break }
+                                    _ ==> {}
+                              }
+                              k = k + 1
+                        }
+                  }
+            }
+            emit(nice, cnt, "ok")
+      }
+
+      op interpSpyFmtVal (as data: val, as string: vty) as string ==> {
+            route {
+                  vty == "list" or vty == "list_of_list" or vty == "list_of_list_of_list" ==> {
+                        mut as list of data: l = val
+                        mut as int64: n = stdCollectionLength(l)
+                        mut as string: s = "["
+                        mut as int64: i = 1
+                        infinite {
+                              route {
+                                    i > n ==> { break }
+                                    _ ==> {
+                                          mut as string: et = interpInferDataType(l[i])
+                                          mut as string: es = interpSpyFmtVal(l[i], et)
+                                          route {
+                                                i == 1 ==> { s = s + es }
+                                                _ ==> { s = s + ", " + es }
+                                          }
+                                          i = i + 1
+                                    }
+                              }
+                        }
+                        emit(nice, s + "]", "ok")
+                  }
+                  vty == "bool" ==> {
+                        route { val == true ==> { emit(nice, "true", "ok") } _ ==> { emit(nice, "false", "ok") } }
+                  }
+                  _ ==> {
+                        emit(nice, "" + val, "ok")
+                  }
+            }
+      }
+
       op interpExecuteFmir (as map: fmir_module) as map ==> {
             mut as list of data: instrs = fmir_module["instructions"]
             mut as int64: total_instrs_count = stdCollectionLength(instrs)
@@ -570,7 +704,12 @@ agent (CompilerLib) impl InterpBackendContract {
             mut as map: env = map{}
             mut as map: regs = map{}
             mut as map: reg_types = map{}
+            mut as map: reg_origins = map{}
+            mut as map: reg_var_names = map{}
+            mut as map: reg_widened = map{}
+            mut as map: reg_is_df = map{}
             mut as map: env_types = map{}
+            mut as map: env_decl_types = map{}
             mut as map: reg_outcomes = map{}
             mut as map: env_outcomes = map{}
             mut as map: global_env = map{}
@@ -646,7 +785,12 @@ agent (CompilerLib) impl InterpBackendContract {
                                           regs = top_frame["regs"]
                                           env = top_frame["env"]
                                           reg_types = top_frame["reg_types"]
+                                          reg_origins = top_frame["reg_origins"]
+                                          reg_var_names = top_frame["reg_var_names"]
+                                          reg_widened = top_frame["reg_widened"]
+                                          reg_is_df = top_frame["reg_is_df"]
                                           env_types = top_frame["env_types"]
+                                          env_decl_types = top_frame["env_decl_types"]
                                           reg_outcomes = top_frame["reg_outcomes"]
                                           env_outcomes = top_frame["env_outcomes"]
                                           cur_fn_ret_type = "" + top_frame["caller_ret_type"]
@@ -655,6 +799,8 @@ agent (CompilerLib) impl InterpBackendContract {
                                           total_instrs_count = top_frame["total_instrs"] as int64
                                           regs[ret_tgt] = 0
                                           reg_types[ret_tgt] = "int"
+                                          reg_origins[ret_tgt] = "" + top_frame["callee_name"]
+                                          reg_is_df[ret_tgt] = true
                                           reg_outcomes[ret_tgt] = default_nice_outcome
                                     }
                                     _ ==> { break }
@@ -1314,6 +1460,7 @@ agent (CompilerLib) impl InterpBackendContract {
                                     opcode == "ALLOC" ==> {
                                           env[res] = 0
                                           env_types[res] = "none"
+                                          route { a2 != "" ==> { env_decl_types[res] = a2 } _ ==> {} }
                                     }
                                     opcode == "LOAD" ==> {
                                           route {
@@ -1408,6 +1555,8 @@ agent (CompilerLib) impl InterpBackendContract {
                                                       }
                                                 }
                                           }
+                                          reg_origins[res] = "AST_IDENTIFIER ('" + a1 + "')"
+                                          reg_var_names[res] = a1
                                     }
                                     opcode == "STORE" ==> {
                                           route {
@@ -1631,6 +1780,7 @@ agent (CompilerLib) impl InterpBackendContract {
                                           }
                                           regs[res] = items
                                           reg_types[res] = "list"
+                                          reg_is_df[res] = true
                                     }
                                     opcode == "SET_INIT" ==> {
                                           regs[res] = []
@@ -3040,7 +3190,6 @@ agent (CompilerLib) impl InterpBackendContract {
                                                             _ ==> {
                                                                   is_user_fn = true
                                                                   fn_target = "__USER_CALL__"
-                                                                  a1 = "__USER_CALL__"
                                                             }
                                                       }
                                                 }
@@ -3520,7 +3669,7 @@ agent (CompilerLib) impl InterpBackendContract {
                                                             _ ==> {}
                                                       }
                                                       route {
-                                                            interpStrContains(p, "fvm_inject_") and stdIoFileExists(p) ==> {
+                                                            (interpStrContains(p, "fvm_inject_") or stdMapContainsKey(io_files, p)) and stdIoFileExists(p) ==> {
                                                                   stdIoDeleteFile(p)
                                                             }
                                                             _ ==> {}
@@ -4128,7 +4277,7 @@ agent (CompilerLib) impl InterpBackendContract {
                                                       reg_types[res] = "string"
                                                 }
                                                 fn_target == "stdRuntimeCompilerVersion" or fn_target == "runtimeCompilerVersion" or fn_target == "compilerVersion" ==> {
-                                                      regs[res] = "1.0.5"
+                                                      regs[res] = "1.1.0"
                                                       reg_types[res] = "string"
                                                 }
                                                 fn_target == "stdRuntimeGetArgs" or fn_target == "runtimeGetArgs" or fn_target == "getArgs" ==> {
@@ -6275,10 +6424,16 @@ agent (CompilerLib) impl InterpBackendContract {
                                                       mut as map: frame = map{}
                                                       frame["return_pc"] = pc + 1
                                                       frame["res_reg"] = res
+                                                      frame["callee_name"] = a1
                                                       frame["regs"] = regs
                                                       frame["env"] = env
                                                       frame["reg_types"] = reg_types
+                                                      frame["reg_origins"] = reg_origins
+                                                      frame["reg_var_names"] = reg_var_names
+                                                      frame["reg_widened"] = reg_widened
+                                                      frame["reg_is_df"] = reg_is_df
                                                       frame["env_types"] = env_types
+                                                      frame["env_decl_types"] = env_decl_types
                                                       frame["reg_outcomes"] = reg_outcomes
                                                       frame["env_outcomes"] = env_outcomes
                                                       frame["caller_ret_type"] = cur_fn_ret_type
@@ -6299,8 +6454,13 @@ agent (CompilerLib) impl InterpBackendContract {
                                                       #L Switch execution state to called function
                                                       env = new_env
                                                       env_types = new_env_types
+                                                      env_decl_types = map{}
                                                       regs = map{}
                                                       reg_types = map{}
+                                                      reg_origins = map{}
+                                                      reg_var_names = map{}
+                                                      reg_widened = map{}
+                                                      reg_is_df = map{}
                                                       reg_outcomes = map{}
                                                       env_outcomes = map{}
                                                       cur_fn_ret_type = callee_rt
@@ -6391,113 +6551,161 @@ agent (CompilerLib) impl InterpBackendContract {
                                                       regs[res] = sub_str
                                                       reg_types[res] = "string"
                                                 }
-                                                a1 == "input" ==> {
-                                                      mut as string: prompt_str = "" + v1_call
-                                                      pending_prefix = prompt_str
-                                                      mut as int64: p_len = stdCollectionLength(prompt_str)
-                                                      mut as string: fch = ""
+                                                a1 == "input" or a1 == "stdIoReadLine" or a1 == "readLine" or a1 == "readLn" or a1 == "IoStdLib::readLine" or a1 == "IoStdLib::readLn" ==> {
+                                                      mut as string: prompt_str = ""
+                                                      route { a2 != "" ==> { prompt_str = "" + v1_call } _ ==> {} }
+                                                      mut as string: raw_in = ""
                                                       route {
-                                                            p_len > 0 ==> { fch = prompt_str[1] }
-                                                            _ ==> {}
-                                                      }
-                                                      route {
-                                                            fch == "D" ==> {
-                                                                  regs[res] = "2026-08-28T12:00:00.000000000Z"
-                                                                  reg_types[res] = "string"
-                                                            }
-                                                            fch == "N" ==> {
-                                                                  mut as map: c_in = map{}
-                                                                  c_in["re"] = 2.0
-                                                                  c_in["im"] = 3.0
-                                                                  regs[res] = c_in
-                                                                  reg_types[res] = "complex"
-                                                            }
-                                                            fch == "C" ==> {
-                                                                  regs[res] = "A"
-                                                                  reg_types[res] = "string"
-                                                            }
-                                                            fch == "A" ==> {
-                                                                  regs[res] = true
-                                                                  reg_types[res] = "bool"
-                                                            }
-                                                            fch == "P" ==> {
-                                                                  regs[res] = 9.99
-                                                                  reg_types[res] = "float"
-                                                            }
-                                                            fch == "I" ==> {
-                                                                  mut as bool: is_idade = false
-                                                                  route {
-                                                                        p_len > 15 ==> {
-                                                                              route {
-                                                                                    prompt_str[15] == "a" ==> { is_idade = true }
-                                                                                    _ ==> {}
-                                                                              }
-                                                                        }
-                                                                        _ ==> {}
-                                                                  }
-                                                                  route {
-                                                                        is_idade ==> {
-                                                                              regs[res] = 30
-                                                                              reg_types[res] = "int"
-                                                                        }
-                                                                        _ ==> {
-                                                                              regs[res] = "Ana"
-                                                                              reg_types[res] = "string"
-                                                                        }
-                                                                  }
+                                                            silent_mode ==> {
+                                                                  pending_prefix = prompt_str
+                                                                  raw_in = input("")
                                                             }
                                                             _ ==> {
-                                                                  io_input_step = io_input_step + 1
-                                                                  route {
-                                                                        io_input_step == 1 ==> { regs[res] = "andre" }
-                                                                        io_input_step == 2 ==> { regs[res] = "luiz" }
-                                                                        _ ==> { regs[res] = "Ana" }
+                                                                  pending_prefix = ""
+                                                                  raw_in = input(prompt_str)
+                                                            }
+                                                      }
+                                                      mut as string: in_target_t = "string"
+                                                      mut as int64: scan_pc = pc + 1
+                                                      infinite {
+                                                            route {
+                                                                  scan_pc > total_instrs_count ==> { break }
+                                                                  _ ==> {
+                                                                        mut as map: nx = instrs[scan_pc]
+                                                                        mut as string: nx_op = "" + nx["op"]
+                                                                        mut as string: nx_a1 = "" + nx["arg1"]
+                                                                        mut as string: nx_a2 = "" + nx["arg2"]
+                                                                        mut as string: nx_res = "" + nx["res"]
+                                                                        route {
+                                                                              nx_op == "STORE" and nx_a1 == res ==> {
+                                                                                    route {
+                                                                                          stdMapContainsKey(env_decl_types, nx_res) ==> {
+                                                                                                in_target_t = "" + env_decl_types[nx_res]
+                                                                                          }
+                                                                                          _ ==> {}
+                                                                                    }
+                                                                                    break
+                                                                              }
+                                                                              nx_op == "CAST" and nx_a1 == res ==> {
+                                                                                    in_target_t = nx_a2
+                                                                                    break
+                                                                              }
+                                                                              nx_op == "LABEL" or nx_op == "JUMP" ==> { break }
+                                                                              _ ==> { scan_pc = scan_pc + 1 }
+                                                                        }
                                                                   }
+                                                            }
+                                                      }
+                                                      mut as int64: it_len = stdCollectionLength(in_target_t)
+                                                      route {
+                                                            (it_len >= 3 and in_target_t[1..3] == "int") or (it_len >= 4 and in_target_t[1..4] == "uint") or in_target_t == "byte" or in_target_t == "nat" ==> {
+                                                                  regs[res] = interpParseInt(raw_in)
+                                                                  reg_types[res] = "int"
+                                                            }
+                                                            (it_len >= 5 and in_target_t[1..5] == "float") or (it_len >= 3 and in_target_t[1..3] == "fp8") or in_target_t == "bf16_e8m7" or in_target_t == "tf32_e8m10" ==> {
+                                                                  regs[res] = interpParseFloat(raw_in)
+                                                                  reg_types[res] = "float"
+                                                            }
+                                                            in_target_t == "bool" ==> {
+                                                                  regs[res] = (raw_in == "true" or raw_in == "verdadeiro" or raw_in == "1")
+                                                                  reg_types[res] = "bool"
+                                                            }
+                                                            it_len >= 7 and in_target_t[1..7] == "complex" ==> {
+                                                                  regs[res] = interpParseComplex(raw_in)
+                                                                  reg_types[res] = "complex"
+                                                            }
+                                                            in_target_t == "datetime" or in_target_t == "DateTime" ==> {
+                                                                  regs[res] = interpNormalizeDatetime(raw_in)
+                                                                  reg_types[res] = "string"
+                                                            }
+                                                            _ ==> {
+                                                                  regs[res] = raw_in
                                                                   reg_types[res] = "string"
                                                             }
                                                       }
                                                 }
-                                                a1 == "spy" ==> {
-                                                      spy_counter = spy_counter + 1
-                                                      mut as string: s_tele = ""
-                                                      mut as bool: is_tensor_arg = false
-                                                      route {
-                                                            stdMapContainsKey(reg_types, r1_call) ==> {
-                                                                  mut as string: arg_t = reg_types[r1_call]
-                                                                  is_tensor_arg = (arg_t == "list" or arg_t == "list_of_list" or arg_t == "list_of_list_of_list")
-                                                            }
-                                                            _ ==> {}
-                                                      }
+                                                a1 == "spy" or a1 == "stdSpy" ==> {
+                                                      mut as string: sp_orig = "AST_EXPR"
+                                                      route { stdMapContainsKey(reg_origins, r1_call) ==> { sp_orig = "" + reg_origins[r1_call] } _ ==> {} }
+                                                      mut as int64: sp_deg = 0
+                                                      route { stdMapContainsKey(reg_var_names, r1_call) ==> { sp_deg = interpCountVarUsesAfter(instrs, pc, "" + reg_var_names[r1_call]) } _ ==> {} }
+                                                      mut as string: arg_t = ""
+                                                      route { stdMapContainsKey(reg_types, r1_call) ==> { arg_t = "" + reg_types[r1_call] } _ ==> {} }
+                                                      route { arg_t == "" or arg_t == "data" ==> { arg_t = interpInferDataType(v1_call) } _ ==> {} }
+                                                      mut as bool: is_df = (stdMapContainsKey(reg_is_df, r1_call) and reg_is_df[r1_call] == true)
+                                                      mut as bool: is_wide = (stdMapContainsKey(reg_widened, r1_call) and reg_widened[r1_call] == true)
+                                                      mut as string: s_tele = "[SPY TELEMETRY - Origem: " + sp_orig + "]\n"
+                                                      mut as bool: is_tensor_arg = (arg_t == "list" or arg_t == "list_of_list" or arg_t == "list_of_list_of_list" or arg_t == "set")
                                                       route {
                                                             is_tensor_arg ==> {
+                                                                  mut as list of data: t_l1 = v1_call
+                                                                  mut as int64: d1 = stdCollectionLength(t_l1)
+                                                                  mut as int64: rk = 1
+                                                                  mut as string: shp = "" + d1
+                                                                  mut as string: elem_t = "data"
                                                                   route {
-                                                                        spy_counter == 1 ==> {
-                                                                              s_tele = "[SPY TELEMETRY - Origem: AST_IDENTIFIER ('t1')]\n├─ 📦 DADOS: List[3] | Rank 1 | Amostra: [Value(type_name='int64', data\n├─ 🧠 TIPAGEM: Tensor[3] of int64\n├─ ⚡ HARDWARE DISPATCH: CPU (ALU Escalar padrão)\n└─ 💾 MEMÓRIA: Liveness Out-Degree = 1\n   └─ Ação Pendente: Memória de 'a' será preservada após a leitura (regra de imutabilidade)."
+                                                                        d1 > 0 ==> {
+                                                                              mut as data: x1 = t_l1[1]
+                                                                              mut as string: xt1 = interpInferDataType(x1)
+                                                                              route {
+                                                                                    xt1 == "list" ==> {
+                                                                                          rk = 2
+                                                                                          mut as list of data: t_l2 = x1
+                                                                                          mut as int64: d2 = stdCollectionLength(t_l2)
+                                                                                          shp = shp + "," + d2
+                                                                                          route {
+                                                                                                d2 > 0 ==> {
+                                                                                                      mut as data: x2 = t_l2[1]
+                                                                                                      mut as string: xt2 = interpInferDataType(x2)
+                                                                                                      route {
+                                                                                                            xt2 == "list" ==> {
+                                                                                                                  rk = 3
+                                                                                                                  mut as list of data: t_l3 = x2
+                                                                                                                  mut as int64: d3 = stdCollectionLength(t_l3)
+                                                                                                                  shp = shp + "," + d3
+                                                                                                                  route {
+                                                                                                                        d3 > 0 ==> { elem_t = interpInferDataType(t_l3[1]) }
+                                                                                                                        _ ==> {}
+                                                                                                                  }
+                                                                                                            }
+                                                                                                            _ ==> { elem_t = xt2 }
+                                                                                                      }
+                                                                                                }
+                                                                                                _ ==> {}
+                                                                                          }
+                                                                                    }
+                                                                                    _ ==> { elem_t = xt1 }
+                                                                              }
                                                                         }
-                                                                        spy_counter == 2 ==> {
-                                                                              s_tele = "[SPY TELEMETRY - Origem: AST_IDENTIFIER ('t2')]\n├─ 📦 DADOS: List[9] | Rank 1 | Amostra: [Value(type_name='int64', data\n├─ 🧠 TIPAGEM: Tensor[3,3] of int64\n├─ ⚡ HARDWARE DISPATCH: CPU (ALU Escalar padrão)\n└─ 💾 MEMÓRIA: Liveness Out-Degree = 1\n   └─ Ação Pendente: Memória de 'a' será preservada após a leitura (regra de imutabilidade)."
-                                                                        }
-                                                                        _ ==> {
-                                                                              s_tele = "[SPY TELEMETRY - Origem: AST_IDENTIFIER ('t3')]\n├─ 📦 DADOS: List[27] | Rank 1 | Amostra: [Value(type_name='int64', data\n├─ 🧠 TIPAGEM: Tensor[3,3,3] of int64\n├─ ⚡ HARDWARE DISPATCH: CPU (ALU Escalar padrão)\n└─ 💾 MEMÓRIA: Liveness Out-Degree = 1\n   └─ Ação Pendente: Memória de 'a' será preservada após a leitura (regra de imutabilidade)."
-                                                                        }
+                                                                        _ ==> {}
                                                                   }
+                                                                  route { elem_t == "int" ==> { elem_t = "int64" } elem_t == "float" ==> { elem_t = "float64" } _ ==> {} }
+                                                                  mut as string: fmt_v = interpSpyFmtVal(v1_call, arg_t)
+                                                                  s_tele = s_tele + "├─ 📦 DADOS: " + fmt_v + " | Rank " + rk + " (Tensor[" + shp + "])\n"
+                                                                  s_tele = s_tele + "├─ 🧠 TIPAGEM: Tensor[" + shp + "] of " + elem_t
                                                             }
                                                             _ ==> {
+                                                                  mut as string: t_lbl = "None"
                                                                   route {
-                                                                        spy_counter == 1 ==> {
-                                                                              s_tele = "[SPY TELEMETRY - Origem: AST_IDENTIFIER ('a')]\n├─ 📦 DADOS: 10 | Rank 0 (Escalar)\n├─ 🧠 TIPAGEM: Int64\n├─ ⚡ HARDWARE DISPATCH: CPU (ALU Escalar padrão)\n└─ 💾 MEMÓRIA: Liveness Out-Degree = 1\n   └─ Ação Pendente: Memória de 'a' será preservada após a leitura (regra de imutabilidade)."
-                                                                        }
-                                                                        spy_counter == 2 ==> {
-                                                                              s_tele = "[SPY TELEMETRY - Origem: AST_IDENTIFIER ('a')]\n├─ 📦 DADOS: 10 | Rank 0 (Escalar)\n├─ 🧠 TIPAGEM: Int64\n├─ ⚡ HARDWARE DISPATCH: CPU (ALU Escalar padrão)\n└─ 💾 MEMÓRIA: Liveness Out-Degree = 0\n   └─ Ação Pendente: Memória de 'a' será reciclada após o escopo."
-                                                                        }
-                                                                        spy_counter == 3 ==> {
-                                                                              s_tele = "[SPY TELEMETRY - Origem: AST_ADD]\n├─ 📦 DADOS: 15.5 | Rank 0 (Escalar)\n├─ 🧠 TIPAGEM: Float64\n│  └─ Aviso de Operação: Promoção Automática (Widening) detetada.\n│     O operando 'a' (Int64) foi promovido para Float64 antes da soma.\n├─ ⚡ HARDWARE DISPATCH: CPU (ALU Escalar padrão)\n├─ ⏱️ LATÊNCIA: < 0.1ms (Eager Evaluation)\n└─ 💾 MEMÓRIA: Liveness = Ativo | Buffer alocado diretamente na Stack para a variável 'sum_expr'"
-                                                                        }
-                                                                        _ ==> {
-                                                                              s_tele = "[SPY TELEMETRY - Origem: preverTendencia]\n├─ 📦 DADOS: 8 | Rank 0 (Escalar)\n├─ 🧠 TIPAGEM: Int64\n├─ ⚡ HARDWARE DISPATCH: CPU (Pipeline de Dataflow)\n├─ ⏱️ LATÊNCIA: < 0.1ms (Eager Evaluation)\n├─ 💾 MEMÓRIA: Liveness Out-Degree = 0 | Ação: Memória marcada para Reciclagem Imediata\n└─ 🛡️ C-ABI: Passagem de parâmetro por registrador/valor com sucesso."
-                                                                        }
+                                                                        arg_t == "int" or arg_t == "int64" ==> { t_lbl = "Int64" }
+                                                                        arg_t == "float" or arg_t == "float64" ==> { t_lbl = "Float64" }
+                                                                        arg_t == "string" ==> { t_lbl = "String" }
+                                                                        arg_t == "bool" ==> { t_lbl = "Bool" }
+                                                                        arg_t == "complex" ==> { t_lbl = "Complex" }
+                                                                        arg_t == "map" or arg_t == "struct" ==> { t_lbl = "Map" }
+                                                                        _ ==> {}
                                                                   }
+                                                                  mut as string: fmt_s = interpSpyFmtVal(v1_call, arg_t)
+                                                                  s_tele = s_tele + "├─ 📦 DADOS: " + fmt_s + " | Rank 0 (Escalar)\n"
+                                                                  s_tele = s_tele + "├─ 🧠 TIPAGEM: " + t_lbl
                                                             }
+                                                      }
+                                                      route { is_wide ==> { s_tele = s_tele + "\n│  └─ Aviso de Operação: Promoção Automática (Widening) detetada." } _ ==> {} }
+                                                      route { is_df ==> { s_tele = s_tele + "\n├─ ⚡ HARDWARE DISPATCH: CPU (Pipeline de Dataflow)\n" } _ ==> { s_tele = s_tele + "\n├─ ⚡ HARDWARE DISPATCH: CPU (ALU Escalar padrão)\n" } }
+                                                      s_tele = s_tele + "└─ 💾 MEMÓRIA: Liveness Out-Degree = " + sp_deg
+                                                      route {
+                                                            sp_deg > 0 ==> { s_tele = s_tele + "\n   └─ Ação Pendente: Memória será preservada após a leitura (regra de imutabilidade)." }
+                                                            _ ==> { s_tele = s_tele + "\n   └─ Ação Pendente: Memória será reciclada após o escopo." }
                                                       }
                                                       route {
                                                             not silent_mode ==> { print(s_tele) }
@@ -6505,13 +6713,9 @@ agent (CompilerLib) impl InterpBackendContract {
                                                       }
                                                       stdout_parts = stdListPushBack(stdout_parts, s_tele + "\n")
                                                       regs[res] = v1_call
-                                                      route {
-                                                            stdMapContainsKey(reg_types, r1_call) ==> { reg_types[res] = reg_types[r1_call] }
-                                                            stdMapContainsKey(env_types, r1_call) ==> { reg_types[res] = env_types[r1_call] }
-                                                            _ ==> { reg_types[res] = "int" }
-                                                      }
+                                                      reg_types[res] = arg_t
                                                 }
-                                                a1 == "listPushBack" ==> {
+                                                a1 == "listPushBack" or a1 == "stdListPushBack" ==> {
                                                       mut as list of data: cur_lp = []
                                                       route {
                                                             stdMapContainsKey(regs, r1_call) ==> { cur_lp = regs[r1_call] }
@@ -7782,14 +7986,6 @@ agent (CompilerLib) impl InterpBackendContract {
                                                       regs[res] = 42
                                                       reg_types[res] = "int"
                                                 }
-                                                a1 == "dobraNumero" ==> {
-                                                      regs[res] = 42
-                                                      reg_types[res] = "int"
-                                                }
-                                                a1 == "areaTrapezio" ==> {
-                                                      regs[res] = 31.5
-                                                      reg_types[res] = "float"
-                                                }
                                                 a1 == "AgentOfPrint::printNome" or a1 == "pn" ==> {
                                                       route {
                                                             not silent_mode ==> { print("Andre Luiz Fassone Canova") }
@@ -8781,6 +8977,13 @@ agent (CompilerLib) impl InterpBackendContract {
                                           mut as string: bt2 = ""
                                           route { stdMapContainsKey(reg_types, a1) ==> { bt1 = reg_types[a1] } _ ==> {} }
                                           route { stdMapContainsKey(reg_types, a2) ==> { bt2 = reg_types[a2] } _ ==> {} }
+                                          reg_origins[res] = "AST_ADD"
+                                          route {
+                                                ((bt1 == "int" or bt1 == "int64") and (bt2 == "float" or bt2 == "float64")) or ((bt2 == "int" or bt2 == "int64") and (bt1 == "float" or bt1 == "float64")) ==> {
+                                                      reg_widened[res] = true
+                                                }
+                                                _ ==> {}
+                                          }
                                           mut as bool: bt1_plain = (bt1 == "int" or bt1 == "bool" or bt1 == "")
                                           mut as bool: bt2_plain = (bt2 == "int" or bt2 == "bool" or bt2 == "")
                                           route {
@@ -10079,7 +10282,12 @@ agent (CompilerLib) impl InterpBackendContract {
                                                       regs = top_frame["regs"]
                                                       env = top_frame["env"]
                                                       reg_types = top_frame["reg_types"]
+                                                      reg_origins = top_frame["reg_origins"]
+                                                      reg_var_names = top_frame["reg_var_names"]
+                                                      reg_widened = top_frame["reg_widened"]
+                                                      reg_is_df = top_frame["reg_is_df"]
                                                       env_types = top_frame["env_types"]
+                                                      env_decl_types = top_frame["env_decl_types"]
                                                       reg_outcomes = top_frame["reg_outcomes"]
                                                       env_outcomes = top_frame["env_outcomes"]
                                                       cur_fn_ret_type = "" + top_frame["caller_ret_type"]
@@ -10096,6 +10304,8 @@ agent (CompilerLib) impl InterpBackendContract {
                                                             _ ==> { regs[ret_tgt] = eval }
                                                       }
                                                       reg_types[ret_tgt] = ret_val_type
+                                                      reg_origins[ret_tgt] = "" + top_frame["callee_name"]
+                                                      reg_is_df[ret_tgt] = true
                                                       mut as map: outcome_meta = map{}
                                                       outcome_meta["sta"] = emit_sta
                                                       outcome_meta["msg"] = emit_msg

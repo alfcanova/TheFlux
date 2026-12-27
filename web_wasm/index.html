@@ -590,8 +590,15 @@
   <section id="files">
     <div class="sidebar-header">
       <div class="sidebar-title-row">
-        <h2>t_was</h2>
+        <select id="folder-select" class="btn" title="Selecionar pasta de binários .wasm" style="padding: 3px 8px; font-size: 13px; font-weight: 600;">
+          <option value="t_was" selected>t_was</option>
+        </select>
         <span id="file-count" class="count">0 arquivos</span>
+      </div>
+      <div style="display: flex; gap: 6px; margin-bottom: 6px;">
+        <button id="btn-pick-wasm" class="btn" style="flex: 1; padding: 4px 8px; font-size: 12px;" title="Abrir arquivo .wasm local do computador">📂 Abrir .wasm</button>
+        <button id="btn-custom-dir" class="btn" style="padding: 4px 8px; font-size: 12px;" title="Informar outra pasta relativa do projeto">📁 Pasta</button>
+        <input type="file" id="local-wasm-input" accept=".wasm" style="display: none;">
       </div>
       <input type="text" id="file-filter" placeholder="Filtrar exemplos (ex: input, sort)...">
     </div>
@@ -683,6 +690,7 @@
   </section>
 </main>
 
+<script src="wasi_runtime.js"></script>
 <script>
 "use strict";
 
@@ -1479,6 +1487,64 @@ function setStatus(text, cls) {
   statusEl.className = cls || "";
 }
 
+let wasiSeedFiles = { "io_stdlib_fixture.txt": "conteudo fixture io_stdlib\n" };
+let currentDir = "t_was";
+const folderSelect = document.getElementById("folder-select");
+const btnPickWasm = document.getElementById("btn-pick-wasm");
+const btnCustomDir = document.getElementById("btn-custom-dir");
+const localWasmInput = document.getElementById("local-wasm-input");
+const gfxCanvas = document.getElementById("flux-gfx-canvas");
+const gfxCtx = gfxCanvas ? gfxCanvas.getContext("2d") : null;
+
+function handleGfxCmd(cmd) {
+  if (!gfxCanvas || !gfxCtx || !cmd) return;
+  const rgb = `rgb(${cmd.r || 0}, ${cmd.g || 0}, ${cmd.b || 0})`;
+  if (cmd.op === "create") {
+    gfxCanvas.width = cmd.w || 800;
+    gfxCanvas.height = cmd.h || 600;
+    gfxCanvas.style.display = "block";
+    gfxCtx.fillStyle = "#141419";
+    gfxCtx.fillRect(0, 0, gfxCanvas.width, gfxCanvas.height);
+  } else if (cmd.op === "close") {
+    gfxCanvas.style.display = "none";
+  } else if (cmd.op === "clear") {
+    gfxCanvas.style.display = "block";
+    gfxCtx.fillStyle = rgb;
+    gfxCtx.fillRect(0, 0, gfxCanvas.width, gfxCanvas.height);
+  } else if (cmd.op === "fillRect") {
+    gfxCanvas.style.display = "block";
+    gfxCtx.fillStyle = rgb;
+    gfxCtx.fillRect(cmd.x || 0, cmd.y || 0, cmd.w || 0, cmd.h || 0);
+  } else if (cmd.op === "drawRect") {
+    gfxCanvas.style.display = "block";
+    gfxCtx.strokeStyle = rgb;
+    gfxCtx.strokeRect(cmd.x || 0, cmd.y || 0, cmd.w || 0, cmd.h || 0);
+  } else if (cmd.op === "drawLine") {
+    gfxCanvas.style.display = "block";
+    gfxCtx.strokeStyle = rgb;
+    gfxCtx.beginPath();
+    gfxCtx.moveTo(cmd.x1 || 0, cmd.y1 || 0);
+    gfxCtx.lineTo(cmd.x2 || 0, cmd.y2 || 0);
+    gfxCtx.stroke();
+  } else if (cmd.op === "drawCircle" || cmd.op === "fillCircle") {
+    gfxCanvas.style.display = "block";
+    gfxCtx.beginPath();
+    gfxCtx.arc(cmd.cx || 0, cmd.cy || 0, cmd.rad || 0, 0, Math.PI * 2);
+    if (cmd.op === "fillCircle") {
+      gfxCtx.fillStyle = rgb;
+      gfxCtx.fill();
+    } else {
+      gfxCtx.strokeStyle = rgb;
+      gfxCtx.stroke();
+    }
+  } else if (cmd.op === "drawText") {
+    gfxCanvas.style.display = "block";
+    gfxCtx.fillStyle = rgb;
+    gfxCtx.font = "14px monospace";
+    gfxCtx.fillText(cmd.text || "", cmd.x || 0, cmd.y || 0);
+  }
+}
+
 function renderList() {
   const query = fileFilter.value.toLowerCase().trim();
   const filtered = allFiles.filter(f => f.toLowerCase().includes(query));
@@ -1488,6 +1554,7 @@ function renderList() {
   for (const name of filtered) {
     const li = document.createElement("li");
     li.textContent = name;
+    li.title = name;
     if (name === selectedName) li.classList.add("selected");
     if (!name.endsWith(".wasm")) {
       li.classList.add("disabled");
@@ -1502,17 +1569,95 @@ function renderList() {
   }
 }
 
+async function loadFixtures() {
+  try {
+    const res = await fetch("/api/fixtures", { cache: "no-store" });
+    if (res.ok) {
+      const data = await res.json();
+      if (data && typeof data === "object") wasiSeedFiles = data;
+    }
+  } catch (e) {}
+}
+
+async function loadDirs() {
+  if (!folderSelect) return;
+  try {
+    const res = await fetch("/api/dirs", { cache: "no-store" });
+    if (!res.ok) return;
+    const dirs = await res.json();
+    if (!Array.isArray(dirs) || dirs.length === 0) return;
+    const prev = currentDir;
+    folderSelect.innerHTML = "";
+    for (const d of dirs) {
+      const opt = document.createElement("option");
+      opt.value = d;
+      opt.textContent = d;
+      folderSelect.appendChild(opt);
+    }
+    if (!dirs.includes(prev)) {
+      const custom = document.createElement("option");
+      custom.value = prev;
+      custom.textContent = prev;
+      folderSelect.appendChild(custom);
+    }
+    folderSelect.value = prev;
+  } catch (e) {}
+}
+
 async function loadFiles() {
   try {
-    const res = await fetch("/api/files", { cache: "no-store" });
+    const res = await fetch(`/api/files?dir=${encodeURIComponent(currentDir)}`, { cache: "no-store" });
     if (!res.ok) throw new Error("HTTP " + res.status);
     const files = await res.json();
     if (!Array.isArray(files)) throw new Error("resposta inesperada");
+    if (files.length === allFiles.length && files.every((v, i) => v === allFiles[i])) {
+      return;
+    }
     allFiles = files;
     renderList();
   } catch (err) {
     setStatus("erro ao listar: " + err.message, "error");
   }
+}
+
+if (folderSelect) {
+  folderSelect.addEventListener("change", () => {
+    currentDir = folderSelect.value || "t_was";
+    selectedName = null;
+    allFiles = [];
+    loadFiles();
+  });
+}
+
+if (btnCustomDir) {
+  btnCustomDir.addEventListener("click", () => {
+    const custom = window.prompt("Pasta relativa ao projeto contendo .wasm:", currentDir);
+    if (!custom) return;
+    currentDir = custom.trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "") || "t_was";
+    if (folderSelect && !Array.from(folderSelect.options).some(o => o.value === currentDir)) {
+      const opt = document.createElement("option");
+      opt.value = currentDir;
+      opt.textContent = currentDir;
+      folderSelect.appendChild(opt);
+    }
+    if (folderSelect) folderSelect.value = currentDir;
+    selectedName = null;
+    allFiles = [];
+    loadFiles();
+  });
+}
+
+if (btnPickWasm && localWasmInput) {
+  btnPickWasm.addEventListener("click", () => localWasmInput.click());
+  localWasmInput.addEventListener("change", async () => {
+    const file = localWasmInput.files && localWasmInput.files[0];
+    if (!file) return;
+    const bytes = await file.arrayBuffer();
+    selectedName = file.name;
+    renderList();
+    runWasmBytes(file.name, bytes);
+    localWasmInput.value = "";
+  });
 }
 
 fileFilter.addEventListener("input", renderList);
@@ -1601,10 +1746,15 @@ if (screenEl) {
 function sendInputToWorker(textToSend) {
   if (sharedInt32View && sharedUint8View) {
     const encoded = new TextEncoder().encode(textToSend);
-    for (let i = 0; i < encoded.length; i++) {
+    const maxLen = sharedUint8View.length;
+    const copyLen = Math.min(encoded.length, maxLen);
+    if (encoded.length > maxLen) {
+      terminal.write(`\n\x1b[93m[Aviso: entrada truncada para ${maxLen} bytes]\x1b[0m\n`);
+    }
+    for (let i = 0; i < copyLen; i++) {
       sharedUint8View[i] = encoded[i];
     }
-    Atomics.store(sharedInt32View, 1, encoded.length);
+    Atomics.store(sharedInt32View, 1, copyLen);
     Atomics.store(sharedInt32View, 0, 1); // 1 = INPUT_READY
     Atomics.notify(sharedInt32View, 0, 1);
   }
@@ -1719,63 +1869,54 @@ function handleInputKey(e) {
 
 window.addEventListener("keydown", handleInputKey);
 
-// WASI Shim Fallback síncrono (caso Worker não seja suportado)
+// WASI Shim Fallback síncrono completo (caso Worker não seja suportado)
 function makeWasiShim() {
   let instance = null;
-  const decoder = new TextDecoder("utf-8");
   const encoder = new TextEncoder();
   let inputQueue = [];
   let lastPrompt = "";
 
-  return {
-    wasi_snapshot_preview1: {
-      fd_write: (fd, iovsPtr, iovsLen, nwrittenPtr) => {
-        if (fd !== 1 && fd !== 2) return 8;
-        const mem = new Uint8Array(instance.exports.memory.buffer);
-        const view = new DataView(mem.buffer);
-        let out = "";
-        let total = 0;
-        for (let i = 0; i < iovsLen; i++) {
-          const ptr = view.getUint32(iovsPtr + i * 8, true);
-          const len = view.getUint32(iovsPtr + i * 8 + 4, true);
-          out += decoder.decode(mem.subarray(ptr, ptr + len));
-          total += len;
-        }
-        view.setUint32(nwrittenPtr, total, true);
-        lastPrompt = out;
-        terminal.write(out);
-        return 0;
-      },
-      fd_read: (fd, iovsPtr, iovsLen, nreadPtr) => {
-        if (fd !== 0) return 8;
-        if (inputQueue.length === 0) {
-          const cleanPrompt = lastPrompt.replace(/\x1b\[[0-9;]*m/g, "").trim();
-          const answer = window.prompt(cleanPrompt || "Entrada de dados:") || "";
-          terminal.write(answer + "\n");
-          inputQueue = Array.from(encoder.encode(answer + "\n"));
-        }
-        const mem = new Uint8Array(instance.exports.memory.buffer);
-        const view = new DataView(mem.buffer);
-        let totalRead = 0;
-        for (let i = 0; i < iovsLen && inputQueue.length > 0; i++) {
-          const ptr = view.getUint32(iovsPtr + i * 8, true);
-          const len = view.getUint32(iovsPtr + i * 8 + 4, true);
-          const toCopy = Math.min(len, inputQueue.length);
-          for (let j = 0; j < toCopy; j++) {
-            mem[ptr + j] = inputQueue.shift();
-          }
-          totalRead += toCopy;
-        }
-        view.setUint32(nreadPtr, totalRead, true);
-        return 0;
-      },
+  const imports = window.TheFluxWasi.createWasiImports({
+    getInstance: () => instance,
+    seedFiles: wasiSeedFiles,
+    onWrite: (out) => {
+      lastPrompt = out;
+      terminal.write(out);
     },
-    _setInstance: (i) => {
-      instance = i;
-      inputQueue = [];
-      lastPrompt = "";
+    onGfx: handleGfxCmd,
+    onExit: (code) => {
+      throw new Error(`WASI proc_exit called with code ${code}`);
     },
+    onReadStdin: (inst, iovsPtr, iovsLen, nreadPtr) => {
+      if (inputQueue.length === 0) {
+        const cleanPrompt = lastPrompt.replace(/\x1b\[[0-9;]*m/g, "").trim();
+        const answer = window.prompt(cleanPrompt || "Entrada de dados:") || "";
+        terminal.write(answer + "\n");
+        inputQueue = Array.from(encoder.encode(answer + "\n"));
+      }
+      const mem = new Uint8Array(inst.exports.memory.buffer);
+      const view = new DataView(mem.buffer);
+      let totalRead = 0;
+      for (let i = 0; i < iovsLen && inputQueue.length > 0; i++) {
+        const ptr = view.getUint32(iovsPtr + i * 8, true);
+        const len = view.getUint32(iovsPtr + i * 8 + 4, true);
+        const toCopy = Math.min(len, inputQueue.length);
+        for (let j = 0; j < toCopy; j++) {
+          mem[ptr + j] = inputQueue.shift();
+        }
+        totalRead += toCopy;
+      }
+      view.setUint32(nreadPtr, totalRead, true);
+      return 0;
+    },
+  });
+
+  imports._setInstance = (i) => {
+    instance = i;
+    inputQueue = [];
+    lastPrompt = "";
   };
+  return imports;
 }
 
 async function runWasm(name) {
@@ -1789,16 +1930,45 @@ async function runWasm(name) {
   running = true;
   setInputActive(false);
   currentInputLine = "";
-  activeFileEl.textContent = `TheFlux Terminal 80x25 — ${name}`;
+  if (gfxCanvas) gfxCanvas.style.display = "none";
+  activeFileEl.textContent = `TheFlux Terminal 80x25 — ${currentDir}/${name}`;
   setStatus(`executando ${name}...`, "running");
   terminal.clear();
 
-  const started = performance.now();
   try {
-    const res = await fetch("/t_was/" + encodeURIComponent(name), { cache: "no-store" });
+    const cleanDir = currentDir.split("/").filter(Boolean).map(encodeURIComponent).join("/");
+    const cleanFile = name.split("/").filter(Boolean).map(encodeURIComponent).join("/");
+    const res = await fetch(`/${cleanDir}/${cleanFile}`, { cache: "no-store" });
     if (!res.ok) throw new Error("HTTP " + res.status);
     const bytes = await res.arrayBuffer();
+    await runWasmBytes(name, bytes, false);
+  } catch (err) {
+    terminal.write(`\x1b[91mErro ao carregar ${name}: ${err.message}\x1b[0m\n`);
+    setStatus("erro na execução", "error");
+    running = false;
+    setInputActive(false);
+  }
+}
 
+async function runWasmBytes(name, bytes, resetUi = true) {
+  if (resetUi) {
+    if (currentWorker) {
+      try {
+        currentWorker.terminate();
+      } catch (e) {}
+      currentWorker = null;
+    }
+    running = true;
+    setInputActive(false);
+    currentInputLine = "";
+    if (gfxCanvas) gfxCanvas.style.display = "none";
+    activeFileEl.textContent = `TheFlux Terminal 80x25 — ${name}`;
+    setStatus(`executando ${name}...`, "running");
+    terminal.clear();
+  }
+
+  const started = performance.now();
+  try {
     if (window.Worker && sharedControlBuffer) {
       currentWorker = new Worker("wasi_worker.js");
 
@@ -1809,6 +1979,12 @@ async function runWasm(name) {
         const msg = e.data;
         if (msg.type === "write") {
           terminal.write(msg.text);
+        } else if (msg.type === "gfx") {
+          handleGfxCmd(msg.cmd);
+        } else if (msg.type === "wasm2_info") {
+          activeFileEl.textContent = `TheFlux Terminal 80x25 — ${name} [WA-2.0: ${msg.tables.length} tab]`;
+        } else if (msg.type === "wasm3_info") {
+          activeFileEl.textContent = `TheFlux Terminal 80x25 — ${name} [WA-3.0: ${msg.memories.length} mem]`;
         } else if (msg.type === "wait_input") {
           setInputActive(true);
         } else if (msg.type === "wait_input_fallback") {
@@ -1839,13 +2015,18 @@ async function runWasm(name) {
       currentWorker.postMessage({
         type: "start",
         wasmBytes: bytes,
-        sharedBuffer: sharedControlBuffer
+        sharedBuffer: sharedControlBuffer,
+        seedFiles: wasiSeedFiles
       });
     } else {
       const shim = makeWasiShim();
       const result = await WebAssembly.instantiate(bytes, shim);
       shim._setInstance(result.instance);
-      result.instance.exports._start();
+      try {
+        result.instance.exports._start();
+      } catch (e) {
+        if (!e.message || !e.message.includes("WASI proc_exit")) throw e;
+      }
       const ms = Math.round(performance.now() - started);
       setStatus(`concluído em ${ms} ms`, "done");
       running = false;
@@ -1863,8 +2044,10 @@ async function runWasm(name) {
 applyTheme(activeTheme);
 applyPalette(activePalette);
 setSidebarTab(currentTab);
+loadFixtures();
+loadDirs();
 loadFiles();
-setInterval(loadFiles, 3000);
+setInterval(loadFiles, 5000);
 </script>
 </body>
 </html>

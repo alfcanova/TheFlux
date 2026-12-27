@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaTeoriaDosNumerosAdditionChain) {
-      println("==================================================")
-      println("  SciAlgo: Addition Chain Optimization")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Addition Chain Optimization")
+   println("==================================================")
 
-      #L Cadeia para alcancar 15: 1, 2, 3, 6, 12, 15 (tam 6)
-      mut as list of int64: cadeia = [1, 2, 3, 6, 12, 15]
-      mut as int64: passos = listLength(cadeia) - 1
+   #L Cadeia para alcancar 15: 1, 2, 3, 6, 12, 15 (tam 6)
+   mut as list of int64: cadeia = [1, 2, 3, 6, 12, 15]
+   mut as int64: passos = listLength(cadeia) - 1
 
-      println("1. Cadeia de adicao otima para 15: " + passos + " adicoes")
-      println("2. Addition Chain concluido com sucesso.")
+   println("1. Cadeia de adicao otima para 15: " + passos + " adicoes")
+   println("2. Addition Chain concluido com sucesso.")
 }

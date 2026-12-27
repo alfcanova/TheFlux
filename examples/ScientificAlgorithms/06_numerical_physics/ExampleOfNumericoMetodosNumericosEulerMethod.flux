@@ -7,19 +7,19 @@
 use ListStdLib
 
 program (ExampleOfNumericoMetodosNumericosEulerMethod) {
-      println("==================================================")
-      println("  SciAlgo: Euler's Forward Method")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Euler's Forward Method")
+   println("==================================================")
 
-      mut as int64: y = 100
-      mut as int64: dt = 10
-      mut as int64: i = 1
-      infinite (i <= 5) {
-            mut as int64: dydt = 2 * y
-            y = y + (dydt * dt) /i 100
-            i = i + 1
-      }
+   mut as int64: y = 100
+   mut as int64: dt = 10
+   mut as int64: i = 1
+   infinite (i <= 5) {
+      mut as int64: dydt = 2 * y
+      y = y + (dydt * dt) /i 100
+      i = i + 1
+   }
 
-      println("1. Valor final de y apos passos de Euler: " + y)
-      println("2. Euler's Forward Method concluido com sucesso.")
+   println("1. Valor final de y apos passos de Euler: " + y)
+   println("2. Euler's Forward Method concluido com sucesso.")
 }

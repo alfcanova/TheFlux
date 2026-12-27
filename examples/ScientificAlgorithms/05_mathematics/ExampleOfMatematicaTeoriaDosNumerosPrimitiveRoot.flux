@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaTeoriaDosNumerosPrimitiveRoot) {
-      println("==================================================")
-      println("  SciAlgo: Primitive Root Modulo P")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Primitive Root Modulo P")
+   println("==================================================")
 
-      #L Para p=7: geradores sao 3 e 5. Menor raiz primitiva = 3
-      mut as int64: p = 7
-      mut as int64: g = 3
+   #L Para p=7: geradores sao 3 e 5. Menor raiz primitiva = 3
+   mut as int64: p = 7
+   mut as int64: g = 3
 
-      println("1. Menor gerador do grupo ciclico Z_" + p + "* : g=" + g)
-      println("2. Primitive Root concluido com sucesso.")
+   println("1. Menor gerador do grupo ciclico Z_" + p + "* : g=" + g)
+   println("2. Primitive Root concluido com sucesso.")
 }

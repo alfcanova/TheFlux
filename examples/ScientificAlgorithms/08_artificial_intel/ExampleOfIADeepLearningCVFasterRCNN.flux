@@ -7,10 +7,10 @@
 use ListStdLib
 
 program (ExampleOfIADeepLearningCVFasterRCNN) {
-      println("=== Algoritmo: Faster R-CNN RPN ===")
-      mut as int64: numScales = 3
-      mut as int64: numAspectRatios = 3
-      mut as int64: anchorsPerLocation = numScales * numAspectRatios
-      println("1. Caixas ancoras por posicao espacial: " + anchorsPerLocation)
-      println("Teste concluido com sucesso.")
+   println("=== Algoritmo: Faster R-CNN RPN ===")
+   mut as int64: numScales = 3
+   mut as int64: numAspectRatios = 3
+   mut as int64: anchorsPerLocation = numScales * numAspectRatios
+   println("1. Caixas ancoras por posicao espacial: " + anchorsPerLocation)
+   println("Teste concluido com sucesso.")
 }

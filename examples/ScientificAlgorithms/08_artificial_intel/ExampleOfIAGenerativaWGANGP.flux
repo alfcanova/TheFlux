@@ -7,12 +7,12 @@
 use ListStdLib
 
 program (ExampleOfIAGenerativaWGANGP) {
-      println("=== Algoritmo: WGAN-GP Gradient Penalty ===")
-      mut as int64: gradNorm = 12
-      mut as int64: targetNorm = 10
-      mut as int64: diff = gradNorm - targetNorm
-      mut as int64: lambdaGP = 10
-      mut as int64: penalty = lambdaGP * diff * diff
-      println("1. Penalidade de gradiente 1-Lipschitz: " + penalty)
-      println("Teste concluido com sucesso.")
+   println("=== Algoritmo: WGAN-GP Gradient Penalty ===")
+   mut as int64: gradNorm = 12
+   mut as int64: targetNorm = 10
+   mut as int64: diff = gradNorm - targetNorm
+   mut as int64: lambdaGP = 10
+   mut as int64: penalty = lambdaGP * diff * diff
+   println("1. Penalidade de gradiente 1-Lipschitz: " + penalty)
+   println("Teste concluido com sucesso.")
 }

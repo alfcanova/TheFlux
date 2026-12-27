@@ -1,0 +1,1838 @@
+#L ==============================================================================
+#L TheFlux WebAssembly 1.0 Pure Engine (Was1)
+#L Modulo: Was1BinaryCodec.fdsl
+#L Serializador e Desserializador Binario W3C WebAssembly 1.0 (.wasm <-> Was1Ast):
+#L   - Capitulo 5 (pags. 93-107) e Apendice 7.4 Name Section (pags. 142-144) de docs/WebAssembly-1.0.pdf
+#L   - Ordem prescrita estrita: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 + Secao Customizada 0 ("name")
+#L   - Validacao LEB128 ceil(N/7) e bits residuais (Secao 5.2.2, pag. 95)
+#L   - Deteccao e rejeicao explicita de secoes/opcodes/flags do WebAssembly 2.0 e 3.0
+#L ==============================================================================
+
+contract (Was1BinaryCodecContract) {
+      op was1DecodeUlebBounded (as list of data: bytes, as int64: pos, as int64: max_bits) as map
+      op was1DecodeSlebBounded (as list of data: bytes, as int64: pos, as int64: max_bits) as map
+      op was1EncodeSectionHex (as int64: sec_id, as string: payload_hex) as string
+      op was1EncodeLimitsHex (as int64: min_v, as int64: max_v) as string
+      op was1DecodeLimits (as list of data: bytes, as int64: pos) as map
+      op was1EncodeMemargHex (as int64: align_p2, as int64: offset_u32) as string
+      op was1DecodeMemarg (as list of data: bytes, as int64: pos) as map
+      op was1EncodeBlockTypeHex (as string: bt) as string
+      op was1DecodeBlockType (as list of data: bytes, as int64: pos) as map
+      op was1EncodeInstrHex (as map: ins) as string
+      op was1EncodeInstrListHex (as list of data: instrs) as string
+      op was1EncodeNameSectionHex (as map: mod) as string
+      op was1EncodeModuleHex (as map: mod) as string
+      op was1DecodeInstrList (as list of data: bytes, as int64: pos, as int64: end_pos, as bool: allow_else) as map
+      op was1DecodeModuleBytes (as list of data: bytes) as map
+      op was1DecodeModuleHex (as string: hex) as map
+}
+
+agent (CompilerLib) impl Was1BinaryCodecContract {
+      #L Decodificador ULEB128 com verificacao estrita de ceil(N/7) bytes e bits excedentes (Secao 5.2.2, pag. 95)
+      op was1DecodeUlebBounded (as list of data: bytes, as int64: pos, as int64: max_bits) as map ==> {
+            mut as int64: nbytes = stdCollectionLength(bytes)
+            mut as int64: max_len = (max_bits + 6) /i 7
+            mut as int64: p = pos
+            mut as int64: shift = 0
+            mut as int64: acc = 0
+            mut as int64: count = 0
+            mut as bool: ok = false
+            mut as string: err = ""
+            infinite {
+                  route {
+                        p > nbytes ==> {
+                              err = "Unexpected EOF while decoding ULEB128"
+                              break
+                        }
+                        _ ==> {
+                              mut as int64: b = bytes[p] as int64
+                              p = p + 1
+                              count = count + 1
+                              route {
+                                    count > max_len ==> {
+                                          err = "Integer representation too long in ULEB128 (exceeds ceil(" + max_bits + "/7) bytes)"
+                                          break
+                                    }
+                                    _ ==> {}
+                              }
+                              acc = acc | ((b & 127) << shift)
+                              route {
+                                    (b & 128) == 0 ==> {
+                                          mut as int64: rem_bits = max_bits - shift
+                                          route {
+                                                rem_bits < 7 and (b >> rem_bits) != 0 ==> {
+                                                      err = "Integer too large (unused bits non-zero in terminal ULEB128 byte)"
+                                                }
+                                                _ ==> { ok = true }
+                                          }
+                                          break
+                                    }
+                                    _ ==> { shift = shift + 7 }
+                              }
+                        }
+                  }
+            }
+            mut as map: r = map{}
+            r["ok"] = ok
+            r["error"] = err
+            r["val"] = acc
+            r["next"] = p
+            emit(nice, r, "ok")
+      }
+
+      #L Decodificador SLEB128 com verificacao estrita de ceil(N/7) bytes e extensao de sinal nos bits excedentes
+      op was1DecodeSlebBounded (as list of data: bytes, as int64: pos, as int64: max_bits) as map ==> {
+            mut as int64: nbytes = stdCollectionLength(bytes)
+            mut as int64: max_len = (max_bits + 6) /i 7
+            mut as int64: p = pos
+            mut as int64: shift = 0
+            mut as int64: acc = 0
+            mut as int64: count = 0
+            mut as bool: ok = false
+            mut as string: err = ""
+            infinite {
+                  route {
+                        p > nbytes ==> {
+                              err = "Unexpected EOF while decoding SLEB128"
+                              break
+                        }
+                        _ ==> {
+                              mut as int64: b = bytes[p] as int64
+                              p = p + 1
+                              count = count + 1
+                              route {
+                                    count > max_len ==> {
+                                          err = "Integer representation too long in SLEB128 (exceeds ceil(" + max_bits + "/7) bytes)"
+                                          break
+                                    }
+                                    _ ==> {}
+                              }
+                              acc = acc | ((b & 127) << shift)
+                              shift = shift + 7
+                              route {
+                                    (b & 128) == 0 ==> {
+                                          mut as int64: prev_shift = shift - 7
+                                          mut as int64: rem_bits = max_bits - prev_shift
+                                          route {
+                                                rem_bits < 7 ==> {
+                                                      mut as int64: sign_bit = (b >> (rem_bits - 1)) & 1
+                                                      mut as int64: upper = b >> rem_bits
+                                                      mut as int64: exp_upper = 0
+                                                      route { sign_bit == 1 ==> { exp_upper = (127 >> rem_bits) } _ ==> {} }
+                                                      route {
+                                                            upper != exp_upper ==> {
+                                                                  err = "Integer too large (malformed sign bits in terminal SLEB128 byte)"
+                                                                  break
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                }
+                                                _ ==> {}
+                                          }
+                                          route {
+                                                shift < 64 and (b & 64) != 0 ==> {
+                                                      acc = acc | ((-1) << shift)
+                                                }
+                                                _ ==> {}
+                                          }
+                                          ok = true
+                                          break
+                                    }
+                                    _ ==> {}
+                              }
+                        }
+                  }
+            }
+            mut as map: r = map{}
+            r["ok"] = ok
+            r["error"] = err
+            r["val"] = acc
+            r["next"] = p
+            emit(nice, r, "ok")
+      }
+
+      op was1EncodeSectionHex (as int64: sec_id, as string: payload_hex) as string ==> {
+            mut as int64: byte_len = stdCollectionLength(payload_hex) /i 2
+            emit(nice, was3ByteToHex(sec_id) + was3EncodeUleb128(byte_len) + payload_hex, "ok")
+      }
+
+      op was1EncodeLimitsHex (as int64: min_v, as int64: max_v) as string ==> {
+            route {
+                  max_v >= 0 ==> {
+                        emit(nice, "01" + was3EncodeUleb128(min_v) + was3EncodeUleb128(max_v), "ok")
+                  }
+                  _ ==> {
+                        emit(nice, "00" + was3EncodeUleb128(min_v), "ok")
+                  }
+            }
+      }
+
+      op was1DecodeLimits (as list of data: bytes, as int64: pos) as map ==> {
+            mut as int64: flag = bytes[pos] as int64
+            mut as map: rmin = was1DecodeUlebBounded(bytes, pos + 1, 32)
+            mut as int64: min_v = rmin["val"] as int64
+            mut as int64: nxt = rmin["next"] as int64
+            mut as int64: max_v = -1
+            mut as bool: ok = (rmin["ok"] == true)
+            mut as string: err = "" + rmin["error"]
+            route {
+                  ok and (flag == 1 or flag == 3 or flag == 5) ==> {
+                        mut as map: rmax = was1DecodeUlebBounded(bytes, nxt, 32)
+                        max_v = rmax["val"] as int64
+                        nxt = rmax["next"] as int64
+                        route { rmax["ok"] != true ==> { ok = false; err = "" + rmax["error"] } _ ==> {} }
+                  }
+                  _ ==> {}
+            }
+            mut as map: res = map{}
+            res["ok"] = ok
+            res["error"] = err
+            res["flag"] = flag
+            res["min"] = min_v
+            res["max"] = max_v
+            res["next"] = nxt
+            emit(nice, res, "ok")
+      }
+
+      op was1EncodeMemargHex (as int64: align_p2, as int64: offset_u32) as string ==> {
+            emit(nice, was3EncodeUleb128(align_p2) + was3EncodeUleb128(offset_u32 & 4294967295), "ok")
+      }
+
+      op was1DecodeMemarg (as list of data: bytes, as int64: pos) as map ==> {
+            mut as map: ra = was1DecodeUlebBounded(bytes, pos, 32)
+            mut as int64: a_raw = ra["val"] as int64
+            mut as int64: p = ra["next"] as int64
+            mut as int64: mem_idx = 0
+            mut as bool: has_multi_flag = false
+            route {
+                  (a_raw & 64) != 0 ==> {
+                        has_multi_flag = true
+                        mut as map: rm = was1DecodeUlebBounded(bytes, p, 32)
+                        mem_idx = rm["val"] as int64
+                        p = rm["next"] as int64
+                  }
+                  _ ==> {}
+            }
+            mut as map: ro = was1DecodeUlebBounded(bytes, p, 32)
+            mut as map: res = map{}
+            res["ok"] = (ra["ok"] == true and ro["ok"] == true)
+            res["align"] = a_raw & 63
+            res["mem_idx"] = mem_idx
+            res["has_multi_flag"] = has_multi_flag
+            res["offset"] = ro["val"] as int64
+            res["next"] = ro["next"] as int64
+            emit(nice, res, "ok")
+      }
+
+      op was1EncodeBlockTypeHex (as string: bt) as string ==> {
+            route {
+                  bt == "" or bt == "empty" or bt == "void" ==> { emit(nice, "40", "ok") }
+                  was1IsValidValType(bt) ==> { emit(nice, was1ValTypeToByte(bt), "ok") }
+                  _ ==> {
+                        mut as int64: blen = stdCollectionLength(bt)
+                        route {
+                              blen > 5 and bt[1..5] == "type:" ==> {
+                                    emit(nice, was3EncodeSleb128(was3ParseInt(bt[6..blen])), "ok")
+                              }
+                              _ ==> {
+                                    emit(nice, was3EncodeSleb128(was3ParseInt(bt)), "ok")
+                              }
+                        }
+                  }
+            }
+      }
+
+      op was1DecodeBlockType (as list of data: bytes, as int64: pos) as map ==> {
+            mut as int64: b = bytes[pos] as int64
+            mut as map: res = map{}
+            res["ok"] = true
+            res["post10"] = ""
+            route {
+                  b == 64 ==> {
+                        res["type"] = "empty"
+                        res["next"] = pos + 1
+                        emit(nice, res, "ok")
+                  }
+                  b == 127 or b == 126 or b == 125 or b == 124 ==> {
+                        res["type"] = was1ByteToValType(b)
+                        res["next"] = pos + 1
+                        emit(nice, res, "ok")
+                  }
+                  b == 123 or b == 112 or b == 111 ==> {
+                        res["type"] = "invalid_post10_bt"
+                        res["post10"] = "Post-1.0 block value type byte 0x" + was3ByteToHex(b) + " (v128/reftype) is invalid in WebAssembly 1.0"
+                        res["next"] = pos + 1
+                        emit(nice, res, "ok")
+                  }
+                  _ ==> {
+                        mut as map: sr = was1DecodeSlebBounded(bytes, pos, 33)
+                        mut as int64: sv = sr["val"] as int64
+                        res["ok"] = sr["ok"]
+                        route {
+                              sv < 0 ==> { res["type"] = "invalid_bt:" + sv }
+                              _ ==> { res["type"] = "type:" + sv }
+                        }
+                        res["next"] = sr["next"] as int64
+                        emit(nice, res, "ok")
+                  }
+            }
+      }
+
+      op was1EncodeInstrHex (as map: ins) as string ==> {
+            mut as string: op_nm = "" + ins["op"]
+            mut as data: a1 = ins["a1"]
+            mut as data: a2 = ins["a2"]
+            mut as data: a3 = ins["a3"]
+
+            route {
+                  op_nm == "block" ==> {
+                        mut as list of data: body = a2
+                        emit(nice, "02" + was1EncodeBlockTypeHex("" + a1) + was1EncodeInstrListHex(body) + "0b", "ok")
+                  }
+                  op_nm == "loop" ==> {
+                        mut as list of data: body = a2
+                        emit(nice, "03" + was1EncodeBlockTypeHex("" + a1) + was1EncodeInstrListHex(body) + "0b", "ok")
+                  }
+                  op_nm == "if" ==> {
+                        mut as list of data: then_b = a2
+                        mut as list of data: else_b = a3
+                        route {
+                              stdCollectionLength(else_b) > 0 ==> {
+                                    emit(nice, "04" + was1EncodeBlockTypeHex("" + a1) + was1EncodeInstrListHex(then_b) + "05" + was1EncodeInstrListHex(else_b) + "0b", "ok")
+                              }
+                              _ ==> {
+                                    emit(nice, "04" + was1EncodeBlockTypeHex("" + a1) + was1EncodeInstrListHex(then_b) + "0b", "ok")
+                              }
+                        }
+                  }
+                  op_nm == "br" ==> { emit(nice, "0c" + was3EncodeUleb128(a1 as int64), "ok") }
+                  op_nm == "br_if" ==> { emit(nice, "0d" + was3EncodeUleb128(a1 as int64), "ok") }
+                  op_nm == "br_table" ==> {
+                        mut as list of data: targets = a1
+                        mut as int64: nt = stdCollectionLength(targets)
+                        mut as list of data: bparts = ["0e", was3EncodeUleb128(nt)]
+                        mut as int64: ti = 1
+                        infinite {
+                              route {
+                                    ti > nt ==> { break }
+                                    _ ==> {
+                                          bparts = stdListPushBack(bparts, was3EncodeUleb128(targets[ti] as int64))
+                                          ti = ti + 1
+                                    }
+                              }
+                        }
+                        bparts = stdListPushBack(bparts, was3EncodeUleb128(a2 as int64))
+                        emit(nice, was3JoinParts(bparts), "ok")
+                  }
+                  op_nm == "call" ==> { emit(nice, "10" + was3EncodeUleb128(a1 as int64), "ok") }
+                  op_nm == "call_indirect" ==> {
+                        #L Secao 5.4.1 (pag. 98): 0x11 x:typeidx 0x00
+                        emit(nice, "11" + was3EncodeUleb128(a1 as int64) + was3ByteToHex(a2 as int64), "ok")
+                  }
+                  op_nm == "local.get" ==> { emit(nice, "20" + was3EncodeUleb128(a1 as int64), "ok") }
+                  op_nm == "local.set" ==> { emit(nice, "21" + was3EncodeUleb128(a1 as int64), "ok") }
+                  op_nm == "local.tee" ==> { emit(nice, "22" + was3EncodeUleb128(a1 as int64), "ok") }
+                  op_nm == "global.get" ==> { emit(nice, "23" + was3EncodeUleb128(a1 as int64), "ok") }
+                  op_nm == "global.set" ==> { emit(nice, "24" + was3EncodeUleb128(a1 as int64), "ok") }
+                  op_nm == "memory.size" ==> { emit(nice, "3f" + was3ByteToHex(a1 as int64), "ok") }
+                  op_nm == "memory.grow" ==> { emit(nice, "40" + was3ByteToHex(a1 as int64), "ok") }
+                  op_nm == "i32.const" ==> { emit(nice, "41" + was3EncodeSleb128(was2WrapI32(was3ParseInt("" + a1))), "ok") }
+                  op_nm == "i64.const" ==> { emit(nice, "42" + was3EncodeSleb128(was3ParseInt("" + a1)), "ok") }
+                  op_nm == "f32.const" ==> {
+                        route {
+                              stdMapContainsKey(ins, "bits") ==> { emit(nice, "43" + was3EncodeI32LeHex(ins["bits"] as int64), "ok") }
+                              _ ==> { emit(nice, "43" + was3EncodeF32Hex(a1 as float64), "ok") }
+                        }
+                  }
+                  op_nm == "f64.const" ==> {
+                        route {
+                              stdMapContainsKey(ins, "bits") ==> { emit(nice, "44" + was3EncodeI64LeHex(ins["bits"] as int64), "ok") }
+                              _ ==> { emit(nice, "44" + was3EncodeF64Hex(a1 as float64), "ok") }
+                        }
+                  }
+                  _ ==> {
+                        mut as int64: op_b = was1MnemonicToOpcode(op_nm)
+                        route {
+                              op_b >= 40 and op_b <= 62 ==> {
+                                    emit(nice, was3ByteToHex(op_b) + was1EncodeMemargHex(a3 as int64, a2 as int64), "ok")
+                              }
+                              op_b >= 0 ==> {
+                                    emit(nice, was3ByteToHex(op_b), "ok")
+                              }
+                              _ ==> {
+                                    emit(nice, "01", "ok")
+                              }
+                        }
+                  }
+            }
+      }
+
+      op was1EncodeInstrListHex (as list of data: instrs) as string ==> {
+            mut as list of data: parts = []
+            mut as int64: n = stdCollectionLength(instrs)
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > n ==> { break }
+                        _ ==> {
+                              parts = stdListPushBack(parts, was1EncodeInstrHex(instrs[i]))
+                              i = i + 1
+                        }
+                  }
+            }
+            emit(nice, was3JoinParts(parts), "ok")
+      }
+
+      #L Apendice 7.4.1 Name Section (pags. 142-144): subsecoes 0 (module), 1 (functions), 2 (locals)
+      op was1EncodeNameSectionHex (as map: mod) as string ==> {
+            mut as list of data: sub_parts = []
+            mut as string: mnm = "" + mod["name"]
+            route {
+                  mnm != "" ==> {
+                        mut as string: s0 = was3EncodeName(mnm)
+                        sub_parts = stdListPushBack(sub_parts, "00" + was3EncodeUleb128(stdCollectionLength(s0) /i 2) + s0)
+                  }
+                  _ ==> {}
+            }
+
+            mut as list of data: imps = mod["imports"]
+            mut as list of data: fns = mod["funcs"]
+            mut as list of data: ts = mod["types"]
+            mut as list of data: fn_assocs = []
+            mut as int64: n_fn_assocs = 0
+            mut as int64: gf_idx = 0
+            mut as int64: ii = 1
+            infinite {
+                  route {
+                        ii > stdCollectionLength(imps) ==> { break }
+                        _ ==> {
+                              mut as map: im = imps[ii]
+                              route {
+                                    ("" + im["kind"]) == "func" ==> {
+                                          mut as map: idesc = im["desc"]
+                                          route {
+                                                stdMapContainsKey(idesc, "name") and ("" + idesc["name"]) != "" ==> {
+                                                      fn_assocs = stdListPushBack(fn_assocs, was3EncodeUleb128(gf_idx) + was3EncodeName("" + idesc["name"]))
+                                                      n_fn_assocs = n_fn_assocs + 1
+                                                }
+                                                _ ==> {}
+                                          }
+                                          gf_idx = gf_idx + 1
+                                    }
+                                    _ ==> {}
+                              }
+                              ii = ii + 1
+                        }
+                  }
+            }
+
+            mut as list of data: loc_assocs = []
+            mut as int64: n_loc_assocs = 0
+            mut as int64: fi = 1
+            infinite {
+                  route {
+                        fi > stdCollectionLength(fns) ==> { break }
+                        _ ==> {
+                              mut as map: fn = fns[fi]
+                              mut as string: fnm = "" + fn["name"]
+                              route {
+                                    fnm != "" ==> {
+                                          fn_assocs = stdListPushBack(fn_assocs, was3EncodeUleb128(gf_idx) + was3EncodeName(fnm))
+                                          n_fn_assocs = n_fn_assocs + 1
+                                    }
+                                    _ ==> {}
+                              }
+                              mut as list of data: pnames = fn["param_names"]
+                              mut as list of data: locs = fn["locals"]
+                              mut as int64: fti = fn["type_idx"] as int64
+                              mut as int64: np = 0
+                              route {
+                                    fti >= 0 and (fti + 1) <= stdCollectionLength(ts) ==> {
+                                          mut as map: ftd = ts[fti + 1]
+                                          mut as list of data: fps = ftd["params"]
+                                          np = stdCollectionLength(fps)
+                                    }
+                                    _ ==> {}
+                              }
+                              mut as list of data: inner = []
+                              mut as int64: n_inner = 0
+                              mut as int64: pk = 1
+                              infinite {
+                                    route {
+                                          pk > np or pk > stdCollectionLength(pnames) ==> { break }
+                                          _ ==> {
+                                                mut as string: pn = "" + pnames[pk]
+                                                route {
+                                                      stdCollectionLength(pn) > 1 and pn[1] == "$" ==> { pn = pn[2..stdCollectionLength(pn)] }
+                                                      _ ==> {}
+                                                }
+                                                route {
+                                                      pn != "" ==> {
+                                                            inner = stdListPushBack(inner, was3EncodeUleb128(pk - 1) + was3EncodeName(pn))
+                                                            n_inner = n_inner + 1
+                                                      }
+                                                      _ ==> {}
+                                                }
+                                                pk = pk + 1
+                                          }
+                                    }
+                              }
+                              mut as int64: lk = 1
+                              infinite {
+                                    route {
+                                          lk > stdCollectionLength(locs) ==> { break }
+                                          _ ==> {
+                                                mut as map: ld = locs[lk]
+                                                mut as string: ln = "" + ld["name"]
+                                                route {
+                                                      stdCollectionLength(ln) > 1 and ln[1] == "$" ==> { ln = ln[2..stdCollectionLength(ln)] }
+                                                      _ ==> {}
+                                                }
+                                                route {
+                                                      ln != "" ==> {
+                                                            inner = stdListPushBack(inner, was3EncodeUleb128(np + lk - 1) + was3EncodeName(ln))
+                                                            n_inner = n_inner + 1
+                                                      }
+                                                      _ ==> {}
+                                                }
+                                                lk = lk + 1
+                                          }
+                                    }
+                              }
+                              route {
+                                    n_inner > 0 ==> {
+                                          loc_assocs = stdListPushBack(loc_assocs, was3EncodeUleb128(gf_idx) + was3EncodeUleb128(n_inner) + was3JoinParts(inner))
+                                          n_loc_assocs = n_loc_assocs + 1
+                                    }
+                                    _ ==> {}
+                              }
+                              gf_idx = gf_idx + 1
+                              fi = fi + 1
+                        }
+                  }
+            }
+
+            route {
+                  n_fn_assocs > 0 ==> {
+                        mut as string: s1 = was3EncodeUleb128(n_fn_assocs) + was3JoinParts(fn_assocs)
+                        sub_parts = stdListPushBack(sub_parts, "01" + was3EncodeUleb128(stdCollectionLength(s1) /i 2) + s1)
+                  }
+                  _ ==> {}
+            }
+            route {
+                  n_loc_assocs > 0 ==> {
+                        mut as string: s2 = was3EncodeUleb128(n_loc_assocs) + was3JoinParts(loc_assocs)
+                        sub_parts = stdListPushBack(sub_parts, "02" + was3EncodeUleb128(stdCollectionLength(s2) /i 2) + s2)
+                  }
+                  _ ==> {}
+            }
+            route {
+                  stdCollectionLength(sub_parts) == 0 ==> { emit(nice, "", "ok") }
+                  _ ==> {
+                        mut as string: payload = was3EncodeName("name") + was3JoinParts(sub_parts)
+                        emit(nice, was1EncodeSectionHex(0, payload), "ok")
+                  }
+            }
+      }
+
+      op was1EncodeModuleHex (as map: mod) as string ==> {
+            mut as list of data: sec_parts = ["0061736d01000000"]
+
+            #L Secao 1: Type
+            mut as list of data: ts = mod["types"]
+            route {
+                  stdCollectionLength(ts) > 0 ==> {
+                        mut as list of data: tp = [was3EncodeUleb128(stdCollectionLength(ts))]
+                        mut as int64: i = 1
+                        infinite {
+                              route {
+                                    i > stdCollectionLength(ts) ==> { break }
+                                    _ ==> {
+                                          mut as map: ft = ts[i]
+                                          mut as list of data: ps = ft["params"]
+                                          mut as list of data: rs = ft["results"]
+                                          tp = stdListPushBack(tp, "60" + was3EncodeUleb128(stdCollectionLength(ps)))
+                                          mut as int64: k = 1
+                                          infinite { route { k > stdCollectionLength(ps) ==> { break } _ ==> { tp = stdListPushBack(tp, was1ValTypeToByte("" + ps[k])); k = k + 1 } } }
+                                          tp = stdListPushBack(tp, was3EncodeUleb128(stdCollectionLength(rs)))
+                                          k = 1
+                                          infinite { route { k > stdCollectionLength(rs) ==> { break } _ ==> { tp = stdListPushBack(tp, was1ValTypeToByte("" + rs[k])); k = k + 1 } } }
+                                          i = i + 1
+                                    }
+                              }
+                        }
+                        sec_parts = stdListPushBack(sec_parts, was1EncodeSectionHex(1, was3JoinParts(tp)))
+                  }
+                  _ ==> {}
+            }
+
+            #L Secao 2: Import
+            mut as list of data: imps = mod["imports"]
+            route {
+                  stdCollectionLength(imps) > 0 ==> {
+                        mut as list of data: ip = [was3EncodeUleb128(stdCollectionLength(imps))]
+                        mut as int64: i = 1
+                        infinite {
+                              route {
+                                    i > stdCollectionLength(imps) ==> { break }
+                                    _ ==> {
+                                          mut as map: im = imps[i]
+                                          mut as string: ik = "" + im["kind"]
+                                          mut as map: idesc = im["desc"]
+                                          ip = stdListPushBack(ip, was3EncodeName("" + im["module"]) + was3EncodeName("" + im["field"]))
+                                          route {
+                                                ik == "func" ==> { ip = stdListPushBack(ip, "00" + was3EncodeUleb128(idesc["type_idx"] as int64)) }
+                                                ik == "table" ==> { ip = stdListPushBack(ip, "0170" + was1EncodeLimitsHex(idesc["min"] as int64, idesc["max"] as int64)) }
+                                                ik == "memory" ==> { ip = stdListPushBack(ip, "02" + was1EncodeLimitsHex(idesc["min"] as int64, idesc["max"] as int64)) }
+                                                _ ==> {
+                                                      mut as string: gm = "00"
+                                                      route { idesc["mut"] == true ==> { gm = "01" } _ ==> {} }
+                                                      ip = stdListPushBack(ip, "03" + was1ValTypeToByte("" + idesc["type"]) + gm)
+                                                }
+                                          }
+                                          i = i + 1
+                                    }
+                              }
+                        }
+                        sec_parts = stdListPushBack(sec_parts, was1EncodeSectionHex(2, was3JoinParts(ip)))
+                  }
+                  _ ==> {}
+            }
+
+            #L Secao 3: Function
+            mut as list of data: fns = mod["funcs"]
+            route {
+                  stdCollectionLength(fns) > 0 ==> {
+                        mut as list of data: fp = [was3EncodeUleb128(stdCollectionLength(fns))]
+                        mut as int64: i = 1
+                        infinite {
+                              route {
+                                    i > stdCollectionLength(fns) ==> { break }
+                                    _ ==> {
+                                          mut as map: fn = fns[i]
+                                          fp = stdListPushBack(fp, was3EncodeUleb128(fn["type_idx"] as int64))
+                                          i = i + 1
+                                    }
+                              }
+                        }
+                        sec_parts = stdListPushBack(sec_parts, was1EncodeSectionHex(3, was3JoinParts(fp)))
+                  }
+                  _ ==> {}
+            }
+
+            #L Secao 4: Table (0x70 funcref + limits)
+            mut as list of data: tbls = mod["tables"]
+            route {
+                  stdCollectionLength(tbls) > 0 ==> {
+                        mut as list of data: tbp = [was3EncodeUleb128(stdCollectionLength(tbls))]
+                        mut as int64: i = 1
+                        infinite {
+                              route {
+                                    i > stdCollectionLength(tbls) ==> { break }
+                                    _ ==> {
+                                          mut as map: tb = tbls[i]
+                                          tbp = stdListPushBack(tbp, "70" + was1EncodeLimitsHex(tb["min"] as int64, tb["max"] as int64))
+                                          i = i + 1
+                                    }
+                              }
+                        }
+                        sec_parts = stdListPushBack(sec_parts, was1EncodeSectionHex(4, was3JoinParts(tbp)))
+                  }
+                  _ ==> {}
+            }
+
+            #L Secao 5: Memory
+            mut as list of data: mems = mod["memories"]
+            route {
+                  stdCollectionLength(mems) > 0 ==> {
+                        mut as list of data: mp = [was3EncodeUleb128(stdCollectionLength(mems))]
+                        mut as int64: i = 1
+                        infinite {
+                              route {
+                                    i > stdCollectionLength(mems) ==> { break }
+                                    _ ==> {
+                                          mut as map: mem = mems[i]
+                                          mp = stdListPushBack(mp, was1EncodeLimitsHex(mem["min"] as int64, mem["max"] as int64))
+                                          i = i + 1
+                                    }
+                              }
+                        }
+                        sec_parts = stdListPushBack(sec_parts, was1EncodeSectionHex(5, was3JoinParts(mp)))
+                  }
+                  _ ==> {}
+            }
+
+            #L Secao 6: Global
+            mut as list of data: globs = mod["globals"]
+            route {
+                  stdCollectionLength(globs) > 0 ==> {
+                        mut as list of data: gp = [was3EncodeUleb128(stdCollectionLength(globs))]
+                        mut as int64: i = 1
+                        infinite {
+                              route {
+                                    i > stdCollectionLength(globs) ==> { break }
+                                    _ ==> {
+                                          mut as map: g = globs[i]
+                                          mut as string: gm = "00"
+                                          route { g["mut"] == true ==> { gm = "01" } _ ==> {} }
+                                          gp = stdListPushBack(gp, was1ValTypeToByte("" + g["type"]) + gm + was1EncodeInstrListHex(g["init_expr"]) + "0b")
+                                          i = i + 1
+                                    }
+                              }
+                        }
+                        sec_parts = stdListPushBack(sec_parts, was1EncodeSectionHex(6, was3JoinParts(gp)))
+                  }
+                  _ ==> {}
+            }
+
+            #L Secao 7: Export
+            mut as list of data: exps = mod["exports"]
+            route {
+                  stdCollectionLength(exps) > 0 ==> {
+                        mut as list of data: xp = [was3EncodeUleb128(stdCollectionLength(exps))]
+                        mut as int64: i = 1
+                        infinite {
+                              route {
+                                    i > stdCollectionLength(exps) ==> { break }
+                                    _ ==> {
+                                          mut as map: ex = exps[i]
+                                          mut as string: ek = "" + ex["kind"]
+                                          mut as string: kb = "00"
+                                          route { ek == "table" ==> { kb = "01" } ek == "memory" ==> { kb = "02" } ek == "global" ==> { kb = "03" } _ ==> {} }
+                                          xp = stdListPushBack(xp, was3EncodeName("" + ex["name"]) + kb + was3EncodeUleb128(ex["idx"] as int64))
+                                          i = i + 1
+                                    }
+                              }
+                        }
+                        sec_parts = stdListPushBack(sec_parts, was1EncodeSectionHex(7, was3JoinParts(xp)))
+                  }
+                  _ ==> {}
+            }
+
+            #L Secao 8: Start
+            route {
+                  (mod["start_func"] as int64) >= 0 ==> {
+                        sec_parts = stdListPushBack(sec_parts, was1EncodeSectionHex(8, was3EncodeUleb128(mod["start_func"] as int64)))
+                  }
+                  _ ==> {}
+            }
+
+            #L Secao 9: Element (Secao 5.5.12, pag. 105: x:tableidx(0) e:expr y*:vec(funcidx))
+            mut as list of data: els = mod["elems"]
+            route {
+                  stdCollectionLength(els) > 0 ==> {
+                        mut as list of data: ep = [was3EncodeUleb128(stdCollectionLength(els))]
+                        mut as int64: i = 1
+                        infinite {
+                              route {
+                                    i > stdCollectionLength(els) ==> { break }
+                                    _ ==> {
+                                          mut as map: el = els[i]
+                                          mut as list of data: fidxs = el["func_indices"]
+                                          ep = stdListPushBack(ep, was3EncodeUleb128(el["table_idx"] as int64) + was1EncodeInstrListHex(el["offset_expr"]) + "0b" + was3EncodeUleb128(stdCollectionLength(fidxs)))
+                                          mut as int64: k = 1
+                                          infinite { route { k > stdCollectionLength(fidxs) ==> { break } _ ==> { ep = stdListPushBack(ep, was3EncodeUleb128(fidxs[k] as int64)); k = k + 1 } } }
+                                          i = i + 1
+                                    }
+                              }
+                        }
+                        sec_parts = stdListPushBack(sec_parts, was1EncodeSectionHex(9, was3JoinParts(ep)))
+                  }
+                  _ ==> {}
+            }
+
+            #L Secao 10: Code (Secao 5.5.13, pags. 105-106)
+            route {
+                  stdCollectionLength(fns) > 0 ==> {
+                        mut as list of data: cp = [was3EncodeUleb128(stdCollectionLength(fns))]
+                        mut as int64: i = 1
+                        infinite {
+                              route {
+                                    i > stdCollectionLength(fns) ==> { break }
+                                    _ ==> {
+                                          mut as map: fn = fns[i]
+                                          mut as list of data: locs = fn["locals"]
+                                          mut as list of data: lp = [was3EncodeUleb128(stdCollectionLength(locs))]
+                                          mut as int64: k = 1
+                                          infinite {
+                                                route {
+                                                      k > stdCollectionLength(locs) ==> { break }
+                                                      _ ==> {
+                                                            mut as map: ld = locs[k]
+                                                            lp = stdListPushBack(lp, "01" + was1ValTypeToByte("" + ld["type"]))
+                                                            k = k + 1
+                                                      }
+                                                }
+                                          }
+                                          mut as string: body_hex = was3JoinParts(lp) + was1EncodeInstrListHex(fn["instrs"]) + "0b"
+                                          cp = stdListPushBack(cp, was3EncodeUleb128(stdCollectionLength(body_hex) /i 2) + body_hex)
+                                          i = i + 1
+                                    }
+                              }
+                        }
+                        sec_parts = stdListPushBack(sec_parts, was1EncodeSectionHex(10, was3JoinParts(cp)))
+                  }
+                  _ ==> {}
+            }
+
+            #L Secao 11: Data (Secao 5.5.14, pag. 106: x:memidx(0) e:expr b*:vec(byte))
+            mut as list of data: datas = mod["datas"]
+            route {
+                  stdCollectionLength(datas) > 0 ==> {
+                        mut as list of data: dp = [was3EncodeUleb128(stdCollectionLength(datas))]
+                        mut as int64: i = 1
+                        infinite {
+                              route {
+                                    i > stdCollectionLength(datas) ==> { break }
+                                    _ ==> {
+                                          mut as map: d = datas[i]
+                                          mut as string: dhx = "" + d["hex"]
+                                          dp = stdListPushBack(dp, was3EncodeUleb128(d["mem_idx"] as int64) + was1EncodeInstrListHex(d["offset_expr"]) + "0b" + was3EncodeUleb128(stdCollectionLength(dhx) /i 2) + dhx)
+                                          i = i + 1
+                                    }
+                              }
+                        }
+                        sec_parts = stdListPushBack(sec_parts, was1EncodeSectionHex(11, was3JoinParts(dp)))
+                  }
+                  _ ==> {}
+            }
+
+            #L Secao 0 Customizada "name" (Apendice 7.4.1: apenas apos Data Section)
+            route {
+                  mod["emit_names"] == true ==> {
+                        mut as string: nm_sec = was1EncodeNameSectionHex(mod)
+                        route { nm_sec != "" ==> { sec_parts = stdListPushBack(sec_parts, nm_sec) } _ ==> {} }
+                  }
+                  _ ==> {}
+            }
+
+            emit(nice, was3JoinParts(sec_parts), "ok")
+      }
+
+      op was1DecodeInstrList (as list of data: bytes, as int64: pos, as int64: end_pos, as bool: allow_else) as map ==> {
+            mut as list of data: instrs = []
+            mut as list of data: post10_errs = []
+            mut as string: malformed_err = ""
+            mut as int64: p = pos
+            mut as int64: term_byte = -1
+
+            infinite {
+                  route {
+                        p > end_pos ==> {
+                              malformed_err = "Unexpected end of expression (missing 0x0B end opcode)"
+                              break
+                        }
+                        _ ==> {}
+                  }
+                  mut as int64: b = bytes[p] as int64
+                  p = p + 1
+
+                  route {
+                        b == 11 ==> { term_byte = 11; break }
+                        b == 5 ==> {
+                              route {
+                                    allow_else ==> { term_byte = 5; break }
+                                    _ ==> {
+                                          malformed_err = "Unexpected else opcode (0x05) outside if block"
+                                          break
+                                    }
+                              }
+                        }
+                        b == 2 or b == 3 ==> {
+                              mut as map: btr = was1DecodeBlockType(bytes, p)
+                              p = btr["next"] as int64
+                              route { ("" + btr["post10"]) != "" ==> { post10_errs = stdListPushBack(post10_errs, "" + btr["post10"]) } _ ==> {} }
+                              mut as map: br = was1DecodeInstrList(bytes, p, end_pos, false)
+                              p = br["next"] as int64
+                              post10_errs = wat30AppendAll(post10_errs, br["post10_errs"])
+                              route { ("" + br["error"]) != "" ==> { malformed_err = "" + br["error"]; break } _ ==> {} }
+                              mut as string: bop = "block"
+                              route { b == 3 ==> { bop = "loop" } _ ==> {} }
+                              instrs = stdListPushBack(instrs, was1Instr(bop, "" + btr["type"], br["instrs"], 0))
+                        }
+                        b == 4 ==> {
+                              mut as map: btr = was1DecodeBlockType(bytes, p)
+                              p = btr["next"] as int64
+                              route { ("" + btr["post10"]) != "" ==> { post10_errs = stdListPushBack(post10_errs, "" + btr["post10"]) } _ ==> {} }
+                              mut as map: tr = was1DecodeInstrList(bytes, p, end_pos, true)
+                              p = tr["next"] as int64
+                              post10_errs = wat30AppendAll(post10_errs, tr["post10_errs"])
+                              route { ("" + tr["error"]) != "" ==> { malformed_err = "" + tr["error"]; break } _ ==> {} }
+                              mut as list of data: else_ins = []
+                              route {
+                                    (tr["term"] as int64) == 5 ==> {
+                                          mut as map: er = was1DecodeInstrList(bytes, p, end_pos, false)
+                                          p = er["next"] as int64
+                                          else_ins = er["instrs"]
+                                          post10_errs = wat30AppendAll(post10_errs, er["post10_errs"])
+                                          route { ("" + er["error"]) != "" ==> { malformed_err = "" + er["error"]; break } _ ==> {} }
+                                    }
+                                    _ ==> {}
+                              }
+                              instrs = stdListPushBack(instrs, was1Instr("if", "" + btr["type"], tr["instrs"], else_ins))
+                        }
+                        b == 12 or b == 13 or b == 16 or (b >= 32 and b <= 36) ==> {
+                              mut as map: ur = was1DecodeUlebBounded(bytes, p, 32)
+                              p = ur["next"] as int64
+                              route { ur["ok"] != true ==> { malformed_err = "" + ur["error"]; break } _ ==> {} }
+                              instrs = stdListPushBack(instrs, was1Instr(was1OpcodeMnemonic(b), ur["val"] as int64, 0, 0))
+                        }
+                        b == 14 ==> {
+                              mut as map: cr = was1DecodeUlebBounded(bytes, p, 32)
+                              p = cr["next"] as int64
+                              route { cr["ok"] != true ==> { malformed_err = "" + cr["error"]; break } _ ==> {} }
+                              mut as int64: cnt = cr["val"] as int64
+                              mut as list of data: tgts = []
+                              mut as int64: k = 1
+                              infinite {
+                                    route {
+                                          k > cnt ==> { break }
+                                          _ ==> {
+                                                mut as map: lr = was1DecodeUlebBounded(bytes, p, 32)
+                                                p = lr["next"] as int64
+                                                route { lr["ok"] != true ==> { malformed_err = "" + lr["error"]; break } _ ==> {} }
+                                                tgts = stdListPushBack(tgts, lr["val"] as int64)
+                                                k = k + 1
+                                          }
+                                    }
+                              }
+                              route { malformed_err != "" ==> { break } _ ==> {} }
+                              mut as map: dr = was1DecodeUlebBounded(bytes, p, 32)
+                              p = dr["next"] as int64
+                              route { dr["ok"] != true ==> { malformed_err = "" + dr["error"]; break } _ ==> {} }
+                              instrs = stdListPushBack(instrs, was1Instr("br_table", tgts, dr["val"] as int64, 0))
+                        }
+                        b == 17 ==> {
+                              mut as map: tyr = was1DecodeUlebBounded(bytes, p, 32)
+                              p = tyr["next"] as int64
+                              route { tyr["ok"] != true ==> { malformed_err = "" + tyr["error"]; break } _ ==> {} }
+                              route {
+                                    p > end_pos ==> { malformed_err = "unexpected end of section or function"; break }
+                                    (bytes[p] as int64) != 0 ==> { malformed_err = "zero flag expected"; break }
+                                    _ ==> {}
+                              }
+                              p = p + 1
+                              instrs = stdListPushBack(instrs, was1Instr("call_indirect", tyr["val"] as int64, 0, 0))
+                        }
+                        b >= 40 and b <= 62 ==> {
+                              mut as map: mr = was1DecodeMemarg(bytes, p)
+                              p = mr["next"] as int64
+                              route { mr["ok"] != true ==> { malformed_err = "Malformed memarg in memory instruction"; break } _ ==> {} }
+                              route {
+                                    mr["has_multi_flag"] == true or (mr["mem_idx"] as int64) != 0 ==> {
+                                          post10_errs = stdListPushBack(post10_errs, "Multi-memory memarg flag (0x40) is a WebAssembly 3.0 feature and is invalid in WebAssembly 1.0")
+                                    }
+                                    _ ==> {}
+                              }
+                              instrs = stdListPushBack(instrs, was1Instr(was1OpcodeMnemonic(b), mr["mem_idx"] as int64, mr["offset"] as int64, mr["align"] as int64))
+                        }
+                        b == 63 or b == 64 ==> {
+                              route {
+                                    p > end_pos ==> { malformed_err = "Unexpected EOF in memory.size/grow"; break }
+                                    (bytes[p] as int64) != 0 ==> { malformed_err = "zero flag expected"; break }
+                                    _ ==> {}
+                              }
+                              p = p + 1
+                              instrs = stdListPushBack(instrs, was1Instr(was1OpcodeMnemonic(b), 0, 0, 0))
+                        }
+                        b == 65 ==> {
+                              mut as map: sr = was1DecodeSlebBounded(bytes, p, 32)
+                              p = sr["next"] as int64
+                              route { sr["ok"] != true ==> { malformed_err = "" + sr["error"]; break } _ ==> {} }
+                              instrs = stdListPushBack(instrs, was1Instr("i32.const", "" + was2WrapI32(sr["val"] as int64), 0, 0))
+                        }
+                        b == 66 ==> {
+                              mut as map: sr = was1DecodeSlebBounded(bytes, p, 64)
+                              p = sr["next"] as int64
+                              route { sr["ok"] != true ==> { malformed_err = "" + sr["error"]; break } _ ==> {} }
+                              instrs = stdListPushBack(instrs, was1Instr("i64.const", "" + (sr["val"] as int64), 0, 0))
+                        }
+                        b == 67 ==> {
+                              route { (p + 3) > end_pos ==> { malformed_err = "Unexpected EOF in f32.const"; break } _ ==> {} }
+                              mut as int64: fb32 = ((bytes[p] as int64) & 255) | (((bytes[p + 1] as int64) & 255) << 8) | (((bytes[p + 2] as int64) & 255) << 16) | (((bytes[p + 3] as int64) & 255) << 24)
+                              mut as map: fins32 = was1Instr("f32.const", was3DecodeF32Bytes(bytes, p), 0, 0)
+                              fins32["bits"] = fb32 & 4294967295
+                              instrs = stdListPushBack(instrs, fins32)
+                              p = p + 4
+                        }
+                        b == 68 ==> {
+                              route { (p + 7) > end_pos ==> { malformed_err = "Unexpected EOF in f64.const"; break } _ ==> {} }
+                              mut as int64: fb64 = 0
+                              mut as int64: bi = 0
+                              infinite { route { bi > 7 ==> { break } _ ==> { fb64 = fb64 | (((bytes[p + bi] as int64) & 255) << (bi * 8)); bi = bi + 1 } } }
+                              mut as map: fins64 = was1Instr("f64.const", was3DecodeF64Bytes(bytes, p), 0, 0)
+                              fins64["bits"] = fb64
+                              instrs = stdListPushBack(instrs, fins64)
+                              p = p + 8
+                        }
+                        _ ==> {
+                              mut as string: mn = was1OpcodeMnemonic(b)
+                              route {
+                                    mn != "" ==> {
+                                          instrs = stdListPushBack(instrs, was1Instr(mn, 0, 0, 0))
+                                    }
+                                    _ ==> {
+                                          #L Identificacao precisa de extensoes 2.0 / 3.0 para diagnostico
+                                          route {
+                                                b == 28 ==> { post10_errs = stdListPushBack(post10_errs, "Typed select (0x1C) is a WebAssembly 2.0 feature and is invalid in WebAssembly 1.0") }
+                                                b == 37 or b == 38 ==> { post10_errs = stdListPushBack(post10_errs, "table.get/table.set (0x" + was3ByteToHex(b) + ") is a WebAssembly 2.0 feature and is invalid in WebAssembly 1.0") }
+                                                b >= 192 and b <= 196 ==> { post10_errs = stdListPushBack(post10_errs, "Sign-extension opcode 0x" + was3ByteToHex(b) + " is a WebAssembly 2.0 feature and is invalid in WebAssembly 1.0") }
+                                                b >= 208 and b <= 210 ==> { post10_errs = stdListPushBack(post10_errs, "Reference types opcode 0x" + was3ByteToHex(b) + " is a WebAssembly 2.0 feature and is invalid in WebAssembly 1.0") }
+                                                b == 251 ==> { post10_errs = stdListPushBack(post10_errs, "GC prefix 0xFB is a WebAssembly 3.0 feature and is invalid in WebAssembly 1.0") }
+                                                b == 252 ==> { post10_errs = stdListPushBack(post10_errs, "0xFC prefix (trunc_sat / bulk-memory / table ops) is a WebAssembly 2.0 feature and is invalid in WebAssembly 1.0") }
+                                                b == 253 ==> { post10_errs = stdListPushBack(post10_errs, "0xFD prefix (128-bit SIMD) is a WebAssembly 2.0 feature and is invalid in WebAssembly 1.0") }
+                                                b == 18 or b == 19 or b == 20 or b == 21 ==> { post10_errs = stdListPushBack(post10_errs, "Tail-call / typed-ref call opcode 0x" + was3ByteToHex(b) + " is a WebAssembly 3.0 feature and is invalid in WebAssembly 1.0") }
+                                                _ ==> { post10_errs = stdListPushBack(post10_errs, "Reserved / post-1.0 opcode 0x" + was3ByteToHex(b) + " is invalid in strict WebAssembly 1.0") }
+                                          }
+                                          p = end_pos + 1
+                                          term_byte = 11
+                                          break
+                                    }
+                              }
+                        }
+                  }
+            }
+
+            mut as map: out = map{}
+            out["instrs"] = instrs
+            out["post10_errs"] = post10_errs
+            out["error"] = malformed_err
+            out["term"] = term_byte
+            out["next"] = p
+            emit(nice, out, "ok")
+      }
+
+      op was1DecodeModuleBytes (as list of data: bytes) as map ==> {
+            mut as map: res = map{}
+            mut as int64: n = stdCollectionLength(bytes)
+            route {
+                  n < 8 ==> {
+                        res["success"] = false
+                        res["error"] = "Invalid WebAssembly binary: shorter than 8-byte header"
+                        emit(nice, res, "ok")
+                  }
+                  (bytes[1] as int64) != 0 or (bytes[2] as int64) != 97 or (bytes[3] as int64) != 115 or (bytes[4] as int64) != 109 ==> {
+                        res["success"] = false
+                        res["error"] = "Invalid WebAssembly magic header (expected \\0asm)"
+                        emit(nice, res, "ok")
+                  }
+                  (bytes[5] as int64) != 1 or (bytes[6] as int64) != 0 or (bytes[7] as int64) != 0 or (bytes[8] as int64) != 0 ==> {
+                        res["success"] = false
+                        res["error"] = "Unsupported WebAssembly binary version (expected version 1)"
+                        emit(nice, res, "ok")
+                  }
+                  _ ==> {}
+            }
+
+            mut as map: mod = was1NewModule("")
+            mut as list of data: post10_rej = []
+            mut as list of data: func_type_indices = []
+            mut as int64: n_code_bodies = -1
+            mut as int64: last_non_custom_sec = 0
+            mut as map: fn_name_map = map{}
+            mut as map: loc_name_map = map{}
+
+            mut as int64: pos = 9
+            infinite {
+                  route {
+                        pos > n ==> { break }
+                        _ ==> {}
+                  }
+                  mut as int64: sec_id = bytes[pos] as int64
+                  mut as map: szr = was1DecodeUlebBounded(bytes, pos + 1, 32)
+                  route {
+                        szr["ok"] != true ==> {
+                              res["success"] = false
+                              res["error"] = "Malformed section size: " + ("" + szr["error"])
+                              emit(nice, res, "ok")
+                        }
+                        _ ==> {}
+                  }
+                  mut as int64: sec_sz = szr["val"] as int64
+                  mut as int64: sp = szr["next"] as int64
+                  mut as int64: sec_end = sp + sec_sz - 1
+                  route {
+                        sec_end > n ==> {
+                              res["success"] = false
+                              res["error"] = "Unexpected EOF inside section " + sec_id
+                              emit(nice, res, "ok")
+                        }
+                        _ ==> {}
+                  }
+                  pos = sec_end + 1
+
+                  #L Ordem estrita das secoes 1..11 (Secao 5.5.15, pag. 107)
+                  route {
+                        sec_id >= 1 and sec_id <= 11 ==> {
+                              route {
+                                    sec_id <= last_non_custom_sec ==> {
+                                          res["success"] = false
+                                          res["error"] = "Out-of-order or duplicate section id " + sec_id + " in WebAssembly 1.0 binary"
+                                          emit(nice, res, "ok")
+                                    }
+                                    _ ==> { last_non_custom_sec = sec_id }
+                              }
+                        }
+                        _ ==> {}
+                  }
+
+                  route {
+                        sec_id == 1 ==> {
+                              mut as map: cr = was1DecodeUlebBounded(bytes, sp, 32)
+                              route { cr["ok"] != true ==> { res["success"] = false; res["error"] = "Malformed type count: " + ("" + cr["error"]); emit(nice, res, "ok") } _ ==> {} }
+                              mut as int64: cnt = cr["val"] as int64
+                              sp = cr["next"] as int64
+                              mut as int64: ti = 1
+                              infinite {
+                                    route {
+                                          ti > cnt or sp > sec_end ==> { break }
+                                          _ ==> {
+                                                mut as int64: tag = bytes[sp] as int64
+                                                route {
+                                                      tag != 96 ==> {
+                                                            post10_rej = stdListPushBack(post10_rej, "Non-func composite/GC type tag 0x" + was3ByteToHex(tag) + " in Type section is a WebAssembly 3.0 feature")
+                                                            sp = sec_end + 1
+                                                            break
+                                                      }
+                                                      _ ==> {}
+                                                }
+                                                mut as map: pr = was1DecodeUlebBounded(bytes, sp + 1, 32)
+                                                route {
+                                                      pr["ok"] != true ==> {
+                                                            res["success"] = false
+                                                            res["error"] = "Malformed functype param count: " + ("" + pr["error"])
+                                                            emit(nice, res, "ok")
+                                                      }
+                                                      _ ==> {}
+                                                }
+                                                mut as int64: np = pr["val"] as int64
+                                                sp = pr["next"] as int64
+                                                route {
+                                                      np < 0 or (sp + np - 1) > sec_end ==> {
+                                                            res["success"] = false
+                                                            res["error"] = "Unexpected EOF in functype params"
+                                                            emit(nice, res, "ok")
+                                                      }
+                                                      _ ==> {}
+                                                }
+                                                mut as list of data: ps = []
+                                                mut as int64: k = 1
+                                                infinite {
+                                                      route {
+                                                            k > np ==> { break }
+                                                            _ ==> {
+                                                                  mut as int64: vb = bytes[sp] as int64
+                                                                  mut as string: vt = was1ByteToValType(vb)
+                                                                  route { vt == "unknown" ==> { res["success"] = false; res["error"] = "invalid value type"; emit(nice, res, "ok") } _ ==> {} }
+                                                                  ps = stdListPushBack(ps, vt)
+                                                                  sp = sp + 1
+                                                                  k = k + 1
+                                                            }
+                                                      }
+                                                }
+                                                mut as map: rr = was1DecodeUlebBounded(bytes, sp, 32)
+                                                route {
+                                                      rr["ok"] != true ==> {
+                                                            res["success"] = false
+                                                            res["error"] = "Malformed functype result count: " + ("" + rr["error"])
+                                                            emit(nice, res, "ok")
+                                                      }
+                                                      _ ==> {}
+                                                }
+                                                mut as int64: nr = rr["val"] as int64
+                                                sp = rr["next"] as int64
+                                                route {
+                                                      nr < 0 or (sp + nr - 1) > sec_end ==> {
+                                                            res["success"] = false
+                                                            res["error"] = "Unexpected EOF in functype results"
+                                                            emit(nice, res, "ok")
+                                                      }
+                                                      _ ==> {}
+                                                }
+                                                mut as list of data: rs = []
+                                                k = 1
+                                                infinite {
+                                                      route {
+                                                            k > nr ==> { break }
+                                                            _ ==> {
+                                                                  mut as int64: vb = bytes[sp] as int64
+                                                                  mut as string: vt = was1ByteToValType(vb)
+                                                                  route { vt == "unknown" ==> { res["success"] = false; res["error"] = "invalid value type"; emit(nice, res, "ok") } _ ==> {} }
+                                                                  rs = stdListPushBack(rs, vt)
+                                                                  sp = sp + 1
+                                                                  k = k + 1
+                                                            }
+                                                      }
+                                                }
+                                                mod = was1AddType(mod, was1MakeFuncType("", ps, rs))
+                                                ti = ti + 1
+                                          }
+                                    }
+                              }
+                              route { ti <= cnt ==> { res["success"] = false; res["error"] = "unexpected end of section or function"; emit(nice, res, "ok") } sp != (sec_end + 1) ==> { res["success"] = false; res["error"] = "section size mismatch"; emit(nice, res, "ok") } _ ==> {} }
+                        }
+                        sec_id == 2 ==> {
+                              mut as map: cr = was1DecodeUlebBounded(bytes, sp, 32)
+                              route { cr["ok"] != true ==> { res["success"] = false; res["error"] = "Malformed import count: " + ("" + cr["error"]); emit(nice, res, "ok") } _ ==> {} }
+                              mut as int64: cnt = cr["val"] as int64
+                              sp = cr["next"] as int64
+                              mut as int64: ii = 1
+                              infinite {
+                                    route {
+                                          ii > cnt or sp > sec_end ==> { break }
+                                          _ ==> {
+                                                mut as map: mnr = was3DecodeName(bytes, sp)
+                                                route { mnr["ok"] != true ==> { res["success"] = false; res["error"] = "" + mnr["error"]; emit(nice, res, "ok") } _ ==> {} }
+                                                mut as map: fnr = was3DecodeName(bytes, mnr["next"] as int64)
+                                                route { fnr["ok"] != true ==> { res["success"] = false; res["error"] = "" + fnr["error"]; emit(nice, res, "ok") } _ ==> {} }
+                                                sp = fnr["next"] as int64
+                                                mut as int64: kd = bytes[sp] as int64
+                                                sp = sp + 1
+                                                mut as map: desc = map{}
+                                                route {
+                                                      kd == 0 ==> {
+                                                            mut as map: tr = was1DecodeUlebBounded(bytes, sp, 32)
+                                                            route { tr["ok"] != true ==> { res["success"] = false; res["error"] = "Malformed import type idx: " + ("" + tr["error"]); emit(nice, res, "ok") } _ ==> {} }
+                                                            sp = tr["next"] as int64
+                                                            desc["type_idx"] = tr["val"] as int64
+                                                            mod = was1AddImport(mod, "" + mnr["val"], "" + fnr["val"], "func", desc)
+                                                      }
+                                                      kd == 1 ==> {
+                                                            mut as int64: etb = bytes[sp] as int64
+                                                            sp = sp + 1
+                                                            route { etb != 112 ==> { post10_rej = stdListPushBack(post10_rej, "Imported table elemtype 0x" + was3ByteToHex(etb) + " is invalid in WebAssembly 1.0 (expected 0x70 funcref)") } _ ==> {} }
+                                                            mut as map: lr = was1DecodeLimits(bytes, sp)
+                                                            route { lr["ok"] != true ==> { res["success"] = false; res["error"] = "" + lr["error"]; emit(nice, res, "ok") } _ ==> {} }
+                                                            sp = lr["next"] as int64
+                                                            route { (lr["flag"] as int64) > 1 ==> { post10_rej = stdListPushBack(post10_rej, "Table limits flag " + (lr["flag"] as int64) + " is post-1.0") } _ ==> {} }
+                                                            desc["elem_type"] = "funcref"
+                                                            desc["min"] = lr["min"] as int64
+                                                            desc["max"] = lr["max"] as int64
+                                                            mod = was1AddImport(mod, "" + mnr["val"], "" + fnr["val"], "table", desc)
+                                                      }
+                                                      kd == 2 ==> {
+                                                            mut as map: lr = was1DecodeLimits(bytes, sp)
+                                                            route { lr["ok"] != true ==> { res["success"] = false; res["error"] = "" + lr["error"]; emit(nice, res, "ok") } _ ==> {} }
+                                                            sp = lr["next"] as int64
+                                                            route { (lr["flag"] as int64) > 1 ==> { post10_rej = stdListPushBack(post10_rej, "Memory limits flag " + (lr["flag"] as int64) + " (Memory64/Shared) is post-1.0") } _ ==> {} }
+                                                            desc["min"] = lr["min"] as int64
+                                                            desc["max"] = lr["max"] as int64
+                                                            mod = was1AddImport(mod, "" + mnr["val"], "" + fnr["val"], "memory", desc)
+                                                      }
+                                                      kd == 3 ==> {
+                                                            mut as int64: vb = bytes[sp] as int64
+                                                            mut as int64: mb = bytes[sp + 1] as int64
+                                                            sp = sp + 2
+                                                            mut as string: gvt = was1ByteToValType(vb)
+                                                            route { gvt == "unknown" ==> { post10_rej = stdListPushBack(post10_rej, "Imported global valtype 0x" + was3ByteToHex(vb) + " is post-1.0") } _ ==> {} }
+                                                            route { mb != 0 and mb != 1 ==> { res["success"] = false; res["error"] = "Invalid mutability byte in global import"; emit(nice, res, "ok") } _ ==> {} }
+                                                            desc["type"] = gvt
+                                                            desc["mut"] = (mb == 1)
+                                                            mod = was1AddImport(mod, "" + mnr["val"], "" + fnr["val"], "global", desc)
+                                                      }
+                                                      _ ==> {
+                                                            post10_rej = stdListPushBack(post10_rej, "Import descriptor kind " + kd + " (Tag) is a WebAssembly 3.0 feature")
+                                                            sp = sec_end + 1
+                                                            break
+                                                      }
+                                                }
+                                                ii = ii + 1
+                                          }
+                                    }
+                              }
+                              route { ii <= cnt ==> { res["success"] = false; res["error"] = "unexpected end of section or function"; emit(nice, res, "ok") } sp != (sec_end + 1) ==> { res["success"] = false; res["error"] = "section size mismatch"; emit(nice, res, "ok") } _ ==> {} }
+                        }
+                        sec_id == 3 ==> {
+                              mut as map: cr = was1DecodeUlebBounded(bytes, sp, 32)
+                              route { cr["ok"] != true ==> { res["success"] = false; res["error"] = "Malformed function count: " + ("" + cr["error"]); emit(nice, res, "ok") } _ ==> {} }
+                              mut as int64: cnt = cr["val"] as int64
+                              sp = cr["next"] as int64
+                              mut as int64: fi = 1
+                              infinite {
+                                    route {
+                                          fi > cnt or sp > sec_end ==> { break }
+                                          _ ==> {
+                                                mut as map: tr = was1DecodeUlebBounded(bytes, sp, 32)
+                                                route {
+                                                      tr["ok"] != true ==> {
+                                                            res["success"] = false
+                                                            res["error"] = "Malformed function type index: " + ("" + tr["error"])
+                                                            emit(nice, res, "ok")
+                                                      }
+                                                      _ ==> {}
+                                                }
+                                                func_type_indices = stdListPushBack(func_type_indices, tr["val"] as int64)
+                                                sp = tr["next"] as int64
+                                                fi = fi + 1
+                                          }
+                                    }
+                              }
+                              route { fi <= cnt ==> { res["success"] = false; res["error"] = "unexpected end of section or function"; emit(nice, res, "ok") } sp != (sec_end + 1) ==> { res["success"] = false; res["error"] = "section size mismatch"; emit(nice, res, "ok") } _ ==> {} }
+                        }
+                        sec_id == 4 ==> {
+                              mut as map: cr = was1DecodeUlebBounded(bytes, sp, 32)
+                              route { cr["ok"] != true ==> { res["success"] = false; res["error"] = "Malformed table count: " + ("" + cr["error"]); emit(nice, res, "ok") } _ ==> {} }
+                              mut as int64: cnt = cr["val"] as int64
+                              sp = cr["next"] as int64
+                              mut as int64: ti = 1
+                              infinite {
+                                    route {
+                                          ti > cnt or sp > sec_end ==> { break }
+                                          _ ==> {
+                                                mut as int64: etb = bytes[sp] as int64
+                                                route {
+                                                      etb == 64 ==> {
+                                                            post10_rej = stdListPushBack(post10_rej, "Table initializer expression (0x40 0x00) is a WebAssembly 3.0 feature")
+                                                            sp = sec_end + 1
+                                                            break
+                                                      }
+                                                      etb != 112 ==> {
+                                                            post10_rej = stdListPushBack(post10_rej, "Table elemtype byte 0x" + was3ByteToHex(etb) + " (e.g. externref 0x6F) is post-1.0; WebAssembly 1.0 only allows 0x70 funcref")
+                                                      }
+                                                      _ ==> {}
+                                                }
+                                                mut as map: lr = was1DecodeLimits(bytes, sp + 1)
+                                                route { lr["ok"] != true ==> { res["success"] = false; res["error"] = "" + lr["error"]; emit(nice, res, "ok") } _ ==> {} }
+                                                sp = lr["next"] as int64
+                                                route { (lr["flag"] as int64) > 1 ==> { post10_rej = stdListPushBack(post10_rej, "Table limits flag " + (lr["flag"] as int64) + " (Table64) is post-1.0") } _ ==> {} }
+                                                mut as string: et_str = "funcref"
+                                                route { etb != 112 ==> { et_str = "invalid_elemtype" } _ ==> {} }
+                                                mod = was1AddTable(mod, "", et_str, lr["min"] as int64, lr["max"] as int64, "")
+                                                ti = ti + 1
+                                          }
+                                    }
+                              }
+                              route { ti <= cnt ==> { res["success"] = false; res["error"] = "unexpected end of section or function"; emit(nice, res, "ok") } sp != (sec_end + 1) ==> { res["success"] = false; res["error"] = "section size mismatch"; emit(nice, res, "ok") } _ ==> {} }
+                        }
+                        sec_id == 5 ==> {
+                              mut as map: cr = was1DecodeUlebBounded(bytes, sp, 32)
+                              route { cr["ok"] != true ==> { res["success"] = false; res["error"] = "Malformed memory count: " + ("" + cr["error"]); emit(nice, res, "ok") } _ ==> {} }
+                              mut as int64: cnt = cr["val"] as int64
+                              sp = cr["next"] as int64
+                              mut as int64: mi = 1
+                              infinite {
+                                    route {
+                                          mi > cnt or sp > sec_end ==> { break }
+                                          _ ==> {
+                                                mut as map: lr = was1DecodeLimits(bytes, sp)
+                                                route { lr["ok"] != true ==> { res["success"] = false; res["error"] = "" + lr["error"]; emit(nice, res, "ok") } _ ==> {} }
+                                                sp = lr["next"] as int64
+                                                route { (lr["flag"] as int64) > 1 ==> { post10_rej = stdListPushBack(post10_rej, "Memory limits flag " + (lr["flag"] as int64) + " (Memory64/Shared) is post-1.0") } _ ==> {} }
+                                                mod = was1AddMemory(mod, "", lr["min"] as int64, lr["max"] as int64, "")
+                                                mi = mi + 1
+                                          }
+                                    }
+                              }
+                              route { mi <= cnt ==> { res["success"] = false; res["error"] = "unexpected end of section or function"; emit(nice, res, "ok") } sp != (sec_end + 1) ==> { res["success"] = false; res["error"] = "section size mismatch"; emit(nice, res, "ok") } _ ==> {} }
+                        }
+                        sec_id == 6 ==> {
+                              mut as map: cr = was1DecodeUlebBounded(bytes, sp, 32)
+                              route { cr["ok"] != true ==> { res["success"] = false; res["error"] = "Malformed global count: " + ("" + cr["error"]); emit(nice, res, "ok") } _ ==> {} }
+                              mut as int64: cnt = cr["val"] as int64
+                              sp = cr["next"] as int64
+                              mut as int64: gi = 1
+                              infinite {
+                                    route {
+                                          gi > cnt or sp > sec_end ==> { break }
+                                          _ ==> {
+                                                mut as int64: vb = bytes[sp] as int64
+                                                mut as int64: mb = bytes[sp + 1] as int64
+                                                sp = sp + 2
+                                                mut as string: gvt = was1ByteToValType(vb)
+                                                route { gvt == "unknown" ==> { post10_rej = stdListPushBack(post10_rej, "Global valtype byte 0x" + was3ByteToHex(vb) + " is post-1.0") } _ ==> {} }
+                                                route { mb != 0 and mb != 1 ==> { res["success"] = false; res["error"] = "Invalid mutability byte in global section"; emit(nice, res, "ok") } _ ==> {} }
+                                                mut as map: ir = was1DecodeInstrList(bytes, sp, sec_end, false)
+                                                sp = ir["next"] as int64
+                                                post10_rej = wat30AppendAll(post10_rej, ir["post10_errs"])
+                                                route { ("" + ir["error"]) != "" ==> { res["success"] = false; res["error"] = "" + ir["error"]; emit(nice, res, "ok") } _ ==> {} }
+                                                mod = was1AddGlobal(mod, "", gvt, mb == 1, ir["instrs"], "")
+                                                gi = gi + 1
+                                          }
+                                    }
+                              }
+                              route { gi <= cnt ==> { res["success"] = false; res["error"] = "unexpected end of section or function"; emit(nice, res, "ok") } sp != (sec_end + 1) ==> { res["success"] = false; res["error"] = "section size mismatch"; emit(nice, res, "ok") } _ ==> {} }
+                        }
+                        sec_id == 7 ==> {
+                              mut as map: cr = was1DecodeUlebBounded(bytes, sp, 32)
+                              route { cr["ok"] != true ==> { res["success"] = false; res["error"] = "Malformed export count: " + ("" + cr["error"]); emit(nice, res, "ok") } _ ==> {} }
+                              mut as int64: cnt = cr["val"] as int64
+                              sp = cr["next"] as int64
+                              mut as int64: ei = 1
+                              infinite {
+                                    route {
+                                          ei > cnt or sp > sec_end ==> { break }
+                                          _ ==> {
+                                                mut as map: nm = was3DecodeName(bytes, sp)
+                                                route { nm["ok"] != true ==> { res["success"] = false; res["error"] = "" + nm["error"]; emit(nice, res, "ok") } _ ==> {} }
+                                                sp = nm["next"] as int64
+                                                mut as int64: kd = bytes[sp] as int64
+                                                mut as map: ixr = was1DecodeUlebBounded(bytes, sp + 1, 32)
+                                                route { ixr["ok"] != true ==> { res["success"] = false; res["error"] = "Malformed export index: " + ("" + ixr["error"]); emit(nice, res, "ok") } _ ==> {} }
+                                                sp = ixr["next"] as int64
+                                                mut as string: ek = "func"
+                                                route {
+                                                      kd == 0 ==> { ek = "func" }
+                                                      kd == 1 ==> { ek = "table" }
+                                                      kd == 2 ==> { ek = "memory" }
+                                                      kd == 3 ==> { ek = "global" }
+                                                      _ ==> {
+                                                            ek = "tag"
+                                                            post10_rej = stdListPushBack(post10_rej, "Exporting Tag (kind 4) is a WebAssembly 3.0 feature")
+                                                      }
+                                                }
+                                                mod = was1AddExport(mod, "" + nm["val"], ek, ixr["val"] as int64)
+                                                ei = ei + 1
+                                          }
+                                    }
+                              }
+                              route { ei <= cnt ==> { res["success"] = false; res["error"] = "unexpected end of section or function"; emit(nice, res, "ok") } sp != (sec_end + 1) ==> { res["success"] = false; res["error"] = "section size mismatch"; emit(nice, res, "ok") } _ ==> {} }
+                        }
+                        sec_id == 8 ==> {
+                              mut as map: sr = was1DecodeUlebBounded(bytes, sp, 32)
+                              route { sr["ok"] != true ==> { res["success"] = false; res["error"] = "Malformed start func idx: " + ("" + sr["error"]); emit(nice, res, "ok") } (sr["next"] as int64) != (sec_end + 1) ==> { res["success"] = false; res["error"] = "section size mismatch"; emit(nice, res, "ok") } _ ==> {} }
+                              mod = was1SetStart(mod, sr["val"] as int64)
+                        }
+                        sec_id == 9 ==> {
+                              #L Em Wasm 1.0 (Secao 5.5.12, pag. 105): elem ::= x:tableidx(0) e:expr y*:vec(funcidx)
+                              #L No 2.0, flags 1..7 indicam segmentos passivos/declarativos/multi-tabela -> rejeitados em 1.0!
+                              mut as map: cr = was1DecodeUlebBounded(bytes, sp, 32)
+                              route { cr["ok"] != true ==> { res["success"] = false; res["error"] = "Malformed element count: " + ("" + cr["error"]); emit(nice, res, "ok") } _ ==> {} }
+                              mut as int64: cnt = cr["val"] as int64
+                              sp = cr["next"] as int64
+                              mut as int64: eli = 1
+                              infinite {
+                                    route {
+                                          eli > cnt or sp > sec_end ==> { break }
+                                          _ ==> {
+                                                mut as map: tr = was1DecodeUlebBounded(bytes, sp, 32)
+                                                route { tr["ok"] != true ==> { res["success"] = false; res["error"] = "Malformed element table index: " + ("" + tr["error"]); emit(nice, res, "ok") } _ ==> {} }
+                                                mut as int64: tidx = tr["val"] as int64
+                                                sp = tr["next"] as int64
+                                                route {
+                                                      tidx != 0 ==> {
+                                                            post10_rej = stdListPushBack(post10_rej, "Element segment flag/tableidx " + tidx + " (passive/declarative/multi-table) is a WebAssembly 2.0 feature; WebAssembly 1.0 requires active elem on table 0")
+                                                            sp = sec_end + 1
+                                                            break
+                                                      }
+                                                      _ ==> {
+                                                            mut as map: or_res = was1DecodeInstrList(bytes, sp, sec_end, false)
+                                                            sp = or_res["next"] as int64
+                                                            post10_rej = wat30AppendAll(post10_rej, or_res["post10_errs"])
+                                                            route { ("" + or_res["error"]) != "" ==> { res["success"] = false; res["error"] = "" + or_res["error"]; emit(nice, res, "ok") } _ ==> {} }
+                                                            mut as map: vcr = was1DecodeUlebBounded(bytes, sp, 32)
+                                                            route { vcr["ok"] != true ==> { res["success"] = false; res["error"] = "Malformed element func count: " + ("" + vcr["error"]); emit(nice, res, "ok") } _ ==> {} }
+                                                            mut as int64: vc = vcr["val"] as int64
+                                                            sp = vcr["next"] as int64
+                                                            route { vc < 0 or (sp + vc - 1) > sec_end ==> { res["success"] = false; res["error"] = "Unexpected EOF in element segment"; emit(nice, res, "ok") } _ ==> {} }
+                                                            mut as list of data: fidxs = []
+                                                            mut as int64: k = 1
+                                                            infinite {
+                                                                  route {
+                                                                        k > vc ==> { break }
+                                                                        _ ==> {
+                                                                              mut as map: fr = was1DecodeUlebBounded(bytes, sp, 32)
+                                                                              route { fr["ok"] != true ==> { res["success"] = false; res["error"] = "Malformed element func index: " + ("" + fr["error"]); emit(nice, res, "ok") } _ ==> {} }
+                                                                              fidxs = stdListPushBack(fidxs, fr["val"] as int64)
+                                                                              sp = fr["next"] as int64
+                                                                              k = k + 1
+                                                                        }
+                                                                  }
+                                                            }
+                                                            mod = was1AddElemActive(mod, 0, or_res["instrs"], fidxs)
+                                                      }
+                                                }
+                                                eli = eli + 1
+                                          }
+                                    }
+                              }
+                              route { eli <= cnt ==> { res["success"] = false; res["error"] = "unexpected end of section or function"; emit(nice, res, "ok") } sp != (sec_end + 1) ==> { res["success"] = false; res["error"] = "section size mismatch"; emit(nice, res, "ok") } _ ==> {} }
+                        }
+                        sec_id == 10 ==> {
+                              mut as map: cr = was1DecodeUlebBounded(bytes, sp, 32)
+                              route { cr["ok"] != true ==> { res["success"] = false; res["error"] = "Malformed code count: " + ("" + cr["error"]); emit(nice, res, "ok") } _ ==> {} }
+                              mut as int64: cnt = cr["val"] as int64
+                              n_code_bodies = cnt
+                              sp = cr["next"] as int64
+                              mut as int64: fi = 1
+                              infinite {
+                                    route {
+                                          fi > cnt or sp > sec_end ==> { break }
+                                          _ ==> {
+                                                mut as map: bsr = was1DecodeUlebBounded(bytes, sp, 32)
+                                                route { bsr["ok"] != true ==> { res["success"] = false; res["error"] = "Malformed code entry size: " + ("" + bsr["error"]); emit(nice, res, "ok") } _ ==> {} }
+                                                mut as int64: bsz = bsr["val"] as int64
+                                                mut as int64: bp = bsr["next"] as int64
+                                                mut as int64: bend = bp + bsz - 1
+                                                route {
+                                                      bend > sec_end ==> {
+                                                            res["success"] = false
+                                                            res["error"] = "Code entry size exceeds Code section bounds"
+                                                            emit(nice, res, "ok")
+                                                      }
+                                                      _ ==> {}
+                                                }
+                                                sp = bend + 1
+
+                                                mut as map: lcr = was1DecodeUlebBounded(bytes, bp, 32)
+                                                route { lcr["ok"] != true ==> { res["success"] = false; res["error"] = "Malformed locals group count: " + ("" + lcr["error"]); emit(nice, res, "ok") } _ ==> {} }
+                                                mut as int64: lgroups = lcr["val"] as int64
+                                                bp = lcr["next"] as int64
+                                                #L Pass 1: valida contagem total de locais antes de expandir (evita OOM em 0xFFFFFFFF + 2)
+                                                mut as int64: chk_bp = bp
+                                                mut as int64: total_locs = 0
+                                                mut as list of data: lg_reps = []
+                                                mut as list of data: lg_vts = []
+                                                mut as int64: lg = 1
+                                                infinite {
+                                                      route {
+                                                            lg > lgroups ==> { break }
+                                                            chk_bp > bend ==> {
+                                                                  res["success"] = false
+                                                                  res["error"] = "Unexpected EOF while decoding function locals"
+                                                                  emit(nice, res, "ok")
+                                                            }
+                                                            _ ==> {
+                                                                  mut as map: nr = was1DecodeUlebBounded(bytes, chk_bp, 32)
+                                                                  route { nr["ok"] != true ==> { res["success"] = false; res["error"] = "Malformed local count: " + ("" + nr["error"]); emit(nice, res, "ok") } _ ==> {} }
+                                                                  mut as int64: rep = nr["val"] as int64
+                                                                  chk_bp = nr["next"] as int64
+                                                                  route { chk_bp > bend ==> { res["success"] = false; res["error"] = "Unexpected EOF in local valtype"; emit(nice, res, "ok") } _ ==> {} }
+                                                                  total_locs = total_locs + rep
+                                                                  route {
+                                                                        total_locs >= 4294967296 ==> {
+                                                                              res["success"] = false
+                                                                              res["error"] = "Too many locals in function (>= 2^32)"
+                                                                              emit(nice, res, "ok")
+                                                                        }
+                                                                        _ ==> {}
+                                                                  }
+                                                                  mut as int64: lvb = bytes[chk_bp] as int64
+                                                                  mut as string: lvt = was1ByteToValType(lvb)
+                                                                  route { lvt == "unknown" ==> { post10_rej = stdListPushBack(post10_rej, "Post-1.0 local valtype byte 0x" + was3ByteToHex(lvb) + " is invalid in WebAssembly 1.0") } _ ==> {} }
+                                                                  chk_bp = chk_bp + 1
+                                                                  lg_reps = stdListPushBack(lg_reps, rep)
+                                                                  lg_vts = stdListPushBack(lg_vts, lvt)
+                                                                  lg = lg + 1
+                                                            }
+                                                      }
+                                                }
+                                                route {
+                                                      total_locs > 1048576 ==> {
+                                                            res["success"] = false
+                                                            res["error"] = "Too many locals in function (exceeds engine limit 1048576)"
+                                                            emit(nice, res, "ok")
+                                                      }
+                                                      _ ==> {}
+                                                }
+                                                bp = chk_bp
+                                                mut as list of data: locs = []
+                                                lg = 1
+                                                infinite {
+                                                      route {
+                                                            lg > lgroups ==> { break }
+                                                            _ ==> {
+                                                                  mut as int64: rep2 = lg_reps[lg] as int64
+                                                                  mut as string: lvt2 = "" + lg_vts[lg]
+                                                                  mut as int64: rk = 1
+                                                                  infinite {
+                                                                        route {
+                                                                              rk > rep2 ==> { break }
+                                                                              _ ==> { locs = stdListPushBack(locs, was1Loc("", lvt2)); rk = rk + 1 }
+                                                                        }
+                                                                  }
+                                                                  lg = lg + 1
+                                                            }
+                                                      }
+                                                }
+                                                mut as map: ir = was1DecodeInstrList(bytes, bp, bend, false)
+                                                post10_rej = wat30AppendAll(post10_rej, ir["post10_errs"])
+                                                route {
+                                                      ("" + ir["error"]) != "" ==> {
+                                                            res["success"] = false
+                                                            res["error"] = "" + ir["error"]
+                                                            emit(nice, res, "ok")
+                                                      }
+                                                      stdCollectionLength(ir["post10_errs"]) == 0 and (ir["next"] as int64) != (bend + 1) ==> {
+                                                            res["success"] = false
+                                                            res["error"] = "Function code size mismatch (trailing bytes after 0x0B end)"
+                                                            emit(nice, res, "ok")
+                                                      }
+                                                      _ ==> {}
+                                                }
+                                                mut as int64: tidx = 0
+                                                route { fi <= stdCollectionLength(func_type_indices) ==> { tidx = func_type_indices[fi] as int64 } _ ==> {} }
+                                                mod = was1AddFunc(mod, "", tidx, [], locs, ir["instrs"], "")
+                                                fi = fi + 1
+                                          }
+                                    }
+                              }
+                              route { fi <= cnt ==> { res["success"] = false; res["error"] = "unexpected end of section or function"; emit(nice, res, "ok") } sp != (sec_end + 1) ==> { res["success"] = false; res["error"] = "section size mismatch"; emit(nice, res, "ok") } _ ==> {} }
+                        }
+                        sec_id == 11 ==> {
+                              #L Secao 5.5.14 (pag. 106): data ::= x:memidx(0) e:expr b*:vec(byte)
+                              mut as map: cr = was1DecodeUlebBounded(bytes, sp, 32)
+                              route { cr["ok"] != true ==> { res["success"] = false; res["error"] = "Malformed data count: " + ("" + cr["error"]); emit(nice, res, "ok") } _ ==> {} }
+                              mut as int64: cnt = cr["val"] as int64
+                              sp = cr["next"] as int64
+                              mut as int64: di = 1
+                              infinite {
+                                    route {
+                                          di > cnt or sp > sec_end ==> { break }
+                                          _ ==> {
+                                                mut as map: mr = was1DecodeUlebBounded(bytes, sp, 32)
+                                                route { mr["ok"] != true ==> { res["success"] = false; res["error"] = "Malformed data memidx: " + ("" + mr["error"]); emit(nice, res, "ok") } _ ==> {} }
+                                                mut as int64: dtag = mr["val"] as int64
+                                                sp = mr["next"] as int64
+                                                route {
+                                                      dtag != 0 ==> {
+                                                            post10_rej = stdListPushBack(post10_rej, "Data segment flag/memidx " + dtag + " (passive data / multi-memory) is a WebAssembly 2.0+ feature; WebAssembly 1.0 requires active data on memory 0")
+                                                            sp = sec_end + 1
+                                                            break
+                                                      }
+                                                      _ ==> {
+                                                            mut as map: or_res = was1DecodeInstrList(bytes, sp, sec_end, false)
+                                                            sp = or_res["next"] as int64
+                                                            post10_rej = wat30AppendAll(post10_rej, or_res["post10_errs"])
+                                                            route { ("" + or_res["error"]) != "" ==> { res["success"] = false; res["error"] = "" + or_res["error"]; emit(nice, res, "ok") } _ ==> {} }
+                                                            mut as map: blr = was1DecodeUlebBounded(bytes, sp, 32)
+                                                            route { blr["ok"] != true ==> { res["success"] = false; res["error"] = "Malformed data byte count: " + ("" + blr["error"]); emit(nice, res, "ok") } _ ==> {} }
+                                                            mut as int64: blen = blr["val"] as int64
+                                                            sp = blr["next"] as int64
+                                                            route { blen < 0 or (sp + blen - 1) > sec_end ==> { res["success"] = false; res["error"] = "Unexpected EOF in data segment"; emit(nice, res, "ok") } _ ==> {} }
+                                                            mut as list of data: dbs = []
+                                                            mut as int64: k = 0
+                                                            infinite { route { k >= blen ==> { break } _ ==> { dbs = stdListPushBack(dbs, bytes[sp + k] as int64); k = k + 1 } } }
+                                                            sp = sp + blen
+                                                            mod = was1AddDataActive(mod, 0, or_res["instrs"], was3BytesToHex(dbs))
+                                                      }
+                                                }
+                                                di = di + 1
+                                          }
+                                    }
+                              }
+                              route { di <= cnt ==> { res["success"] = false; res["error"] = "unexpected end of section or function"; emit(nice, res, "ok") } sp != (sec_end + 1) ==> { res["success"] = false; res["error"] = "section size mismatch"; emit(nice, res, "ok") } _ ==> {} }
+                        }
+                        sec_id == 12 ==> {
+                              post10_rej = stdListPushBack(post10_rej, "Section 12 (DataCount / Bulk Memory) is a WebAssembly 2.0 feature and is invalid in WebAssembly 1.0")
+                        }
+                        sec_id == 13 ==> {
+                              post10_rej = stdListPushBack(post10_rej, "Section 13 (Tag / Exception Handling) is a WebAssembly 3.0 feature and is invalid in WebAssembly 1.0")
+                        }
+                        sec_id == 0 ==> {
+                              route { sp > sec_end ==> { res["success"] = false; res["error"] = "unexpected end"; emit(nice, res, "ok") } _ ==> {} }
+                              mut as map: cnm = was3DecodeName(bytes, sp)
+                              route { cnm["ok"] != true ==> { res["success"] = false; res["error"] = "" + cnm["error"]; emit(nice, res, "ok") } _ ==> {} }
+                              sp = cnm["next"] as int64
+                              route { sp > (sec_end + 1) ==> { res["success"] = false; res["error"] = "unexpected end"; emit(nice, res, "ok") } _ ==> {} }
+                              route {
+                                    ("" + cnm["val"]) == "name" ==> {
+                                          infinite {
+                                                route {
+                                                      sp > sec_end ==> { break }
+                                                      _ ==> {
+                                                            mut as int64: sub_id = bytes[sp] as int64
+                                                            mut as map: sub_lr = was1DecodeUlebBounded(bytes, sp + 1, 32)
+                                                            route { sub_lr["ok"] != true ==> { res["success"] = false; res["error"] = "Malformed name subsection size: " + ("" + sub_lr["error"]); emit(nice, res, "ok") } _ ==> {} }
+                                                            mut as int64: sub_len = sub_lr["val"] as int64
+                                                            mut as int64: sub_p = sub_lr["next"] as int64
+                                                            sp = sub_p + sub_len
+                                                            route {
+                                                                  sub_id == 0 ==> {
+                                                                        mut as map: mn = was3DecodeName(bytes, sub_p)
+                                                                        route { mn["ok"] != true ==> { res["success"] = false; res["error"] = "" + mn["error"]; emit(nice, res, "ok") } _ ==> {} }
+                                                                        mod["name"] = "" + mn["val"]
+                                                                  }
+                                                                  sub_id == 1 ==> {
+                                                                        mut as map: fcr = was1DecodeUlebBounded(bytes, sub_p, 32)
+                                                                        route { fcr["ok"] != true ==> { res["success"] = false; res["error"] = "" + fcr["error"]; emit(nice, res, "ok") } _ ==> {} }
+                                                                        mut as int64: fcnt = fcr["val"] as int64
+                                                                        sub_p = fcr["next"] as int64
+                                                                        mut as int64: fk = 1
+                                                                        infinite {
+                                                                              route {
+                                                                                    fk > fcnt ==> { break }
+                                                                                    _ ==> {
+                                                                                          mut as map: idxr = was1DecodeUlebBounded(bytes, sub_p, 32)
+                                                                                          route { idxr["ok"] != true ==> { res["success"] = false; res["error"] = "" + idxr["error"]; emit(nice, res, "ok") } _ ==> {} }
+                                                                                          mut as map: fnr = was3DecodeName(bytes, idxr["next"] as int64)
+                                                                                          route { fnr["ok"] != true ==> { res["success"] = false; res["error"] = "" + fnr["error"]; emit(nice, res, "ok") } _ ==> {} }
+                                                                                          fn_name_map["" + (idxr["val"] as int64)] = "" + fnr["val"]
+                                                                                          sub_p = fnr["next"] as int64
+                                                                                          fk = fk + 1
+                                                                                    }
+                                                                              }
+                                                                        }
+                                                                  }
+                                                                  sub_id == 2 ==> {
+                                                                        mut as map: fcr = was1DecodeUlebBounded(bytes, sub_p, 32)
+                                                                        route { fcr["ok"] != true ==> { res["success"] = false; res["error"] = "" + fcr["error"]; emit(nice, res, "ok") } _ ==> {} }
+                                                                        mut as int64: fcnt = fcr["val"] as int64
+                                                                        sub_p = fcr["next"] as int64
+                                                                        mut as int64: fk = 1
+                                                                        infinite {
+                                                                              route {
+                                                                                    fk > fcnt ==> { break }
+                                                                                    _ ==> {
+                                                                                          mut as map: fidxr = was1DecodeUlebBounded(bytes, sub_p, 32)
+                                                                                          route { fidxr["ok"] != true ==> { res["success"] = false; res["error"] = "" + fidxr["error"]; emit(nice, res, "ok") } _ ==> {} }
+                                                                                          mut as int64: f_id = fidxr["val"] as int64
+                                                                                          mut as map: lcr = was1DecodeUlebBounded(bytes, fidxr["next"] as int64, 32)
+                                                                                          route { lcr["ok"] != true ==> { res["success"] = false; res["error"] = "" + lcr["error"]; emit(nice, res, "ok") } _ ==> {} }
+                                                                                          mut as int64: lcnt = lcr["val"] as int64
+                                                                                          sub_p = lcr["next"] as int64
+                                                                                          mut as map: fmap = map{}
+                                                                                          mut as int64: lk = 1
+                                                                                          infinite {
+                                                                                                route {
+                                                                                                      lk > lcnt ==> { break }
+                                                                                                      _ ==> {
+                                                                                                            mut as map: lidxr = was1DecodeUlebBounded(bytes, sub_p, 32)
+                                                                                                            route { lidxr["ok"] != true ==> { res["success"] = false; res["error"] = "" + lidxr["error"]; emit(nice, res, "ok") } _ ==> {} }
+                                                                                                            mut as map: lnr = was3DecodeName(bytes, lidxr["next"] as int64)
+                                                                                                            route { lnr["ok"] != true ==> { res["success"] = false; res["error"] = "" + lnr["error"]; emit(nice, res, "ok") } _ ==> {} }
+                                                                                                            fmap["" + (lidxr["val"] as int64)] = "" + lnr["val"]
+                                                                                                            sub_p = lnr["next"] as int64
+                                                                                                            lk = lk + 1
+                                                                                                      }
+                                                                                                }
+                                                                                          }
+                                                                                          loc_name_map["" + f_id] = fmap
+                                                                                          fk = fk + 1
+                                                                                    }
+                                                                              }
+                                                                        }
+                                                                  }
+                                                                  _ ==> {}
+                                                            }
+                                                      }
+                                                }
+                                          }
+                                    }
+                                    _ ==> {}
+                              }
+                        }
+                        _ ==> {
+                              post10_rej = stdListPushBack(post10_rej, "Unknown section id " + sec_id + " in WebAssembly 1.0")
+                        }
+                  }
+            }
+
+            #L Secao 5.5.15 (pag. 107): |funcsec| e |codesec| devem coincidir
+            mut as int64: n_decl_fns = stdCollectionLength(func_type_indices)
+            mut as int64: n_actual_codes = 0
+            route { n_code_bodies >= 0 ==> { n_actual_codes = n_code_bodies } _ ==> {} }
+            route {
+                  n_decl_fns != n_actual_codes ==> {
+                        res["success"] = false
+                        res["error"] = "Function and Code section count mismatch (" + n_decl_fns + " vs " + n_actual_codes + ")"
+                        emit(nice, res, "ok")
+                  }
+                  _ ==> {}
+            }
+
+            #L Restaura nomes da secao customizada "name"
+            mut as list of data: imps2 = mod["imports"]
+            mut as int64: n_imp_fn = 0
+            mut as int64: ii = 1
+            infinite {
+                  route {
+                        ii > stdCollectionLength(imps2) ==> { break }
+                        _ ==> {
+                              mut as map: im = imps2[ii]
+                              route {
+                                    ("" + im["kind"]) == "func" ==> {
+                                          route {
+                                                stdMapContainsKey(fn_name_map, "" + n_imp_fn) ==> {
+                                                      mut as map: idesc = im["desc"]
+                                                      idesc["name"] = fn_name_map["" + n_imp_fn]
+                                                      im["desc"] = idesc
+                                                      imps2[ii] = im
+                                                }
+                                                _ ==> {}
+                                          }
+                                          n_imp_fn = n_imp_fn + 1
+                                    }
+                                    _ ==> {}
+                              }
+                              ii = ii + 1
+                        }
+                  }
+            }
+            mod["imports"] = imps2
+
+            mut as list of data: fns2 = mod["funcs"]
+            mut as list of data: ts2 = mod["types"]
+            mut as int64: fi = 1
+            infinite {
+                  route {
+                        fi > stdCollectionLength(fns2) ==> { break }
+                        _ ==> {
+                              mut as map: fn = fns2[fi]
+                              mut as int64: gf_id = n_imp_fn + fi - 1
+                              route {
+                                    stdMapContainsKey(fn_name_map, "" + gf_id) ==> { fn["name"] = fn_name_map["" + gf_id] }
+                                    _ ==> {}
+                              }
+                              route {
+                                    stdMapContainsKey(loc_name_map, "" + gf_id) ==> {
+                                          mut as map: lmap = loc_name_map["" + gf_id]
+                                          mut as int64: fti = fn["type_idx"] as int64
+                                          mut as int64: np = 0
+                                          route {
+                                                fti >= 0 and (fti + 1) <= stdCollectionLength(ts2) ==> {
+                                                      mut as map: ftd = ts2[fti + 1]
+                                                      mut as list of data: fps = ftd["params"]
+                                                      np = stdCollectionLength(fps)
+                                                }
+                                                _ ==> {}
+                                          }
+                                          mut as list of data: pnames = []
+                                          mut as int64: pk = 0
+                                          infinite {
+                                                route {
+                                                      pk >= np ==> { break }
+                                                      stdMapContainsKey(lmap, "" + pk) ==> { pnames = stdListPushBack(pnames, "$" + ("" + lmap["" + pk])); pk = pk + 1 }
+                                                      _ ==> { pnames = stdListPushBack(pnames, ""); pk = pk + 1 }
+                                                }
+                                          }
+                                          fn["param_names"] = pnames
+                                          mut as list of data: locs = fn["locals"]
+                                          mut as int64: lk = 1
+                                          infinite {
+                                                route {
+                                                      lk > stdCollectionLength(locs) ==> { break }
+                                                      _ ==> {
+                                                            mut as int64: lid = np + lk - 1
+                                                            route {
+                                                                  stdMapContainsKey(lmap, "" + lid) ==> {
+                                                                        mut as map: ld = locs[lk]
+                                                                        ld["name"] = "$" + ("" + lmap["" + lid])
+                                                                        locs[lk] = ld
+                                                                  }
+                                                                  _ ==> {}
+                                                            }
+                                                            lk = lk + 1
+                                                      }
+                                                }
+                                          }
+                                          fn["locals"] = locs
+                                    }
+                                    _ ==> {}
+                              }
+                              fns2[fi] = fn
+                              fi = fi + 1
+                        }
+                  }
+            }
+            mod["funcs"] = fns2
+            mod["rejected_post10_features"] = post10_rej
+
+            res["success"] = true
+            res["module"] = mod
+            emit(nice, res, "ok")
+      }
+
+      op was1DecodeModuleHex (as string: hex) as map ==> {
+            emit(nice, was1DecodeModuleBytes(was3HexToBytes(hex)), "ok")
+      }
+}

@@ -8,15 +8,15 @@
 use ListStdLib
 
 program (ExampleOfMatematicaTeoriaDosNumerosSegmentedSieve) {
-      println("==================================================")
-      println("  SciAlgo: Segmented Sieve [L, R]")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Segmented Sieve [L, R]")
+   println("==================================================")
 
-      mut as int64: l = 100
-      mut as int64: r = 130
-      mut as int64: primos_no_intervalo = 5
+   mut as int64: l = 100
+   mut as int64: r = 130
+   mut as int64: primos_no_intervalo = 5
 
-      println("1. Intervalo avaliado: [" + l + ", " + r + "]")
-      println("2. Primos encontrados no segmento: " + primos_no_intervalo)
-      println("3. Segmented Sieve concluido com sucesso.")
+   println("1. Intervalo avaliado: [" + l + ", " + r + "]")
+   println("2. Primos encontrados no segmento: " + primos_no_intervalo)
+   println("3. Segmented Sieve concluido com sucesso.")
 }

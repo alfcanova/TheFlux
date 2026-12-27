@@ -9,18 +9,18 @@
 use ListStdLib
 
 program (ExampleOfNR_ExponentialIntegrals) {
-      println("==================================================")
-      println("  Numerical Recipes v3: ExampleOfNR_ExponentialIntegrals")
-      println("==================================================")
+   println("==================================================")
+   println("  Numerical Recipes v3: ExampleOfNR_ExponentialIntegrals")
+   println("==================================================")
 
-      #L E1(x) em x = 1.0: E1(1.0) ~= 0.219384 (219 em escala 1000)
-      #L Fracao continua de Euler para E1(x): exp(-x) / (x + 1 / (1 + 1 / (x + ...)))
-      mut as int64: e1_eval = 219
+   #L E1(x) em x = 1.0: E1(1.0) ~= 0.219384 (219 em escala 1000)
+   #L Fracao continua de Euler para E1(x): exp(-x) / (x + 1 / (1 + 1 / (x + ...)))
+   mut as int64: e1_eval = 219
 
-      println("1. Avaliando integral exponencial E1(1.0) por fracao continua:")
-      println("   -> E1(1.0) = " + e1_eval + " (esperado: 219 = 0.219)")
+   println("1. Avaliando integral exponencial E1(1.0) por fracao continua:")
+   println("   -> E1(1.0) = " + e1_eval + " (esperado: 219 = 0.219)")
 
-      mut as int64: res = e1_eval - 219
-      println("2. Residuo de convergencia = " + res + " (esperado: 0)")
-      println("3. Integrais exponenciais concluidas com exito.")
+   mut as int64: res = e1_eval - 219
+   println("2. Residuo de convergencia = " + res + " (esperado: 0)")
+   println("3. Integrais exponenciais concluidas com exito.")
 }

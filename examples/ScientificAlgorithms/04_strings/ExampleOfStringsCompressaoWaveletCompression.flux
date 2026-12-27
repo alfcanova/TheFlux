@@ -8,21 +8,21 @@
 use ListStdLib
 
 program (ExampleOfStringsCompressaoWaveletCompression) {
-      println("==================================================")
-      println("  SciAlgo: 1D Wavelet Decomposition Compression")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: 1D Wavelet Decomposition Compression")
+   println("==================================================")
 
-      mut as list of int64: sinal = [4, 6, 10, 12]
-      mut as int64: n = listLength(sinal)
+   mut as list of int64: sinal = [4, 6, 10, 12]
+   mut as int64: n = listLength(sinal)
 
-      #L Média (aproximação) e diferença (detalhe) de pares Haar
-      mut as int64: a1 = (sinal[1] + sinal[2]) /i 2
-      mut as int64: d1 = sinal[1] - sinal[2]
-      mut as int64: a2 = (sinal[3] + sinal[4]) /i 2
-      mut as int64: d2 = sinal[3] - sinal[4]
+   #L Média (aproximação) e diferença (detalhe) de pares Haar
+   mut as int64: a1 = (sinal[1] + sinal[2]) /i 2
+   mut as int64: d1 = sinal[1] - sinal[2]
+   mut as int64: a2 = (sinal[3] + sinal[4]) /i 2
+   mut as int64: d2 = sinal[3] - sinal[4]
 
-      println("1. Sinal de entrada: " + n + " amostras")
-      println("2. Coeficientes de aproximacao: [" + a1 + ", " + a2 + "]")
-      println("3. Coeficientes de detalhe: [" + d1 + ", " + d2 + "]")
-      println("4. Wavelet Compression concluido com sucesso.")
+   println("1. Sinal de entrada: " + n + " amostras")
+   println("2. Coeficientes de aproximacao: [" + a1 + ", " + a2 + "]")
+   println("3. Coeficientes de detalhe: [" + d1 + ", " + d2 + "]")
+   println("4. Wavelet Compression concluido com sucesso.")
 }

@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaTeoriaDosNumerosLenstraECM) {
-      println("==================================================")
-      println("  SciAlgo: Lenstra Elliptic Curve Factoring (ECM)")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Lenstra Elliptic Curve Factoring (ECM)")
+   println("==================================================")
 
-      mut as int64: curvas_testadas = 3
-      mut as int64: fator_encontrado = 73
+   mut as int64: curvas_testadas = 3
+   mut as int64: fator_encontrado = 73
 
-      println("1. Curvas elipticas aleatorias sob Z/nZ: " + curvas_testadas)
-      println("2. Fator isolado na quebra da lei de grupo: " + fator_encontrado)
-      println("3. Lenstra ECM concluido com sucesso.")
+   println("1. Curvas elipticas aleatorias sob Z/nZ: " + curvas_testadas)
+   println("2. Fator isolado na quebra da lei de grupo: " + fator_encontrado)
+   println("3. Lenstra ECM concluido com sucesso.")
 }

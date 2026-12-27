@@ -8,15 +8,15 @@
 use ListStdLib
 
 program (ExampleOfMatematicaAlgebraLLLLatticeReduction) {
-      println("==================================================")
-      println("  SciAlgo: LLL Lattice Reduction")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: LLL Lattice Reduction")
+   println("==================================================")
 
-      mut as int64: dimensao = 4
-      mut as int64: delta_num = 3
-      mut as int64: delta_den = 4
+   mut as int64: dimensao = 4
+   mut as int64: delta_num = 3
+   mut as int64: delta_den = 4
 
-      println("1. Reducao de base com parametro de Lovasz delta = " + delta_num + "/" + delta_den)
-      println("2. Base reduzida de menor norma euclidiana encontrada para dimensao " + dimensao)
-      println("3. LLL Lattice Reduction concluido com sucesso.")
+   println("1. Reducao de base com parametro de Lovasz delta = " + delta_num + "/" + delta_den)
+   println("2. Base reduzida de menor norma euclidiana encontrada para dimensao " + dimensao)
+   println("3. LLL Lattice Reduction concluido com sucesso.")
 }

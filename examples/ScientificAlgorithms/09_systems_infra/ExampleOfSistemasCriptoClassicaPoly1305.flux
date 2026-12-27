@@ -28,10 +28,10 @@ mut as int64: rawR = 268435455
 #L Clamping de r (bits 28..31, etc.)
 mut as int64: clampR = rawR & 251658240
 route {
-      clampR == 0 ==> {
-            clampR = 268435451
-      }
-      _ ==> {}
+   clampR == 0 ==> {
+      clampR = 268435451
+   }
+   _ ==> {}
 }
 
 #L Mascara secreta s
@@ -55,13 +55,13 @@ println("2. Avaliacao Polinomial via Regra de Horner:")
 mut as int64: acc = 0
 mut as int64: i = 1
 infinite (i <= numBlocks) {
-      mut as int64: block = msgBlocks[i]
-      #L Insercao do bit sentinela 0x01 no fim de cada bloco (padding RFC 8439)
-      mut as int64: ci = (block + 65536) /r primeP
-      acc = (acc + ci) /r primeP
-      acc = (acc * (clampR /r 10007)) /r primeP
-      println("   Bloco " + i + " processado: acumulador = " + acc)
-      i = i + 1
+   mut as int64: block = msgBlocks[i]
+   #L Insercao do bit sentinela 0x01 no fim de cada bloco (padding RFC 8439)
+   mut as int64: ci = (block + 65536) /r primeP
+   acc = (acc + ci) /r primeP
+   acc = (acc * (clampR /r 10007)) /r primeP
+   println("   Bloco " + i + " processado: acumulador = " + acc)
+   i = i + 1
 }
 
 #L Geracao da Tag de Autenticacao: tag = (acc + s) mod p
@@ -76,11 +76,11 @@ println("4. Verificacao de Autenticidade no Receptor:")
 mut as int64: rxAcc = 0
 mut as int64: ri = 1
 infinite (ri <= numBlocks) {
-      mut as int64: rxBlock = msgBlocks[ri]
-      mut as int64: rxCi = (rxBlock + 65536) /r primeP
-      rxAcc = (rxAcc + rxCi) /r primeP
-      rxAcc = (rxAcc * (clampR /r 10007)) /r primeP
-      ri = ri + 1
+   mut as int64: rxBlock = msgBlocks[ri]
+   mut as int64: rxCi = (rxBlock + 65536) /r primeP
+   rxAcc = (rxAcc + rxCi) /r primeP
+   rxAcc = (rxAcc * (clampR /r 10007)) /r primeP
+   ri = ri + 1
 }
 
 mut as int64: rxTag = (rxAcc + keyS) /r primeP
@@ -88,10 +88,10 @@ println("   Tag recalculada pelo receptor: " + rxTag)
 
 mut as bool: isValid = (rxTag == authTag)
 route {
-      isValid ==> {
-            println("   SUCESSO: Tag Poly1305 autenticada e verificada com exito!")
-      }
-      _ ==> {
-            println("   FALHA: Divergencia na autenticacao Poly1305!")
-      }
+   isValid ==> {
+      println("   SUCESSO: Tag Poly1305 autenticada e verificada com exito!")
+   }
+   _ ==> {
+      println("   FALHA: Divergencia na autenticacao Poly1305!")
+   }
 }

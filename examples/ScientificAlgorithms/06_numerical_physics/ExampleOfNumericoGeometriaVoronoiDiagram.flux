@@ -7,15 +7,15 @@
 use ListStdLib
 
 program (ExampleOfNumericoGeometriaVoronoiDiagram) {
-      println("==================================================")
-      println("  SciAlgo: Voronoi Diagram")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Voronoi Diagram")
+   println("==================================================")
 
-      mut as int64: d1_sq = 25
-      mut as int64: d2_sq = 49
-      mut as int64: cell_owner = 2
-      route { d1_sq < d2_sq ==> { cell_owner = 1 } _ ==> {} }
+   mut as int64: d1_sq = 25
+   mut as int64: d2_sq = 49
+   mut as int64: cell_owner = 2
+   route { d1_sq < d2_sq ==> { cell_owner = 1 } _ ==> {} }
 
-      println("1. Celula de Voronoi mais proxima: " + cell_owner)
-      println("2. Voronoi Diagram concluido com sucesso.")
+   println("1. Celula de Voronoi mais proxima: " + cell_owner)
+   println("2. Voronoi Diagram concluido com sucesso.")
 }

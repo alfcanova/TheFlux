@@ -7,23 +7,23 @@
 - Versao: 0.5
 D#
 meta dobraNumero(num) {
-      lift {
-            mut as int64: res = lower(num) * 2
-      }
+   lift {
+      mut as int64: res = lower(num) * 2
+   }
 }
 
 meta areaTrapezio(bmaior, bmenor, altura) {
-      lift {
-            mut as float64: area = ((lower(bmaior) + lower(bmenor)) * lower(altura)) /f 2
-      }
+   lift {
+      mut as float64: area = ((lower(bmaior) + lower(bmenor)) * lower(altura)) /f 2
+   }
 }
 
 program (ExampleOfMeta) {
-      print("=== Metaprogramacao em TheFlux ===")
-      mut as int64: dobrado = dobraNumero(21)
-      print(dobrado)
+   print("=== Metaprogramacao em TheFlux ===")
+   mut as int64: dobrado = dobraNumero(21)
+   print(dobrado)
 
-      print("=== Area do Trapezio ===")
-      mut as float64: a = areaTrapezio(15, 6, 3)
-      print(a)
+   print("=== Area do Trapezio ===")
+   mut as float64: a = areaTrapezio(15, 6, 3)
+   print(a)
 }

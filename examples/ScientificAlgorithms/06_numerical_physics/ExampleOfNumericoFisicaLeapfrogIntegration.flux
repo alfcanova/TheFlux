@@ -7,15 +7,15 @@
 use ListStdLib
 
 program (ExampleOfNumericoFisicaLeapfrogIntegration) {
-      println("==================================================")
-      println("  SciAlgo: Leapfrog Orbital Integration")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Leapfrog Orbital Integration")
+   println("==================================================")
 
-      mut as int64: pos = 100
-      mut as int64: vel_half = 15
-      mut as int64: dt = 2
-      mut as int64: pos_next = pos + vel_half * dt
+   mut as int64: pos = 100
+   mut as int64: vel_half = 15
+   mut as int64: dt = 2
+   mut as int64: pos_next = pos + vel_half * dt
 
-      println("1. Posicao apos integracao Leapfrog sincronizada: " + pos_next)
-      println("2. Leapfrog Orbital Integration concluido com sucesso.")
+   println("1. Posicao apos integracao Leapfrog sincronizada: " + pos_next)
+   println("2. Leapfrog Orbital Integration concluido com sucesso.")
 }

@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaAlgebraFFT) {
-      println("==================================================")
-      println("  SciAlgo: Fast Fourier Transform (FFT)")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Fast Fourier Transform (FFT)")
+   println("==================================================")
 
-      mut as int64: n = 8
-      mut as int64: operacoes_borboleta = (n /i 2) * 3
+   mut as int64: n = 8
+   mut as int64: operacoes_borboleta = (n /i 2) * 3
 
-      println("1. Transformada rapida de Fourier para N=" + n)
-      println("2. Operacoes butterfly calculadas: " + operacoes_borboleta)
-      println("3. FFT concluido com sucesso.")
+   println("1. Transformada rapida de Fourier para N=" + n)
+   println("2. Operacoes butterfly calculadas: " + operacoes_borboleta)
+   println("3. FFT concluido com sucesso.")
 }

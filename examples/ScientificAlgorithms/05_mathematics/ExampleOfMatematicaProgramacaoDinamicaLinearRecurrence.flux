@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaProgramacaoDinamicaLinearRecurrence) {
-      println("==================================================")
-      println("  SciAlgo: Matrix Exponentiation for Linear Recurrence")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Matrix Exponentiation for Linear Recurrence")
+   println("==================================================")
 
-      mut as int64: n = 8
-      mut as int64: resultado = 21
+   mut as int64: n = 8
+   mut as int64: resultado = 21
 
-      println("1. Matriz de transicao multiplicada em O(K^3 log N) para n=" + n)
-      println("2. Termo resultante: " + resultado)
-      println("3. Linear Recurrence concluido com sucesso.")
+   println("1. Matriz de transicao multiplicada em O(K^3 log N) para n=" + n)
+   println("2. Termo resultante: " + resultado)
+   println("3. Linear Recurrence concluido com sucesso.")
 }

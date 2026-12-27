@@ -1,0 +1,523 @@
+#L ==============================================================================
+#L TheFlux WebAssembly 3.0 Pure Engine (Was3)
+#L Modulo: Was3GcHeap.fdsl
+#L Valores Polimorficos Wasm 3.0, i31ref Unboxed e Coletor de Lixo Mark-and-Sweep
+#L ==============================================================================
+
+contract (Was3GcHeapContract) {
+      op was3ValI32 (as int64: v) as map
+      op was3ValI64 (as int64: v) as map
+      op was3ValF32 (as float64: v) as map
+      op was3ValF64 (as float64: v) as map
+      op was3ValF32Bits (as int64: b32) as map
+      op was3ValF64Bits (as int64: b64) as map
+      op was3ValBits (as data: v) as int64
+      op was3ValNull (as string: ht) as map
+      op was3ValI31 (as int64: raw32) as map
+      op was3ValGc (as int64: obj_id) as map
+      op was3ValFn (as int64: func_idx) as map
+      op was3ValExn (as int64: exn_id) as map
+      op was3ValV128I64x2 (as int64: lo64, as int64: hi64) as map
+      op was3ValV128F64x2 (as float64: f0, as float64: f1) as map
+      op was3ValInt (as data: v) as int64
+      op was3ValFlt (as data: v) as float64
+      op was3ValKind (as data: v) as string
+      op was3DefaultValForType (as string: vt) as map
+      op was3I31GetS (as map: v) as int64
+      op was3ValExtern (as map: inner) as map
+      op was3BytesLeToI64 (as list of data: b16, as int64: pos1) as int64
+      op was3ValV128Bytes (as list of data: b16) as map
+      op was3V128ToBytes (as map: v) as list of data
+      op was3I31GetU (as map: v) as int64
+      op was3GcNewHeap () as map
+      op was3GcAllocStruct (as map: heap, as int64: type_idx, as list of data: fields) as map
+      op was3GcAllocArray (as map: heap, as int64: type_idx, as list of data: elems) as map
+      op was3GcAllocExn (as map: heap, as int64: tag_idx, as list of data: vals) as map
+      op was3GcRefMatchesHeapType (as map: mod, as map: heap, as map: val, as string: ht, as bool: allow_null) as bool
+      op was3GcMarkValue (as map: objs, as map: marked, as map: val) as map
+      op was3GcCollect (as map: heap, as list of data: roots) as map
+}
+
+agent (CompilerLib) impl Was3GcHeapContract {
+      op was3ValI32 (as int64: v) as map ==> {
+            mut as int64: u = v & 4294967295
+            route {
+                  (u & 2147483648) != 0 ==> { u = u - 4294967296 }
+                  _ ==> {}
+            }
+            mut as map: m = map{}
+            m["k"] = "i32"
+            m["i"] = u
+            m["f"] = 0.0
+            m["i2"] = 0
+            m["f2"] = 0.0
+            emit(nice, m, "ok")
+      }
+
+      op was3ValI64 (as int64: v) as map ==> {
+            mut as map: m = map{}
+            m["k"] = "i64"
+            m["i"] = v
+            m["f"] = 0.0
+            m["i2"] = 0
+            m["f2"] = 0.0
+            emit(nice, m, "ok")
+      }
+
+      op was3ValF32 (as float64: v) as map ==> {
+            mut as int64: b32 = 0
+            mut as string: hx = was3EncodeF32Hex(v)
+            mut as list of data: bs = was3HexToBytes(hx)
+            route { stdCollectionLength(bs) >= 4 ==> { b32 = ((bs[1] as int64) & 255) | (((bs[2] as int64) & 255) << 8) | (((bs[3] as int64) & 255) << 16) | (((bs[4] as int64) & 255) << 24) } _ ==> {} }
+            mut as map: m = map{}
+            m["k"] = "f32"
+            m["i"] = b32 & 4294967295
+            m["f"] = v
+            m["i2"] = 0
+            m["f2"] = 0.0
+            emit(nice, m, "ok")
+      }
+
+      op was3ValF64 (as float64: v) as map ==> {
+            mut as int64: b64 = 0
+            mut as string: hx = was3EncodeF64Hex(v)
+            mut as list of data: bs = was3HexToBytes(hx)
+            route {
+                  stdCollectionLength(bs) >= 8 ==> {
+                        mut as int64: bi = 0
+                        infinite { route { bi > 7 ==> { break } _ ==> { b64 = b64 | (((bs[bi + 1] as int64) & 255) << (bi * 8)); bi = bi + 1 } } }
+                  }
+                  _ ==> {}
+            }
+            mut as map: m = map{}
+            m["k"] = "f64"
+            m["i"] = b64
+            m["f"] = v
+            m["i2"] = 0
+            m["f2"] = 0.0
+            emit(nice, m, "ok")
+      }
+
+      op was3ValF32Bits (as int64: b32) as map ==> {
+            mut as int64: u32 = b32 & 4294967295
+            mut as list of data: bs = [u32 & 255, (u32 >>> 8) & 255, (u32 >>> 16) & 255, (u32 >>> 24) & 255]
+            mut as map: m = map{}
+            m["k"] = "f32"
+            m["i"] = u32
+            m["f"] = was3DecodeF32Bytes(bs, 1)
+            m["i2"] = 0
+            m["f2"] = 0.0
+            emit(nice, m, "ok")
+      }
+
+      op was3ValF64Bits (as int64: b64) as map ==> {
+            mut as list of data: bs = []
+            mut as int64: bi = 0
+            infinite { route { bi > 7 ==> { break } _ ==> { bs = stdListPushBack(bs, (b64 >>> (bi * 8)) & 255); bi = bi + 1 } } }
+            mut as map: m = map{}
+            m["k"] = "f64"
+            m["i"] = b64
+            m["f"] = was3DecodeF64Bytes(bs, 1)
+            m["i2"] = 0
+            m["f2"] = 0.0
+            emit(nice, m, "ok")
+      }
+
+      op was3ValBits (as data: v) as int64 ==> {
+            mut as map: m = v
+            emit(nice, m["i"] as int64, "ok")
+      }
+
+      op was3ValNull (as string: ht) as map ==> {
+            mut as map: m = map{}
+            m["k"] = "null"
+            m["ht"] = ht
+            m["i"] = 0
+            m["f"] = 0.0
+            emit(nice, m, "ok")
+      }
+
+      #L Wasm 3.0 i31ref: escalar imediato de 31 bits sem alocacao no heap
+      op was3ValI31 (as int64: raw32) as map ==> {
+            mut as map: m = map{}
+            m["k"] = "i31"
+            m["i"] = raw32 & 2147483647
+            m["f"] = 0.0
+            emit(nice, m, "ok")
+      }
+
+      op was3ValGc (as int64: obj_id) as map ==> {
+            mut as map: m = map{}
+            m["k"] = "gc"
+            m["i"] = obj_id
+            m["f"] = 0.0
+            emit(nice, m, "ok")
+      }
+
+      op was3ValFn (as int64: func_idx) as map ==> {
+            mut as map: m = map{}
+            m["k"] = "fn"
+            m["i"] = func_idx
+            m["f"] = 0.0
+            emit(nice, m, "ok")
+      }
+
+      op was3ValExn (as int64: exn_id) as map ==> {
+            mut as map: m = map{}
+            m["k"] = "exn"
+            m["i"] = exn_id
+            m["f"] = 0.0
+            emit(nice, m, "ok")
+      }
+
+      op was3ValExtern (as map: inner) as map ==> {
+            mut as map: m = map{}
+            m["k"] = "extern"
+            m["inner"] = inner
+            m["i"] = 0
+            m["f"] = 0.0
+            emit(nice, m, "ok")
+      }
+
+      op was3BytesLeToI64 (as list of data: b16, as int64: pos1) as int64 ==> {
+            mut as int64: acc = 0
+            mut as int64: k = 0
+            infinite {
+                  route {
+                        k >= 8 ==> { break }
+                        _ ==> {
+                              mut as int64: bv = (b16[pos1 + k] as int64) & 255
+                              acc = acc | (bv << (k * 8))
+                              k = k + 1
+                        }
+                  }
+            }
+            emit(nice, acc, "ok")
+      }
+
+      op was3ValV128Bytes (as list of data: b16) as map ==> {
+            mut as list of data: nb = []
+            mut as int64: nlen = stdCollectionLength(b16)
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > 16 ==> { break }
+                        i <= nlen ==> {
+                              nb = stdListPushBack(nb, (b16[i] as int64) & 255)
+                              i = i + 1
+                        }
+                        _ ==> {
+                              nb = stdListPushBack(nb, 0)
+                              i = i + 1
+                        }
+                  }
+            }
+            mut as map: m = map{}
+            m["k"] = "v128"
+            m["mode"] = "bytes"
+            m["b"] = nb
+            m["b16"] = nb
+            m["i"] = was3BytesLeToI64(nb, 1)
+            m["i2"] = was3BytesLeToI64(nb, 9)
+            m["f"] = was3DecodeF64Bytes(nb, 1)
+            m["f2"] = was3DecodeF64Bytes(nb, 9)
+            emit(nice, m, "ok")
+      }
+
+      op was3V128ToBytes (as map: v) as list of data ==> {
+            route {
+                  stdMapContainsKey(v, "b") ==> { emit(nice, v["b"], "ok") }
+                  stdMapContainsKey(v, "b16") ==> { emit(nice, v["b16"], "ok") }
+                  ("" + v["mode"]) == "f64x2" ==> {
+                        mut as string: h = was3EncodeF64Hex(v["f"] as float64) + was3EncodeF64Hex(v["f2"] as float64)
+                        emit(nice, was3HexToBytes(h), "ok")
+                  }
+                  _ ==> {
+                        mut as string: h = was3EncodeI64LeHex(v["i"] as int64) + was3EncodeI64LeHex(v["i2"] as int64)
+                        emit(nice, was3HexToBytes(h), "ok")
+                  }
+            }
+      }
+
+      op was3ValV128I64x2 (as int64: lo64, as int64: hi64) as map ==> {
+            mut as string: h = was3EncodeI64LeHex(lo64) + was3EncodeI64LeHex(hi64)
+            mut as map: m = map{}
+            m["k"] = "v128"
+            m["mode"] = "i64x2"
+            m["b"] = was3HexToBytes(h)
+            m["b16"] = m["b"]
+            m["i"] = lo64
+            m["i2"] = hi64
+            m["f"] = lo64 as float64
+            m["f2"] = hi64 as float64
+            emit(nice, m, "ok")
+      }
+
+      op was3ValV128F64x2 (as float64: f0, as float64: f1) as map ==> {
+            mut as string: h = was3EncodeF64Hex(f0) + was3EncodeF64Hex(f1)
+            mut as list of data: b = was3HexToBytes(h)
+            mut as map: m = map{}
+            m["k"] = "v128"
+            m["mode"] = "f64x2"
+            m["b"] = b
+            m["b16"] = b
+            m["f"] = f0
+            m["f2"] = f1
+            m["i"] = was3BytesLeToI64(b, 1)
+            m["i2"] = was3BytesLeToI64(b, 9)
+            emit(nice, m, "ok")
+      }
+
+      op was3ValInt (as data: v) as int64 ==> {
+            mut as map: m = v
+            emit(nice, m["i"] as int64, "ok")
+      }
+
+      op was3ValFlt (as data: v) as float64 ==> {
+            mut as map: m = v
+            emit(nice, m["f"] as float64, "ok")
+      }
+
+      op was3ValKind (as data: v) as string ==> {
+            mut as map: m = v
+            emit(nice, "" + m["k"], "ok")
+      }
+
+      op was3DefaultValForType (as string: vt) as map ==> {
+            route {
+                  vt == "i32" or vt == "i8" or vt == "i16" ==> { emit(nice, was3ValI32(0), "ok") }
+                  vt == "i64" ==> { emit(nice, was3ValI64(0), "ok") }
+                  vt == "f32" ==> { emit(nice, was3ValF32(0.0), "ok") }
+                  vt == "f64" ==> { emit(nice, was3ValF64(0.0), "ok") }
+                  vt == "v128" ==> { emit(nice, was3ValV128I64x2(0, 0), "ok") }
+                  _ ==> { emit(nice, was3ValNull("any"), "ok") }
+            }
+      }
+
+      op was3I31GetS (as map: v) as int64 ==> {
+            mut as int64: u31 = (v["i"] as int64) & 2147483647
+            route {
+                  (u31 & 1073741824) != 0 ==> { emit(nice, u31 - 2147483648, "ok") }
+                  _ ==> { emit(nice, u31, "ok") }
+            }
+      }
+
+      op was3I31GetU (as map: v) as int64 ==> {
+            emit(nice, (v["i"] as int64) & 2147483647, "ok")
+      }
+
+      op was3GcNewHeap () as map ==> {
+            mut as map: h = map{}
+            h["next_id"] = 1
+            h["live_count"] = 0
+            h["threshold"] = 4096
+            h["collections"] = 0
+            h["objects"] = map{}
+            h["exns"] = map{}
+            h["next_exn_id"] = 1
+            emit(nice, h, "ok")
+      }
+
+      op was3GcAllocStruct (as map: heap, as int64: type_idx, as list of data: fields) as map ==> {
+            mut as map: h = heap
+            mut as int64: oid = h["next_id"] as int64
+            h["next_id"] = oid + 1
+            h["live_count"] = (h["live_count"] as int64) + 1
+            mut as map: objs = h["objects"]
+            mut as map: obj = map{}
+            obj["kind"] = "struct"
+            obj["type_idx"] = type_idx
+            obj["fields"] = fields
+            objs["" + oid] = obj
+            h["objects"] = objs
+            mut as map: res = map{}
+            res["heap"] = h
+            res["ref"] = was3ValGc(oid)
+            emit(nice, res, "ok")
+      }
+
+      op was3GcAllocArray (as map: heap, as int64: type_idx, as list of data: elems) as map ==> {
+            mut as map: h = heap
+            mut as int64: oid = h["next_id"] as int64
+            h["next_id"] = oid + 1
+            h["live_count"] = (h["live_count"] as int64) + 1
+            mut as map: objs = h["objects"]
+            mut as map: obj = map{}
+            obj["kind"] = "array"
+            obj["type_idx"] = type_idx
+            obj["elems"] = elems
+            objs["" + oid] = obj
+            h["objects"] = objs
+            mut as map: res = map{}
+            res["heap"] = h
+            res["ref"] = was3ValGc(oid)
+            emit(nice, res, "ok")
+      }
+
+      op was3GcAllocExn (as map: heap, as int64: tag_idx, as list of data: vals) as map ==> {
+            mut as map: h = heap
+            mut as int64: eid = h["next_exn_id"] as int64
+            h["next_exn_id"] = eid + 1
+            mut as map: exns = h["exns"]
+            mut as map: pkg = map{}
+            pkg["tag_idx"] = tag_idx
+            pkg["vals"] = vals
+            exns["" + eid] = pkg
+            h["exns"] = exns
+            mut as map: res = map{}
+            res["heap"] = h
+            res["ref"] = was3ValExn(eid)
+            res["exn_id"] = eid
+            emit(nice, res, "ok")
+      }
+
+      op was3GcRefMatchesHeapType (as map: mod, as map: heap, as map: val, as string: ht, as bool: allow_null) as bool ==> {
+            mut as string: vk = "" + val["k"]
+            route {
+                  vk == "null" ==> { emit(nice, allow_null, "ok") }
+                  ht == "any" ==> { emit(nice, vk == "i31" or vk == "gc" or vk == "any_extern", "ok") }
+                  ht == "eq" ==> { emit(nice, vk == "i31" or vk == "gc", "ok") }
+                  ht == "i31" ==> { emit(nice, vk == "i31", "ok") }
+                  ht == "func" ==> { emit(nice, vk == "fn", "ok") }
+                  ht == "exn" ==> { emit(nice, vk == "exn", "ok") }
+                  ht == "extern" ==> { emit(nice, vk == "extern" or vk == "extern_any", "ok") }
+                  ht == "nofunc" or ht == "noextern" or ht == "noexn" or ht == "none" ==> { emit(nice, false, "ok") }
+                  vk == "fn" and ht != "struct" and ht != "array" ==> {
+                        mut as int64: fidx = val["i"] as int64
+                        mut as int64: target_tidx = was3ParseInt(ht)
+                        mut as list of data: imps = mod["imports"]
+                        mut as int64: n_imp = 0
+                        mut as int64: ii = 1
+                        mut as int64: ftidx = -1
+                        infinite {
+                              route {
+                                    ii > stdCollectionLength(imps) ==> { break }
+                                    _ ==> {
+                                          mut as map: im = imps[ii]
+                                          route {
+                                                ("" + im["kind"]) == "func" ==> {
+                                                      route { n_imp == fidx ==> { ftidx = im["desc"]["type_idx"] as int64 } _ ==> {} }
+                                                      n_imp = n_imp + 1
+                                                }
+                                                _ ==> {}
+                                          }
+                                          ii = ii + 1
+                                    }
+                              }
+                        }
+                        mut as list of data: fns = mod["funcs"]
+                        route {
+                              ftidx < 0 and fidx >= n_imp and (fidx - n_imp + 1) <= stdCollectionLength(fns) ==> {
+                                    mut as map: fobj = fns[fidx - n_imp + 1]
+                                    ftidx = fobj["type_idx"] as int64
+                              }
+                              _ ==> {}
+                        }
+                        emit(nice, was3IsTypeIndexSubType(mod, ftidx, target_tidx), "ok")
+                  }
+                  vk == "gc" ==> {
+                        mut as map: objs = heap["objects"]
+                        mut as string: ok_id = "" + (val["i"] as int64)
+                        route {
+                              not stdMapContainsKey(objs, ok_id) ==> { emit(nice, false, "ok") }
+                              _ ==> {
+                                    mut as map: obj = objs[ok_id]
+                                    mut as string: okind = "" + obj["kind"]
+                                    mut as int64: otidx = obj["type_idx"] as int64
+                                    route {
+                                          ht == "struct" ==> { emit(nice, okind == "struct", "ok") }
+                                          ht == "array" ==> { emit(nice, okind == "array", "ok") }
+                                          ht == "none" ==> { emit(nice, false, "ok") }
+                                          _ ==> {
+                                                mut as int64: target_tidx = was3ParseInt(ht)
+                                                emit(nice, was3IsTypeIndexSubType(mod, otidx, target_tidx), "ok")
+                                          }
+                                    }
+                              }
+                        }
+                  }
+                  _ ==> { emit(nice, false, "ok") }
+            }
+      }
+
+      op was3GcMarkValue (as map: objs, as map: marked, as map: val) as map ==> {
+            mut as map: mk = marked
+            route {
+                  ("" + val["k"]) == "gc" ==> {
+                        mut as string: oid_s = "" + (val["i"] as int64)
+                        route {
+                              not stdMapContainsKey(mk, oid_s) and stdMapContainsKey(objs, oid_s) ==> {
+                                    mk[oid_s] = true
+                                    mut as map: obj = objs[oid_s]
+                                    mut as string: okind = "" + obj["kind"]
+                                    mut as list of data: children = []
+                                    route {
+                                          okind == "struct" ==> { children = obj["fields"] }
+                                          okind == "array" ==> { children = obj["elems"] }
+                                          _ ==> {}
+                                    }
+                                    mut as int64: i = 1
+                                    infinite {
+                                          route {
+                                                i > stdCollectionLength(children) ==> { break }
+                                                _ ==> {
+                                                      mut as map: ch_v = children[i]
+                                                      mk = was3GcMarkValue(objs, mk, ch_v)
+                                                      i = i + 1
+                                                }
+                                          }
+                                    }
+                              }
+                              _ ==> {}
+                        }
+                  }
+                  ("" + val["k"]) == "extern" ==> {
+                        mk = was3GcMarkValue(objs, mk, val["inner"])
+                  }
+                  _ ==> {}
+            }
+            emit(nice, mk, "ok")
+      }
+
+      op was3GcCollect (as map: heap, as list of data: roots) as map ==> {
+            mut as map: h = heap
+            mut as map: objs = h["objects"]
+            mut as map: marked = map{}
+            mut as int64: ri = 1
+            infinite {
+                  route {
+                        ri > stdCollectionLength(roots) ==> { break }
+                        _ ==> {
+                              mut as map: rv = roots[ri]
+                              marked = was3GcMarkValue(objs, marked, rv)
+                              ri = ri + 1
+                        }
+                  }
+            }
+            mut as map: new_objs = map{}
+            mut as int64: max_id = (h["next_id"] as int64) - 1
+            mut as int64: live = 0
+            mut as int64: id = 1
+            infinite {
+                  route {
+                        id > max_id ==> { break }
+                        _ ==> {
+                              mut as string: ks = "" + id
+                              route {
+                                    stdMapContainsKey(marked, ks) and stdMapContainsKey(objs, ks) ==> {
+                                          new_objs[ks] = objs[ks]
+                                          live = live + 1
+                                    }
+                                    _ ==> {}
+                              }
+                              id = id + 1
+                        }
+                  }
+            }
+            h["objects"] = new_objs
+            h["live_count"] = live
+            h["collections"] = (h["collections"] as int64) + 1
+            h["threshold"] = (live * 2) + 4096
+            emit(nice, h, "ok")
+      }
+}

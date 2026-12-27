@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaTeoriaDosNumerosAKS) {
-      println("==================================================")
-      println("  SciAlgo: AKS Polynomial Primality Test")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: AKS Polynomial Primality Test")
+   println("==================================================")
 
-      mut as int64: r = 5
-      mut as int64: congruencia_polinomial_ok = 1
+   mut as int64: r = 5
+   mut as int64: congruencia_polinomial_ok = 1
 
-      println("1. Ordem r encontrada no anel de polinomios: " + r)
-      println("2. Verificacao (x+a)^n == x^n + a (mod x^r - 1, n): " + congruencia_polinomial_ok)
-      println("3. AKS concluido com sucesso.")
+   println("1. Ordem r encontrada no anel de polinomios: " + r)
+   println("2. Verificacao (x+a)^n == x^n + a (mod x^r - 1, n): " + congruencia_polinomial_ok)
+   println("3. AKS concluido com sucesso.")
 }

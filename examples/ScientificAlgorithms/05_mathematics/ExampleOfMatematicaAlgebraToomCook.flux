@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaAlgebraToomCook) {
-      println("==================================================")
-      println("  SciAlgo: Toom-Cook (Toom-3) Multiplication")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Toom-Cook (Toom-3) Multiplication")
+   println("==================================================")
 
-      mut as int64: pontos_de_avaliacao = 5
-      mut as int64: grau = 2
+   mut as int64: pontos_de_avaliacao = 5
+   mut as int64: grau = 2
 
-      println("1. Divisao em polinomios de grau " + grau)
-      println("2. Multiplicacoes necessarias: " + pontos_de_avaliacao)
-      println("3. Toom-Cook concluido com sucesso.")
+   println("1. Divisao em polinomios de grau " + grau)
+   println("2. Multiplicacoes necessarias: " + pontos_de_avaliacao)
+   println("3. Toom-Cook concluido com sucesso.")
 }

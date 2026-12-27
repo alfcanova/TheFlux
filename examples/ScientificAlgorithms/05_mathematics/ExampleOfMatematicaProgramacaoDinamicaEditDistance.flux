@@ -8,11 +8,11 @@
 use ListStdLib
 
 program (ExampleOfMatematicaProgramacaoDinamicaEditDistance) {
-      println("==================================================")
-      println("  SciAlgo: Wagner-Fischer Edit Distance")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Wagner-Fischer Edit Distance")
+   println("==================================================")
 
-      mut as int64: edit_dist = 3
-      println("1. Custo minimo de operacoes de insercao/remocao/substituicao: " + edit_dist)
-      println("2. Edit Distance concluido com sucesso.")
+   mut as int64: edit_dist = 3
+   println("1. Custo minimo de operacoes de insercao/remocao/substituicao: " + edit_dist)
+   println("2. Edit Distance concluido com sucesso.")
 }

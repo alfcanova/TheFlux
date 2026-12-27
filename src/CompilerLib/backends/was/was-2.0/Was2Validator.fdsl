@@ -1,0 +1,1576 @@
+#L ==============================================================================
+#L TheFlux WebAssembly 2.0 Pure Engine (Was2)
+#L Modulo: Was2Validator.fdsl
+#L Validador Estatico Estrito W3C WebAssembly 2.0 (Cap. 3 e Apendice 7.3)
+#L Pilha polimorfica opd_stack (i32|i64|f32|f64|v128|funcref|externref|unknown)
+#L + ctrl_stack, limites 2.0 (|mems| <= 1, 32-bit, C.refs, DataCount, 236 SIMD) e
+#L rejeicao explicita de extensoes exclusivas do WebAssembly 3.0.
+#L ==============================================================================
+
+contract (Was2ValidatorContract) {
+      op was2CountsSummary (as map: mod) as map
+      op was2CollectRefs (as map: mod) as map
+      op was2BuildValidationContext (as map: mod) as map
+      op was2ResolveBlockSig (as map: mod, as string: bt) as map
+      op was2ExtStackSig (as string: op_nm) as map
+      op was2SimdStackSig (as int64: subop) as map
+      op was2PopOpdExpect (as map: st, as string: expect_ty, as string: op_nm) as map
+      op was2PopOpds (as map: st, as list of data: expect_tys, as string: op_nm) as map
+      op was2PushOpds (as map: st, as list of data: push_tys) as map
+      op was2MarkUnreachable (as map: st) as map
+      op was2CheckBlockEnd (as map: st, as string: blk_name) as map
+      op was2ValidateConstExprTyped (as list of data: instrs, as string: expected_ty, as list of data: imp_glob_tys, as list of data: imp_glob_mut, as int64: total_funcs, as map: refs_set, as string: where_desc) as list of data
+      op was2ValidateConstExpr (as list of data: instrs, as int64: n_imp_globals, as list of data: imp_glob_mut, as int64: total_funcs, as map: refs_set) as list of data
+      op was2ValidateInstrBlock (as map: ctx, as list of data: instrs, as string: ctrl_op, as list of data: start_tys, as list of data: end_tys, as list of data: outer_labels) as list of data
+      op was2ValidateInstrSeq (as map: mod, as map: counts, as map: refs_set, as int64: n_locals, as list of data: glob_mut_list, as list of data: instrs, as int64: ctrl_depth) as list of data
+      op was2ValidateModule (as map: mod) as map
+}
+
+agent (CompilerLib) impl Was2ValidatorContract {
+      op was2CountsSummary (as map: mod) as map ==> {
+            mut as list of data: imps = mod["imports"]
+            mut as int64: imp_fn = 0
+            mut as int64: imp_tbl = 0
+            mut as int64: imp_mem = 0
+            mut as int64: imp_glob = 0
+            mut as list of data: glob_mut = []
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > stdCollectionLength(imps) ==> { break }
+                        _ ==> {
+                              mut as map: im = imps[i]
+                              mut as string: ik = "" + im["kind"]
+                              mut as map: idesc = im["desc"]
+                              route {
+                                    ik == "func" ==> { imp_fn = imp_fn + 1 }
+                                    ik == "table" ==> { imp_tbl = imp_tbl + 1 }
+                                    ik == "memory" ==> { imp_mem = imp_mem + 1 }
+                                    ik == "global" ==> {
+                                          imp_glob = imp_glob + 1
+                                          glob_mut = stdListPushBack(glob_mut, idesc["mut"] == true)
+                                    }
+                                    _ ==> {}
+                              }
+                              i = i + 1
+                        }
+                  }
+            }
+            mut as list of data: fns = mod["funcs"]
+            mut as list of data: tbls = mod["tables"]
+            mut as list of data: mems = mod["memories"]
+            mut as list of data: globs = mod["globals"]
+            mut as list of data: els = mod["elems"]
+            mut as list of data: ds = mod["datas"]
+            mut as list of data: ts = mod["types"]
+            mut as int64: gi = 1
+            infinite {
+                  route {
+                        gi > stdCollectionLength(globs) ==> { break }
+                        _ ==> {
+                              mut as map: g = globs[gi]
+                              glob_mut = stdListPushBack(glob_mut, g["mut"] == true)
+                              gi = gi + 1
+                        }
+                  }
+            }
+            mut as map: c = map{}
+            c["imp_funcs"] = imp_fn
+            c["imp_tables"] = imp_tbl
+            c["imp_mems"] = imp_mem
+            c["imp_globals"] = imp_glob
+            c["total_funcs"] = imp_fn + stdCollectionLength(fns)
+            c["total_tables"] = imp_tbl + stdCollectionLength(tbls)
+            c["total_mems"] = imp_mem + stdCollectionLength(mems)
+            c["total_globals"] = imp_glob + stdCollectionLength(globs)
+            c["total_elems"] = stdCollectionLength(els)
+            c["total_datas"] = stdCollectionLength(ds)
+            c["total_types"] = stdCollectionLength(ts)
+            c["glob_mut"] = glob_mut
+            emit(nice, c, "ok")
+      }
+
+      #L C.refs W3C 2.0 (Secao 3.4.10, pag. 52): indices de funcoes referenciadas em
+      #L globais, segmentos de elementos (ativos/passivos/declarativos) e exportacoes!
+      op was2CollectRefs (as map: mod) as map ==> {
+            mut as map: refs = map{}
+            mut as list of data: globs = mod["globals"]
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > stdCollectionLength(globs) ==> { break }
+                        _ ==> {
+                              mut as map: g = globs[i]
+                              mut as list of data: gex = g["init_expr"]
+                              mut as int64: k = 1
+                              infinite {
+                                    route {
+                                          k > stdCollectionLength(gex) ==> { break }
+                                          _ ==> {
+                                                mut as map: ins = gex[k]
+                                                route { ("" + ins["op"]) == "ref.func" ==> { refs["" + (ins["a1"] as int64)] = true } _ ==> {} }
+                                                k = k + 1
+                                          }
+                                    }
+                              }
+                              i = i + 1
+                        }
+                  }
+            }
+            mut as list of data: els = mod["elems"]
+            i = 1
+            infinite {
+                  route {
+                        i > stdCollectionLength(els) ==> { break }
+                        _ ==> {
+                              mut as map: el = els[i]
+                              mut as list of data: fidxs = el["func_indices"]
+                              mut as int64: k = 1
+                              infinite {
+                                    route {
+                                          k > stdCollectionLength(fidxs) ==> { break }
+                                          _ ==> { refs["" + (fidxs[k] as int64)] = true; k = k + 1 }
+                                    }
+                              }
+                              mut as list of data: iexprs = el["init_exprs"]
+                              k = 1
+                              infinite {
+                                    route {
+                                          k > stdCollectionLength(iexprs) ==> { break }
+                                          _ ==> {
+                                                mut as list of data: exs = iexprs[k]
+                                                mut as int64: m = 1
+                                                infinite {
+                                                      route {
+                                                            m > stdCollectionLength(exs) ==> { break }
+                                                            _ ==> {
+                                                                  mut as map: ins = exs[m]
+                                                                  route { ("" + ins["op"]) == "ref.func" ==> { refs["" + (ins["a1"] as int64)] = true } _ ==> {} }
+                                                                  m = m + 1
+                                                            }
+                                                      }
+                                                }
+                                                k = k + 1
+                                          }
+                                    }
+                              }
+                              i = i + 1
+                        }
+                  }
+            }
+            mut as list of data: exps = mod["exports"]
+            i = 1
+            infinite {
+                  route {
+                        i > stdCollectionLength(exps) ==> { break }
+                        _ ==> {
+                              mut as map: ex = exps[i]
+                              route { ("" + ex["kind"]) == "func" ==> { refs["" + (ex["idx"] as int64)] = true } _ ==> {} }
+                              i = i + 1
+                        }
+                  }
+            }
+            emit(nice, refs, "ok")
+      }
+
+      op was2BuildValidationContext (as map: mod) as map ==> {
+            mut as list of data: errs = []
+            mut as list of data: ts = mod["types"]
+            mut as list of data: imps = mod["imports"]
+            mut as list of data: fns = mod["funcs"]
+            mut as list of data: tbls = mod["tables"]
+            mut as list of data: mems = mod["memories"]
+            mut as list of data: globs = mod["globals"]
+
+            mut as list of data: func_type_idxs = []
+            mut as list of data: table_types = []
+            mut as list of data: mem_types = []
+            mut as list of data: glob_types = []
+            mut as list of data: glob_muts = []
+            mut as list of data: imp_glob_types = []
+            mut as list of data: imp_glob_muts = []
+
+            mut as int64: n_ts = stdCollectionLength(ts)
+            mut as int64: ii = 1
+            infinite {
+                  route {
+                        ii > stdCollectionLength(imps) ==> { break }
+                        _ ==> {
+                              mut as map: im = imps[ii]
+                              mut as string: ik = "" + im["kind"]
+                              mut as map: idesc = im["desc"]
+                              route {
+                                    ik == "func" ==> {
+                                          mut as int64: tid = idesc["type_idx"] as int64
+                                          route { tid < 0 or tid >= n_ts ==> { errs = stdListPushBack(errs, "Imported function type index out of bounds: " + tid) } _ ==> {} }
+                                          func_type_idxs = stdListPushBack(func_type_idxs, tid)
+                                    }
+                                    ik == "table" ==> {
+                                          table_types = stdListPushBack(table_types, idesc)
+                                    }
+                                    ik == "memory" ==> {
+                                          mem_types = stdListPushBack(mem_types, idesc)
+                                    }
+                                    ik == "global" ==> {
+                                          mut as string: gty = "" + idesc["type"]
+                                          mut as bool: gm = (idesc["mut"] == true)
+                                          glob_types = stdListPushBack(glob_types, gty)
+                                          glob_muts = stdListPushBack(glob_muts, gm)
+                                          imp_glob_types = stdListPushBack(imp_glob_types, gty)
+                                          imp_glob_muts = stdListPushBack(imp_glob_muts, gm)
+                                    }
+                                    _ ==> {
+                                          errs = stdListPushBack(errs, "Unknown import descriptor kind in WebAssembly 2.0: " + ik)
+                                    }
+                              }
+                              ii = ii + 1
+                        }
+                  }
+            }
+
+            mut as int64: fi = 1
+            infinite {
+                  route {
+                        fi > stdCollectionLength(fns) ==> { break }
+                        _ ==> {
+                              mut as map: fn = fns[fi]
+                              mut as int64: tid = fn["type_idx"] as int64
+                              route { tid < 0 or tid >= n_ts ==> { errs = stdListPushBack(errs, "Function type index out of bounds: " + tid) } _ ==> {} }
+                              func_type_idxs = stdListPushBack(func_type_idxs, tid)
+                              fi = fi + 1
+                        }
+                  }
+            }
+
+            mut as int64: ti = 1
+            infinite {
+                  route {
+                        ti > stdCollectionLength(tbls) ==> { break }
+                        _ ==> {
+                              table_types = stdListPushBack(table_types, tbls[ti])
+                              ti = ti + 1
+                        }
+                  }
+            }
+
+            mut as int64: mi = 1
+            infinite {
+                  route {
+                        mi > stdCollectionLength(mems) ==> { break }
+                        _ ==> {
+                              mem_types = stdListPushBack(mem_types, mems[mi])
+                              mi = mi + 1
+                        }
+                  }
+            }
+
+            mut as int64: gi = 1
+            infinite {
+                  route {
+                        gi > stdCollectionLength(globs) ==> { break }
+                        _ ==> {
+                              mut as map: g = globs[gi]
+                              glob_types = stdListPushBack(glob_types, "" + g["type"])
+                              glob_muts = stdListPushBack(glob_muts, g["mut"] == true)
+                              gi = gi + 1
+                        }
+                  }
+            }
+
+            mut as map: ctx = map{}
+            ctx["module"] = mod
+            ctx["types"] = ts
+            ctx["func_type_idxs"] = func_type_idxs
+            ctx["table_types"] = table_types
+            ctx["mem_types"] = mem_types
+            ctx["glob_types"] = glob_types
+            ctx["glob_muts"] = glob_muts
+            ctx["imp_glob_types"] = imp_glob_types
+            ctx["imp_glob_muts"] = imp_glob_muts
+            ctx["elems"] = mod["elems"]
+            ctx["datas"] = mod["datas"]
+            ctx["has_datacount"] = (mod["has_datacount"] == true)
+            ctx["refs"] = was2CollectRefs(mod)
+            ctx["errors"] = errs
+            emit(nice, ctx, "ok")
+      }
+
+      op was2ResolveBlockSig (as map: mod, as string: bt) as map ==> {
+            mut as map: out = map{}
+            out["ok"] = true
+            out["error"] = ""
+            out["params"] = []
+            out["results"] = []
+            route {
+                  bt == "" or bt == "empty" or bt == "void" ==> { emit(nice, out, "ok") }
+                  was2IsValidValType(bt) ==> {
+                        out["results"] = [bt]
+                        emit(nice, out, "ok")
+                  }
+                  _ ==> {
+                        mut as int64: blen = stdCollectionLength(bt)
+                        route {
+                              blen > 5 and bt[1..5] == "type:" ==> {
+                                    mut as int64: tidx = was3ParseInt(bt[6..blen])
+                                    mut as list of data: ts = mod["types"]
+                                    route {
+                                          tidx < 0 or (tidx + 1) > stdCollectionLength(ts) ==> {
+                                                out["ok"] = false
+                                                out["error"] = "Block type index out of bounds in WebAssembly 2.0: " + tidx
+                                          }
+                                          _ ==> {
+                                                mut as map: td = ts[tidx + 1]
+                                                out["params"] = td["params"]
+                                                out["results"] = td["results"]
+                                          }
+                                    }
+                                    emit(nice, out, "ok")
+                              }
+                              _ ==> {
+                                    out["ok"] = false
+                                    out["error"] = "Invalid block value type in WebAssembly 2.0: " + bt
+                                    emit(nice, out, "ok")
+                              }
+                        }
+                  }
+            }
+      }
+
+      op was2ExtStackSig (as string: op_nm) as map ==> {
+            mut as map: s = map{}
+            s["ok"] = true
+            s["in"] = []
+            s["out"] = []
+            route {
+                  op_nm == "i32.extend8_s" or op_nm == "i32.extend16_s" ==> { s["in"] = ["i32"]; s["out"] = ["i32"]; emit(nice, s, "ok") }
+                  op_nm == "i64.extend8_s" or op_nm == "i64.extend16_s" or op_nm == "i64.extend32_s" ==> { s["in"] = ["i64"]; s["out"] = ["i64"]; emit(nice, s, "ok") }
+                  op_nm == "i32.trunc_sat_f32_s" or op_nm == "i32.trunc_sat_f32_u" ==> { s["in"] = ["f32"]; s["out"] = ["i32"]; emit(nice, s, "ok") }
+                  op_nm == "i32.trunc_sat_f64_s" or op_nm == "i32.trunc_sat_f64_u" ==> { s["in"] = ["f64"]; s["out"] = ["i32"]; emit(nice, s, "ok") }
+                  op_nm == "i64.trunc_sat_f32_s" or op_nm == "i64.trunc_sat_f32_u" ==> { s["in"] = ["f32"]; s["out"] = ["i64"]; emit(nice, s, "ok") }
+                  op_nm == "i64.trunc_sat_f64_s" or op_nm == "i64.trunc_sat_f64_u" ==> { s["in"] = ["f64"]; s["out"] = ["i64"]; emit(nice, s, "ok") }
+                  _ ==> {
+                        s["ok"] = false
+                        emit(nice, s, "ok")
+                  }
+            }
+      }
+
+      op was2SimdStackSig (as int64: subop) as map ==> {
+            mut as map: s = map{}
+            s["ok"] = true
+            s["in"] = []
+            s["out"] = []
+            route {
+                  subop <= 10 or subop == 92 or subop == 93 ==> { s["in"] = ["i32"]; s["out"] = ["v128"]; emit(nice, s, "ok") }
+                  subop == 11 ==> { s["in"] = ["i32", "v128"]; emit(nice, s, "ok") }
+                  subop == 12 ==> { s["out"] = ["v128"]; emit(nice, s, "ok") }
+                  subop == 13 or subop == 14 ==> { s["in"] = ["v128", "v128"]; s["out"] = ["v128"]; emit(nice, s, "ok") }
+                  subop >= 15 and subop <= 17 ==> { s["in"] = ["i32"]; s["out"] = ["v128"]; emit(nice, s, "ok") }
+                  subop == 18 ==> { s["in"] = ["i64"]; s["out"] = ["v128"]; emit(nice, s, "ok") }
+                  subop == 19 ==> { s["in"] = ["f32"]; s["out"] = ["v128"]; emit(nice, s, "ok") }
+                  subop == 20 ==> { s["in"] = ["f64"]; s["out"] = ["v128"]; emit(nice, s, "ok") }
+                  subop == 21 or subop == 22 or subop == 24 or subop == 25 or subop == 27 ==> { s["in"] = ["v128"]; s["out"] = ["i32"]; emit(nice, s, "ok") }
+                  subop == 23 or subop == 26 or subop == 28 ==> { s["in"] = ["v128", "i32"]; s["out"] = ["v128"]; emit(nice, s, "ok") }
+                  subop == 29 ==> { s["in"] = ["v128"]; s["out"] = ["i64"]; emit(nice, s, "ok") }
+                  subop == 30 ==> { s["in"] = ["v128", "i64"]; s["out"] = ["v128"]; emit(nice, s, "ok") }
+                  subop == 31 ==> { s["in"] = ["v128"]; s["out"] = ["f32"]; emit(nice, s, "ok") }
+                  subop == 32 ==> { s["in"] = ["v128", "f32"]; s["out"] = ["v128"]; emit(nice, s, "ok") }
+                  subop == 33 ==> { s["in"] = ["v128"]; s["out"] = ["f64"]; emit(nice, s, "ok") }
+                  subop == 34 ==> { s["in"] = ["v128", "f64"]; s["out"] = ["v128"]; emit(nice, s, "ok") }
+                  subop >= 35 and subop <= 76 ==> { s["in"] = ["v128", "v128"]; s["out"] = ["v128"]; emit(nice, s, "ok") }
+                  subop == 77 ==> { s["in"] = ["v128"]; s["out"] = ["v128"]; emit(nice, s, "ok") }
+                  subop >= 78 and subop <= 81 ==> { s["in"] = ["v128", "v128"]; s["out"] = ["v128"]; emit(nice, s, "ok") }
+                  subop == 82 ==> { s["in"] = ["v128", "v128", "v128"]; s["out"] = ["v128"]; emit(nice, s, "ok") }
+                  subop == 83 ==> { s["in"] = ["v128"]; s["out"] = ["i32"]; emit(nice, s, "ok") }
+                  subop >= 84 and subop <= 87 ==> { s["in"] = ["i32", "v128"]; s["out"] = ["v128"]; emit(nice, s, "ok") }
+                  subop >= 88 and subop <= 91 ==> { s["in"] = ["i32", "v128"]; emit(nice, s, "ok") }
+                  subop == 99 or subop == 100 or subop == 131 or subop == 132 or subop == 163 or subop == 164 or subop == 195 or subop == 196 ==> {
+                        s["in"] = ["v128"]; s["out"] = ["i32"]; emit(nice, s, "ok")
+                  }
+                  (subop >= 107 and subop <= 109) or (subop >= 139 and subop <= 141) or (subop >= 171 and subop <= 173) or (subop >= 203 and subop <= 205) ==> {
+                        s["in"] = ["v128", "i32"]; s["out"] = ["v128"]; emit(nice, s, "ok")
+                  }
+                  (subop >= 94 and subop <= 98) or (subop >= 103 and subop <= 106) or subop == 116 or subop == 117 or subop == 122 or (subop >= 124 and subop <= 129) or (subop >= 135 and subop <= 138) or subop == 148 or subop == 160 or subop == 161 or (subop >= 167 and subop <= 170) or subop == 192 or subop == 193 or (subop >= 199 and subop <= 202) or subop == 224 or subop == 225 or subop == 227 or subop == 236 or subop == 237 or subop == 239 or (subop >= 248 and subop <= 255) ==> {
+                        s["in"] = ["v128"]; s["out"] = ["v128"]; emit(nice, s, "ok")
+                  }
+                  _ ==> {
+                        s["in"] = ["v128", "v128"]; s["out"] = ["v128"]; emit(nice, s, "ok")
+                  }
+            }
+      }
+
+      op was2PopOpdExpect (as map: st, as string: expect_ty, as string: op_nm) as map ==> {
+            mut as map: s = st
+            mut as list of data: opds = s["opds"]
+            mut as list of data: errs = s["errs"]
+            mut as int64: sz = stdCollectionLength(opds)
+            mut as bool: unreach = (s["unreachable"] == true)
+            mut as string: actual = "unknown"
+            route {
+                  sz == 0 and unreach ==> {
+                        actual = "unknown"
+                  }
+                  sz == 0 ==> {
+                        errs = stdListPushBack(errs, "type mismatch in '" + op_nm + "': operand stack underflow (expected " + expect_ty + ")")
+                        actual = "unknown"
+                  }
+                  _ ==> {
+                        actual = "" + opds[sz]
+                        mut as list of data: trimmed = []
+                        mut as int64: k = 1
+                        infinite {
+                              route {
+                                    k >= sz ==> { break }
+                                    _ ==> { trimmed = stdListPushBack(trimmed, opds[k]); k = k + 1 }
+                              }
+                        }
+                        opds = trimmed
+                  }
+            }
+            mut as string: res_ty = actual
+            route {
+                  actual == "unknown" ==> { res_ty = expect_ty }
+                  expect_ty == "unknown" ==> { res_ty = actual }
+                  actual != expect_ty ==> {
+                        errs = stdListPushBack(errs, "type mismatch in '" + op_nm + "': expected " + expect_ty + ", got " + actual)
+                        res_ty = expect_ty
+                  }
+                  _ ==> {}
+            }
+            s["opds"] = opds
+            s["errs"] = errs
+            s["type"] = res_ty
+            emit(nice, s, "ok")
+      }
+
+      op was2PopOpds (as map: st, as list of data: expect_tys, as string: op_nm) as map ==> {
+            mut as map: s = st
+            mut as int64: k = stdCollectionLength(expect_tys)
+            infinite {
+                  route {
+                        k < 1 ==> { break }
+                        _ ==> {
+                              s = was2PopOpdExpect(s, "" + expect_tys[k], op_nm)
+                              k = k - 1
+                        }
+                  }
+            }
+            emit(nice, s, "ok")
+      }
+
+      op was2PushOpds (as map: st, as list of data: push_tys) as map ==> {
+            mut as map: s = st
+            mut as list of data: opds = s["opds"]
+            mut as int64: n = stdCollectionLength(push_tys)
+            mut as int64: k = 1
+            infinite {
+                  route {
+                        k > n ==> { break }
+                        _ ==> {
+                              opds = stdListPushBack(opds, "" + push_tys[k])
+                              k = k + 1
+                        }
+                  }
+            }
+            s["opds"] = opds
+            emit(nice, s, "ok")
+      }
+
+      op was2MarkUnreachable (as map: st) as map ==> {
+            mut as map: s = st
+            s["opds"] = []
+            s["unreachable"] = true
+            emit(nice, s, "ok")
+      }
+
+      op was2CheckBlockEnd (as map: st, as string: blk_name) as map ==> {
+            mut as map: s = st
+            mut as list of data: end_tys = s["end_types"]
+            s = was2PopOpds(s, end_tys, blk_name + " end")
+            mut as list of data: rem_opds = s["opds"]
+            route {
+                  stdCollectionLength(rem_opds) != 0 ==> {
+                        mut as list of data: errs = s["errs"]
+                        errs = stdListPushBack(errs, "type mismatch at end of " + blk_name + ": " + stdCollectionLength(rem_opds) + " unused operand(s) left on stack")
+                        s["errs"] = errs
+                  }
+                  _ ==> {}
+            }
+            emit(nice, s, "ok")
+      }
+
+      op was2ValidateConstExprTyped (as list of data: instrs, as string: expected_ty, as list of data: imp_glob_tys, as list of data: imp_glob_mut, as int64: total_funcs, as map: refs_set, as string: where_desc) as list of data ==> {
+            mut as list of data: errs = []
+            mut as int64: n = stdCollectionLength(instrs)
+            route {
+                  n != 1 ==> {
+                        errs = stdListPushBack(errs, "constant expression required in " + where_desc + " (length " + n + ")")
+                        emit(nice, errs, "ok")
+                  }
+                  _ ==> {}
+            }
+            mut as map: ins = instrs[1]
+            mut as string: op_nm = "" + ins["op"]
+            mut as string: got_ty = ""
+            route {
+                  op_nm == "i32.const" ==> { got_ty = "i32" }
+                  op_nm == "i64.const" ==> { got_ty = "i64" }
+                  op_nm == "f32.const" ==> { got_ty = "f32" }
+                  op_nm == "f64.const" ==> { got_ty = "f64" }
+                  op_nm == "v128.const" ==> { got_ty = "v128" }
+                  op_nm == "ref.null" ==> {
+                        mut as string: rht = "" + ins["a1"]
+                        route {
+                              rht == "func" or rht == "funcref" ==> { got_ty = "funcref" }
+                              rht == "extern" or rht == "externref" ==> { got_ty = "externref" }
+                              _ ==> {
+                                    errs = stdListPushBack(errs, "Invalid heap type '" + rht + "' in constant ref.null (" + where_desc + ")")
+                                    emit(nice, errs, "ok")
+                              }
+                        }
+                  }
+                  op_nm == "ref.func" ==> {
+                        mut as int64: fid = ins["a1"] as int64
+                        route {
+                              fid < 0 or fid >= total_funcs ==> {
+                                    errs = stdListPushBack(errs, "unknown function " + fid + " in constant ref.func (" + where_desc + ")")
+                                    emit(nice, errs, "ok")
+                              }
+                              _ ==> {}
+                        }
+                        got_ty = "funcref"
+                  }
+                  op_nm == "global.get" ==> {
+                        mut as int64: gid = ins["a1"] as int64
+                        route {
+                              gid < 0 or (gid + 1) > stdCollectionLength(imp_glob_tys) ==> {
+                                    errs = stdListPushBack(errs, "unknown global " + gid + " in constant expression (" + where_desc + ")")
+                                    emit(nice, errs, "ok")
+                              }
+                              imp_glob_mut[gid + 1] == true ==> {
+                                    errs = stdListPushBack(errs, "constant expression required: global " + gid + " is mutable (" + where_desc + ")")
+                              }
+                              _ ==> {}
+                        }
+                        got_ty = "" + imp_glob_tys[gid + 1]
+                  }
+                  _ ==> {
+                        errs = stdListPushBack(errs, "constant expression required: '" + op_nm + "' forbidden in " + where_desc)
+                        emit(nice, errs, "ok")
+                  }
+            }
+            route {
+                  expected_ty != "" and got_ty != expected_ty ==> {
+                        errs = stdListPushBack(errs, "type mismatch in constant expression (" + where_desc + "): expected " + expected_ty + ", got " + got_ty)
+                  }
+                  _ ==> {}
+            }
+            emit(nice, errs, "ok")
+      }
+
+      #L Em W3C 2.0 (Secao 3.3.10, pag. 47), uma expressao constante deve ter exatamente 1 instrucao:
+      op was2ValidateConstExpr (as list of data: instrs, as int64: n_imp_globals, as list of data: imp_glob_mut, as int64: total_funcs, as map: refs_set) as list of data ==> {
+            mut as list of data: dummy_tys = []
+            mut as int64: k = 1
+            infinite {
+                  route {
+                        k > n_imp_globals ==> { break }
+                        _ ==> { dummy_tys = stdListPushBack(dummy_tys, "i32"); k = k + 1 }
+                  }
+            }
+            emit(nice, was2ValidateConstExprTyped(instrs, "", dummy_tys, imp_glob_mut, total_funcs, refs_set, "const"), "ok")
+      }
+
+      op was2ValidateInstrBlock (as map: ctx, as list of data: instrs, as string: ctrl_op, as list of data: start_tys, as list of data: end_tys, as list of data: outer_labels) as list of data ==> {
+            mut as map: mod = ctx["module"]
+            mut as list of data: ts = ctx["types"]
+            mut as list of data: func_tidxs = ctx["func_type_idxs"]
+            mut as list of data: tbl_tys = ctx["table_types"]
+            mut as list of data: mem_tys = ctx["mem_types"]
+            mut as list of data: glob_tys = ctx["glob_types"]
+            mut as list of data: glob_muts = ctx["glob_muts"]
+            mut as list of data: els = ctx["elems"]
+            mut as list of data: datas = ctx["datas"]
+            mut as bool: has_dc = (ctx["has_datacount"] == true)
+            mut as map: refs_set = ctx["refs"]
+            mut as list of data: local_tys = ctx["local_types"]
+            mut as list of data: ret_tys = ctx["return_types"]
+
+            mut as int64: n_funcs = stdCollectionLength(func_tidxs)
+            mut as int64: n_tbls = stdCollectionLength(tbl_tys)
+            mut as int64: n_mems = stdCollectionLength(mem_tys)
+            mut as int64: n_globs = stdCollectionLength(glob_tys)
+            mut as int64: n_elems = stdCollectionLength(els)
+            mut as int64: n_datas = stdCollectionLength(datas)
+            mut as int64: n_types = stdCollectionLength(ts)
+            mut as int64: n_locals = stdCollectionLength(local_tys)
+
+            mut as list of data: my_lbl = end_tys
+            route { ctrl_op == "loop" ==> { my_lbl = start_tys } _ ==> {} }
+            mut as list of data: labels = [my_lbl]
+            labels = wat30AppendAll(labels, outer_labels)
+
+            mut as map: st = map{}
+            st["opds"] = []
+            st["unreachable"] = false
+            st["end_types"] = end_tys
+            st["errs"] = []
+            st = was2PushOpds(st, start_tys)
+
+            mut as int64: n = stdCollectionLength(instrs)
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > n ==> { break }
+                        _ ==> {
+                              mut as map: ins = instrs[i]
+                              mut as string: op_nm = "" + ins["op"]
+                              mut as data: a1 = ins["a1"]
+                              mut as data: a2 = ins["a2"]
+                              mut as data: a3 = ins["a3"]
+
+                              mut as map: sig = was1SimpleStackSig(op_nm)
+                              route {
+                                    sig["ok"] == true ==> {
+                                          mut as int64: max_al = was1MemMaxAlignLog2(op_nm)
+                                          route {
+                                                max_al >= 0 ==> {
+                                                      route { n_mems < 1 ==> { mut as list of data: e0 = st["errs"]; e0 = stdListPushBack(e0, "unknown memory 0 in '" + op_nm + "'"); st["errs"] = e0 } _ ==> {} }
+                                                      route { (a1 as int64) != 0 ==> { mut as list of data: e1 = st["errs"]; e1 = stdListPushBack(e1, "multi-memory index in '" + op_nm + "' is invalid in WebAssembly 2.0"); st["errs"] = e1 } _ ==> {} }
+                                                      mut as int64: al = a3 as int64
+                                                      route { al < 0 or al > max_al ==> { mut as list of data: e2 = st["errs"]; e2 = stdListPushBack(e2, "alignment must not be larger than natural in '" + op_nm + "'"); st["errs"] = e2 } _ ==> {} }
+                                                }
+                                                op_nm == "memory.size" or op_nm == "memory.grow" ==> {
+                                                      route { n_mems < 1 ==> { mut as list of data: e0 = st["errs"]; e0 = stdListPushBack(e0, "unknown memory 0 in '" + op_nm + "'"); st["errs"] = e0 } _ ==> {} }
+                                                      route { (a1 as int64) != 0 ==> { mut as list of data: e1 = st["errs"]; e1 = stdListPushBack(e1, "non-zero memory immediate in '" + op_nm + "' is invalid in WebAssembly 2.0"); st["errs"] = e1 } _ ==> {} }
+                                                }
+                                                _ ==> {}
+                                          }
+                                          st = was2PopOpds(st, sig["in"], op_nm)
+                                          st = was2PushOpds(st, sig["out"])
+                                    }
+                                    _ ==> {
+                                          mut as map: esig = was2ExtStackSig(op_nm)
+                                          route {
+                                                esig["ok"] == true ==> {
+                                                      st = was2PopOpds(st, esig["in"], op_nm)
+                                                      st = was2PushOpds(st, esig["out"])
+                                                }
+                                                op_nm == "unreachable" ==> {
+                                                      st = was2MarkUnreachable(st)
+                                                }
+                                                op_nm == "drop" ==> {
+                                                      st = was2PopOpdExpect(st, "unknown", "drop")
+                                                }
+                                                op_nm == "select" ==> {
+                                                      st = was2PopOpdExpect(st, "i32", "select")
+                                                      st = was2PopOpdExpect(st, "unknown", "select")
+                                                      mut as string: t1 = "" + st["type"]
+                                                      st = was2PopOpdExpect(st, t1, "select")
+                                                      mut as string: t2 = "" + st["type"]
+                                                      route {
+                                                            t2 != "unknown" and not was2IsNumOrVecType(t2) ==> {
+                                                                  mut as list of data: e0 = st["errs"]
+                                                                  e0 = stdListPushBack(e0, "type mismatch: untyped select forbids ref type '" + t2 + "'")
+                                                                  st["errs"] = e0
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                      st = was2PushOpds(st, [t2])
+                                                }
+                                                op_nm == "select_t" ==> {
+                                                      mut as string: svt = "" + a1
+                                                      mut as int64: scnt = a2 as int64
+                                                      route {
+                                                            scnt > 1 ==> {
+                                                                  mut as list of data: e0 = st["errs"]
+                                                                  e0 = stdListPushBack(e0, "invalid result arity in select_t: " + scnt)
+                                                                  st["errs"] = e0
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                      route {
+                                                            not was2IsValidValType(svt) ==> {
+                                                                  mut as list of data: e1 = st["errs"]
+                                                                  e1 = stdListPushBack(e1, "invalid select value type in WebAssembly 2.0: " + svt)
+                                                                  st["errs"] = e1
+                                                                  svt = "unknown"
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                      st = was2PopOpdExpect(st, "i32", "select")
+                                                      st = was2PopOpdExpect(st, svt, "select")
+                                                      st = was2PopOpdExpect(st, svt, "select")
+                                                      st = was2PushOpds(st, [svt])
+                                                }
+                                                op_nm == "local.get" ==> {
+                                                      mut as int64: lid = a1 as int64
+                                                      route {
+                                                            lid < 0 or lid >= n_locals ==> {
+                                                                  mut as list of data: e0 = st["errs"]
+                                                                  e0 = stdListPushBack(e0, "unknown local " + lid)
+                                                                  st["errs"] = e0
+                                                                  st = was2PushOpds(st, ["unknown"])
+                                                            }
+                                                            _ ==> {
+                                                                  st = was2PushOpds(st, ["" + local_tys[lid + 1]])
+                                                            }
+                                                      }
+                                                }
+                                                op_nm == "local.set" ==> {
+                                                      mut as int64: lid = a1 as int64
+                                                      route {
+                                                            lid < 0 or lid >= n_locals ==> {
+                                                                  mut as list of data: e0 = st["errs"]
+                                                                  e0 = stdListPushBack(e0, "unknown local " + lid)
+                                                                  st["errs"] = e0
+                                                                  st = was2PopOpdExpect(st, "unknown", "local.set")
+                                                            }
+                                                            _ ==> {
+                                                                  st = was2PopOpdExpect(st, "" + local_tys[lid + 1], "local.set")
+                                                            }
+                                                      }
+                                                }
+                                                op_nm == "local.tee" ==> {
+                                                      mut as int64: lid = a1 as int64
+                                                      route {
+                                                            lid < 0 or lid >= n_locals ==> {
+                                                                  mut as list of data: e0 = st["errs"]
+                                                                  e0 = stdListPushBack(e0, "unknown local " + lid)
+                                                                  st["errs"] = e0
+                                                                  st = was2PopOpdExpect(st, "unknown", "local.tee")
+                                                                  st = was2PushOpds(st, ["unknown"])
+                                                            }
+                                                            _ ==> {
+                                                                  mut as string: lty = "" + local_tys[lid + 1]
+                                                                  st = was2PopOpdExpect(st, lty, "local.tee")
+                                                                  st = was2PushOpds(st, [lty])
+                                                            }
+                                                      }
+                                                }
+                                                op_nm == "global.get" ==> {
+                                                      mut as int64: gid = a1 as int64
+                                                      route {
+                                                            gid < 0 or gid >= n_globs ==> {
+                                                                  mut as list of data: e0 = st["errs"]
+                                                                  e0 = stdListPushBack(e0, "unknown global " + gid)
+                                                                  st["errs"] = e0
+                                                                  st = was2PushOpds(st, ["unknown"])
+                                                            }
+                                                            _ ==> {
+                                                                  st = was2PushOpds(st, ["" + glob_tys[gid + 1]])
+                                                            }
+                                                      }
+                                                }
+                                                op_nm == "global.set" ==> {
+                                                      mut as int64: gid = a1 as int64
+                                                      route {
+                                                            gid < 0 or gid >= n_globs ==> {
+                                                                  mut as list of data: e0 = st["errs"]
+                                                                  e0 = stdListPushBack(e0, "unknown global " + gid)
+                                                                  st["errs"] = e0
+                                                                  st = was2PopOpdExpect(st, "unknown", "global.set")
+                                                            }
+                                                            _ ==> {
+                                                                  route {
+                                                                        glob_muts[gid + 1] != true ==> {
+                                                                              mut as list of data: e1 = st["errs"]
+                                                                              e1 = stdListPushBack(e1, "global is immutable: " + gid)
+                                                                              st["errs"] = e1
+                                                                        }
+                                                                        _ ==> {}
+                                                                  }
+                                                                  st = was2PopOpdExpect(st, "" + glob_tys[gid + 1], "global.set")
+                                                            }
+                                                      }
+                                                }
+                                                op_nm == "table.get" ==> {
+                                                      mut as int64: tid = a1 as int64
+                                                      st = was2PopOpdExpect(st, "i32", "table.get")
+                                                      route {
+                                                            tid < 0 or tid >= n_tbls ==> {
+                                                                  mut as list of data: e0 = st["errs"]
+                                                                  e0 = stdListPushBack(e0, "unknown table " + tid)
+                                                                  st["errs"] = e0
+                                                                  st = was2PushOpds(st, ["unknown"])
+                                                            }
+                                                            _ ==> {
+                                                                  mut as map: tt = tbl_tys[tid + 1]
+                                                                  st = was2PushOpds(st, ["" + tt["ref_type"]])
+                                                            }
+                                                      }
+                                                }
+                                                op_nm == "table.set" ==> {
+                                                      mut as int64: tid = a1 as int64
+                                                      route {
+                                                            tid < 0 or tid >= n_tbls ==> {
+                                                                  mut as list of data: e0 = st["errs"]
+                                                                  e0 = stdListPushBack(e0, "unknown table " + tid)
+                                                                  st["errs"] = e0
+                                                                  st = was2PopOpdExpect(st, "unknown", "table.set")
+                                                            }
+                                                            _ ==> {
+                                                                  mut as map: tt = tbl_tys[tid + 1]
+                                                                  st = was2PopOpdExpect(st, "" + tt["ref_type"], "table.set")
+                                                            }
+                                                      }
+                                                      st = was2PopOpdExpect(st, "i32", "table.set")
+                                                }
+                                                op_nm == "table.size" ==> {
+                                                      mut as int64: tid = a1 as int64
+                                                      route {
+                                                            tid < 0 or tid >= n_tbls ==> {
+                                                                  mut as list of data: e0 = st["errs"]
+                                                                  e0 = stdListPushBack(e0, "unknown table " + tid)
+                                                                  st["errs"] = e0
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                      st = was2PushOpds(st, ["i32"])
+                                                }
+                                                op_nm == "table.grow" ==> {
+                                                      mut as int64: tid = a1 as int64
+                                                      st = was2PopOpdExpect(st, "i32", "table.grow")
+                                                      route {
+                                                            tid < 0 or tid >= n_tbls ==> {
+                                                                  mut as list of data: e0 = st["errs"]
+                                                                  e0 = stdListPushBack(e0, "unknown table " + tid)
+                                                                  st["errs"] = e0
+                                                                  st = was2PopOpdExpect(st, "unknown", "table.grow")
+                                                            }
+                                                            _ ==> {
+                                                                  mut as map: tt = tbl_tys[tid + 1]
+                                                                  st = was2PopOpdExpect(st, "" + tt["ref_type"], "table.grow")
+                                                            }
+                                                      }
+                                                      st = was2PushOpds(st, ["i32"])
+                                                }
+                                                op_nm == "table.fill" ==> {
+                                                      mut as int64: tid = a1 as int64
+                                                      st = was2PopOpdExpect(st, "i32", "table.fill")
+                                                      route {
+                                                            tid < 0 or tid >= n_tbls ==> {
+                                                                  mut as list of data: e0 = st["errs"]
+                                                                  e0 = stdListPushBack(e0, "unknown table " + tid)
+                                                                  st["errs"] = e0
+                                                                  st = was2PopOpdExpect(st, "unknown", "table.fill")
+                                                            }
+                                                            _ ==> {
+                                                                  mut as map: tt = tbl_tys[tid + 1]
+                                                                  st = was2PopOpdExpect(st, "" + tt["ref_type"], "table.fill")
+                                                            }
+                                                      }
+                                                      st = was2PopOpdExpect(st, "i32", "table.fill")
+                                                }
+                                                op_nm == "table.init" ==> {
+                                                      mut as int64: el_id = a1 as int64
+                                                      mut as int64: tbl_id = a2 as int64
+                                                      route {
+                                                            el_id < 0 or el_id >= n_elems ==> {
+                                                                  mut as list of data: e0 = st["errs"]
+                                                                  e0 = stdListPushBack(e0, "unknown elem segment " + el_id)
+                                                                  st["errs"] = e0
+                                                            }
+                                                            tbl_id < 0 or tbl_id >= n_tbls ==> {
+                                                                  mut as list of data: e1 = st["errs"]
+                                                                  e1 = stdListPushBack(e1, "unknown table " + tbl_id)
+                                                                  st["errs"] = e1
+                                                            }
+                                                            _ ==> {
+                                                                  mut as map: el = els[el_id + 1]
+                                                                  mut as map: tt = tbl_tys[tbl_id + 1]
+                                                                  route {
+                                                                        ("" + el["ref_type"]) != ("" + tt["ref_type"]) ==> {
+                                                                              mut as list of data: e2 = st["errs"]
+                                                                              e2 = stdListPushBack(e2, "type mismatch in table.init")
+                                                                              st["errs"] = e2
+                                                                        }
+                                                                        _ ==> {}
+                                                                  }
+                                                            }
+                                                      }
+                                                      st = was2PopOpds(st, ["i32", "i32", "i32"], "table.init")
+                                                }
+                                                op_nm == "elem.drop" ==> {
+                                                      mut as int64: el_id = a1 as int64
+                                                      route {
+                                                            el_id < 0 or el_id >= n_elems ==> {
+                                                                  mut as list of data: e0 = st["errs"]
+                                                                  e0 = stdListPushBack(e0, "unknown elem segment " + el_id)
+                                                                  st["errs"] = e0
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                }
+                                                op_nm == "table.copy" ==> {
+                                                      mut as int64: dt = a1 as int64
+                                                      mut as int64: st_t = a2 as int64
+                                                      route {
+                                                            dt < 0 or dt >= n_tbls or st_t < 0 or st_t >= n_tbls ==> {
+                                                                  mut as list of data: e0 = st["errs"]
+                                                                  e0 = stdListPushBack(e0, "unknown table in table.copy")
+                                                                  st["errs"] = e0
+                                                            }
+                                                            _ ==> {
+                                                                  mut as map: td = tbl_tys[dt + 1]
+                                                                  mut as map: ts_t = tbl_tys[st_t + 1]
+                                                                  route {
+                                                                        ("" + td["ref_type"]) != ("" + ts_t["ref_type"]) ==> {
+                                                                              mut as list of data: e1 = st["errs"]
+                                                                              e1 = stdListPushBack(e1, "type mismatch in table.copy")
+                                                                              st["errs"] = e1
+                                                                        }
+                                                                        _ ==> {}
+                                                                  }
+                                                            }
+                                                      }
+                                                      st = was2PopOpds(st, ["i32", "i32", "i32"], "table.copy")
+                                                }
+                                                op_nm == "memory.fill" ==> {
+                                                      route { n_mems < 1 ==> { mut as list of data: e0 = st["errs"]; e0 = stdListPushBack(e0, "unknown memory 0 in memory.fill"); st["errs"] = e0 } _ ==> {} }
+                                                      route { (a1 as int64) != 0 ==> { mut as list of data: e1 = st["errs"]; e1 = stdListPushBack(e1, "multi-memory index in memory.fill is invalid in WebAssembly 2.0"); st["errs"] = e1 } _ ==> {} }
+                                                      st = was2PopOpds(st, ["i32", "i32", "i32"], "memory.fill")
+                                                }
+                                                op_nm == "memory.copy" ==> {
+                                                      route { n_mems < 1 ==> { mut as list of data: e0 = st["errs"]; e0 = stdListPushBack(e0, "unknown memory 0 in memory.copy"); st["errs"] = e0 } _ ==> {} }
+                                                      route { (a1 as int64) != 0 or (a2 as int64) != 0 ==> { mut as list of data: e1 = st["errs"]; e1 = stdListPushBack(e1, "multi-memory index in memory.copy is invalid in WebAssembly 2.0"); st["errs"] = e1 } _ ==> {} }
+                                                      st = was2PopOpds(st, ["i32", "i32", "i32"], "memory.copy")
+                                                }
+                                                op_nm == "memory.init" ==> {
+                                                      mut as int64: did = a1 as int64
+                                                      route { n_mems < 1 ==> { mut as list of data: e0 = st["errs"]; e0 = stdListPushBack(e0, "unknown memory 0 in memory.init"); st["errs"] = e0 } _ ==> {} }
+                                                      route { not has_dc ==> { mut as list of data: e1 = st["errs"]; e1 = stdListPushBack(e1, "data count section required"); st["errs"] = e1 } _ ==> {} }
+                                                      route { did < 0 or did >= n_datas ==> { mut as list of data: e2 = st["errs"]; e2 = stdListPushBack(e2, "unknown data segment " + did); st["errs"] = e2 } _ ==> {} }
+                                                      route { (a2 as int64) != 0 ==> { mut as list of data: e3 = st["errs"]; e3 = stdListPushBack(e3, "non-zero memory index in memory.init"); st["errs"] = e3 } _ ==> {} }
+                                                      st = was2PopOpds(st, ["i32", "i32", "i32"], "memory.init")
+                                                }
+                                                op_nm == "data.drop" ==> {
+                                                      mut as int64: did = a1 as int64
+                                                      route { not has_dc ==> { mut as list of data: e0 = st["errs"]; e0 = stdListPushBack(e0, "data count section required"); st["errs"] = e0 } _ ==> {} }
+                                                      route { did < 0 or did >= n_datas ==> { mut as list of data: e1 = st["errs"]; e1 = stdListPushBack(e1, "unknown data segment " + did); st["errs"] = e1 } _ ==> {} }
+                                                }
+                                                op_nm == "ref.null" ==> {
+                                                      mut as string: rht = "" + a1
+                                                      route {
+                                                            rht == "func" or rht == "funcref" ==> { st = was2PushOpds(st, ["funcref"]) }
+                                                            rht == "extern" or rht == "externref" ==> { st = was2PushOpds(st, ["externref"]) }
+                                                            _ ==> {
+                                                                  mut as list of data: e0 = st["errs"]
+                                                                  e0 = stdListPushBack(e0, "invalid heap type in ref.null: " + rht)
+                                                                  st["errs"] = e0
+                                                                  st = was2PushOpds(st, ["unknown"])
+                                                            }
+                                                      }
+                                                }
+                                                op_nm == "ref.is_null" ==> {
+                                                      st = was2PopOpdExpect(st, "unknown", "ref.is_null")
+                                                      mut as string: rt_got = "" + st["type"]
+                                                      route {
+                                                            rt_got != "unknown" and not was2IsRefType(rt_got) ==> {
+                                                                  mut as list of data: e0 = st["errs"]
+                                                                  e0 = stdListPushBack(e0, "type mismatch in ref.is_null: expected reftype, got " + rt_got)
+                                                                  st["errs"] = e0
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                      st = was2PushOpds(st, ["i32"])
+                                                }
+                                                op_nm == "ref.func" ==> {
+                                                      mut as int64: fid = a1 as int64
+                                                      route {
+                                                            fid < 0 or fid >= n_funcs ==> {
+                                                                  mut as list of data: e0 = st["errs"]
+                                                                  e0 = stdListPushBack(e0, "unknown function " + fid)
+                                                                  st["errs"] = e0
+                                                            }
+                                                            not stdMapContainsKey(refs_set, "" + fid) ==> {
+                                                                  mut as list of data: e1 = st["errs"]
+                                                                  e1 = stdListPushBack(e1, "undeclared function reference " + fid)
+                                                                  st["errs"] = e1
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                      st = was2PushOpds(st, ["funcref"])
+                                                }
+                                                op_nm == "block" or op_nm == "loop" ==> {
+                                                      mut as map: bsig = was2ResolveBlockSig(mod, "" + a1)
+                                                      route {
+                                                            bsig["ok"] != true ==> {
+                                                                  mut as list of data: e0 = st["errs"]
+                                                                  e0 = stdListPushBack(e0, "" + bsig["error"])
+                                                                  st["errs"] = e0
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                      mut as list of data: bps = bsig["params"]
+                                                      mut as list of data: brs = bsig["results"]
+                                                      st = was2PopOpds(st, bps, op_nm)
+                                                      mut as list of data: sub_errs = was2ValidateInstrBlock(ctx, a2, op_nm, bps, brs, labels)
+                                                      st["errs"] = wat30AppendAll(st["errs"], sub_errs)
+                                                      st = was2PushOpds(st, brs)
+                                                }
+                                                op_nm == "if" ==> {
+                                                      mut as map: bsig = was2ResolveBlockSig(mod, "" + a1)
+                                                      route {
+                                                            bsig["ok"] != true ==> {
+                                                                  mut as list of data: e0 = st["errs"]
+                                                                  e0 = stdListPushBack(e0, "" + bsig["error"])
+                                                                  st["errs"] = e0
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                      mut as list of data: bps = bsig["params"]
+                                                      mut as list of data: brs = bsig["results"]
+                                                      st = was2PopOpdExpect(st, "i32", "if")
+                                                      st = was2PopOpds(st, bps, "if")
+                                                      mut as list of data: then_errs = was2ValidateInstrBlock(ctx, a2, "if", bps, brs, labels)
+                                                      mut as list of data: else_errs = was2ValidateInstrBlock(ctx, a3, "else", bps, brs, labels)
+                                                      st["errs"] = wat30AppendAll(st["errs"], then_errs)
+                                                      st["errs"] = wat30AppendAll(st["errs"], else_errs)
+                                                      st = was2PushOpds(st, brs)
+                                                }
+                                                op_nm == "br" ==> {
+                                                      mut as int64: d = a1 as int64
+                                                      route {
+                                                            d < 0 or (d + 1) > stdCollectionLength(labels) ==> {
+                                                                  mut as list of data: e0 = st["errs"]
+                                                                  e0 = stdListPushBack(e0, "unknown label " + d)
+                                                                  st["errs"] = e0
+                                                            }
+                                                            _ ==> {
+                                                                  st = was2PopOpds(st, labels[d + 1], "br")
+                                                            }
+                                                      }
+                                                      st = was2MarkUnreachable(st)
+                                                }
+                                                op_nm == "br_if" ==> {
+                                                      mut as int64: d = a1 as int64
+                                                      st = was2PopOpdExpect(st, "i32", "br_if")
+                                                      route {
+                                                            d < 0 or (d + 1) > stdCollectionLength(labels) ==> {
+                                                                  mut as list of data: e0 = st["errs"]
+                                                                  e0 = stdListPushBack(e0, "unknown label " + d)
+                                                                  st["errs"] = e0
+                                                            }
+                                                            _ ==> {
+                                                                  mut as list of data: ltys = labels[d + 1]
+                                                                  st = was2PopOpds(st, ltys, "br_if")
+                                                                  st = was2PushOpds(st, ltys)
+                                                            }
+                                                      }
+                                                }
+                                                op_nm == "br_table" ==> {
+                                                      mut as list of data: tgts = a1
+                                                      mut as int64: def_d = a2 as int64
+                                                      st = was2PopOpdExpect(st, "i32", "br_table")
+                                                      route {
+                                                            def_d < 0 or (def_d + 1) > stdCollectionLength(labels) ==> {
+                                                                  mut as list of data: e0 = st["errs"]
+                                                                  e0 = stdListPushBack(e0, "unknown label " + def_d)
+                                                                  st["errs"] = e0
+                                                            }
+                                                            _ ==> {
+                                                                  mut as list of data: def_tys = labels[def_d + 1]
+                                                                  mut as int64: k = 1
+                                                                  infinite {
+                                                                        route {
+                                                                              k > stdCollectionLength(tgts) ==> { break }
+                                                                              _ ==> {
+                                                                                    mut as int64: td = tgts[k] as int64
+                                                                                    route {
+                                                                                          td < 0 or (td + 1) > stdCollectionLength(labels) ==> {
+                                                                                                mut as list of data: e1 = st["errs"]
+                                                                                                e1 = stdListPushBack(e1, "unknown label " + td)
+                                                                                                st["errs"] = e1
+                                                                                          }
+                                                                                          (st["unreachable"] == true and stdCollectionLength(labels[td + 1]) != stdCollectionLength(def_tys)) or (st["unreachable"] != true and not was1TypesEqual(labels[td + 1], def_tys)) ==> {
+                                                                                                mut as list of data: e2 = st["errs"]
+                                                                                                e2 = stdListPushBack(e2, "type mismatch in br_table target " + td)
+                                                                                                st["errs"] = e2
+                                                                                          }
+                                                                                          _ ==> {}
+                                                                                    }
+                                                                                    k = k + 1
+                                                                              }
+                                                                        }
+                                                                  }
+                                                                  st = was2PopOpds(st, def_tys, "br_table")
+                                                            }
+                                                      }
+                                                      st = was2MarkUnreachable(st)
+                                                }
+                                                op_nm == "return" ==> {
+                                                      st = was2PopOpds(st, ret_tys, "return")
+                                                      st = was2MarkUnreachable(st)
+                                                }
+                                                op_nm == "call" ==> {
+                                                      mut as int64: fid = a1 as int64
+                                                      route {
+                                                            fid < 0 or fid >= n_funcs ==> {
+                                                                  mut as list of data: e0 = st["errs"]
+                                                                  e0 = stdListPushBack(e0, "unknown function " + fid)
+                                                                  st["errs"] = e0
+                                                            }
+                                                            _ ==> {
+                                                                  mut as int64: fti = func_tidxs[fid + 1] as int64
+                                                                  route {
+                                                                        fti >= 0 and (fti + 1) <= n_types ==> {
+                                                                              mut as map: ftd = ts[fti + 1]
+                                                                              st = was2PopOpds(st, ftd["params"], "call")
+                                                                              st = was2PushOpds(st, ftd["results"])
+                                                                        }
+                                                                        _ ==> {}
+                                                                  }
+                                                            }
+                                                      }
+                                                }
+                                                op_nm == "call_indirect" ==> {
+                                                      mut as int64: tid = a1 as int64
+                                                      mut as int64: tbl_id = a2 as int64
+                                                      route {
+                                                            tbl_id < 0 or tbl_id >= n_tbls ==> {
+                                                                  mut as list of data: e0 = st["errs"]
+                                                                  e0 = stdListPushBack(e0, "unknown table " + tbl_id)
+                                                                  st["errs"] = e0
+                                                            }
+                                                            _ ==> {
+                                                                  mut as map: tt = tbl_tys[tbl_id + 1]
+                                                                  route {
+                                                                        ("" + tt["ref_type"]) != "funcref" ==> {
+                                                                              mut as list of data: e1 = st["errs"]
+                                                                              e1 = stdListPushBack(e1, "type mismatch in call_indirect: table is not funcref")
+                                                                              st["errs"] = e1
+                                                                        }
+                                                                        _ ==> {}
+                                                                  }
+                                                            }
+                                                      }
+                                                      st = was2PopOpdExpect(st, "i32", "call_indirect")
+                                                      route {
+                                                            tid < 0 or tid >= n_types ==> {
+                                                                  mut as list of data: e2 = st["errs"]
+                                                                  e2 = stdListPushBack(e2, "unknown type " + tid)
+                                                                  st["errs"] = e2
+                                                            }
+                                                            _ ==> {
+                                                                  mut as map: ftd = ts[tid + 1]
+                                                                  st = was2PopOpds(st, ftd["params"], "call_indirect")
+                                                                  st = was2PushOpds(st, ftd["results"])
+                                                            }
+                                                      }
+                                                }
+                                                _ ==> {
+                                                      mut as int64: fd_sub = was2SimdSubOpcode(op_nm)
+                                                      route {
+                                                            fd_sub >= 0 ==> {
+                                                                  mut as string: ik = was2SimdImmKind(fd_sub)
+                                                                  route {
+                                                                        ik == "memarg" ==> {
+                                                                              route { n_mems < 1 ==> { mut as list of data: e0 = st["errs"]; e0 = stdListPushBack(e0, "unknown memory 0 in " + op_nm); st["errs"] = e0 } _ ==> {} }
+                                                                              route { (a1 as int64) != 0 ==> { mut as list of data: e1 = st["errs"]; e1 = stdListPushBack(e1, "multi-memory index in " + op_nm + " is invalid in WebAssembly 2.0"); st["errs"] = e1 } _ ==> {} }
+                                                                              route { (a3 as int64) < 0 or (a3 as int64) > was2SimdMaxAlignLog2(fd_sub) ==> { mut as list of data: e2 = st["errs"]; e2 = stdListPushBack(e2, "alignment must not be larger than natural in " + op_nm); st["errs"] = e2 } _ ==> {} }
+                                                                        }
+                                                                        ik == "memarg_lane" ==> {
+                                                                              route { n_mems < 1 ==> { mut as list of data: e0 = st["errs"]; e0 = stdListPushBack(e0, "unknown memory 0 in " + op_nm); st["errs"] = e0 } _ ==> {} }
+                                                                              route { (a2 as int64) < 0 or (a2 as int64) > was2SimdMaxAlignLog2(fd_sub) ==> { mut as list of data: e1 = st["errs"]; e1 = stdListPushBack(e1, "alignment must not be larger than natural in " + op_nm); st["errs"] = e1 } _ ==> {} }
+                                                                              route { (a3 as int64) < 0 or (a3 as int64) >= was2SimdLaneLimit(fd_sub) ==> { mut as list of data: e2 = st["errs"]; e2 = stdListPushBack(e2, "invalid lane index in " + op_nm + ": " + (a3 as int64)); st["errs"] = e2 } _ ==> {} }
+                                                                        }
+                                                                        ik == "lane" ==> {
+                                                                              route { (a1 as int64) < 0 or (a1 as int64) >= was2SimdLaneLimit(fd_sub) ==> { mut as list of data: e0 = st["errs"]; e0 = stdListPushBack(e0, "invalid lane index in " + op_nm + ": " + (a1 as int64)); st["errs"] = e0 } _ ==> {} }
+                                                                        }
+                                                                        ik == "shuffle16" ==> {
+                                                                              mut as list of data: ls = a1
+                                                                              route {
+                                                                                    stdCollectionLength(ls) != 16 ==> { mut as list of data: e0 = st["errs"]; e0 = stdListPushBack(e0, "invalid lane index: i8x16.shuffle requires 16 lanes"); st["errs"] = e0 }
+                                                                                    _ ==> {
+                                                                                          mut as int64: lk = 1
+                                                                                          infinite {
+                                                                                                route {
+                                                                                                      lk > 16 ==> { break }
+                                                                                                      (ls[lk] as int64) < 0 or (ls[lk] as int64) >= 32 ==> {
+                                                                                                            mut as list of data: e1 = st["errs"]
+                                                                                                            e1 = stdListPushBack(e1, "invalid lane index in i8x16.shuffle: " + (ls[lk] as int64))
+                                                                                                            st["errs"] = e1
+                                                                                                            break
+                                                                                                      }
+                                                                                                      _ ==> { lk = lk + 1 }
+                                                                                                }
+                                                                                          }
+                                                                                    }
+                                                                              }
+                                                                        }
+                                                                        _ ==> {}
+                                                                  }
+                                                                  mut as map: ssig = was2SimdStackSig(fd_sub)
+                                                                  st = was2PopOpds(st, ssig["in"], op_nm)
+                                                                  st = was2PushOpds(st, ssig["out"])
+                                                            }
+                                                            op_nm == "return_call" or op_nm == "return_call_indirect" or op_nm == "call_ref" or op_nm == "return_call_ref" or op_nm == "try_table" or op_nm == "throw" or op_nm == "throw_ref" or was3GcSubOpcode(op_nm) >= 0 or was3SimdSubOpcode(op_nm) >= 256 ==> {
+                                                                  mut as list of data: e0 = st["errs"]
+                                                                  e0 = stdListPushBack(e0, "WebAssembly 3.0 instruction '" + op_nm + "' is forbidden in strict WebAssembly 2.0")
+                                                                  st["errs"] = e0
+                                                            }
+                                                            _ ==> {
+                                                                  mut as list of data: e0 = st["errs"]
+                                                                  e0 = stdListPushBack(e0, "unknown instruction '" + op_nm + "' in WebAssembly 2.0")
+                                                                  st["errs"] = e0
+                                                            }
+                                                      }
+                                                }
+                                          }
+                                    }
+                              }
+                              i = i + 1
+                        }
+                  }
+            }
+
+            st = was2CheckBlockEnd(st, ctrl_op)
+            emit(nice, st["errs"], "ok")
+      }
+
+      op was2ValidateInstrSeq (as map: mod, as map: counts, as map: refs_set, as int64: n_locals, as list of data: glob_mut_list, as list of data: instrs, as int64: ctrl_depth) as list of data ==> {
+            mut as map: ctx = was2BuildValidationContext(mod)
+            mut as list of data: lts = []
+            mut as int64: k = 1
+            infinite {
+                  route {
+                        k > n_locals ==> { break }
+                        _ ==> { lts = stdListPushBack(lts, "unknown"); k = k + 1 }
+                  }
+            }
+            ctx["local_types"] = lts
+            ctx["return_types"] = []
+            emit(nice, was2ValidateInstrBlock(ctx, instrs, "func", [], [], []), "ok")
+      }
+
+      op was2ValidateModule (as map: mod) as map ==> {
+            mut as list of data: errs = []
+            mut as list of data: rej = mod["rejected_w3_features"]
+            errs = wat30AppendAll(errs, rej)
+
+            mut as map: ctx = was2BuildValidationContext(mod)
+            errs = wat30AppendAll(errs, ctx["errors"])
+
+            mut as list of data: ts = ctx["types"]
+            mut as list of data: func_tidxs = ctx["func_type_idxs"]
+            mut as list of data: tbl_tys = ctx["table_types"]
+            mut as list of data: mem_tys = ctx["mem_types"]
+            mut as list of data: glob_tys = ctx["glob_types"]
+            mut as list of data: imp_glob_tys = ctx["imp_glob_types"]
+            mut as list of data: imp_glob_muts = ctx["imp_glob_muts"]
+            mut as map: refs_set = ctx["refs"]
+
+            mut as int64: total_mems = stdCollectionLength(mem_tys)
+            mut as int64: total_tbls = stdCollectionLength(tbl_tys)
+            mut as int64: total_funcs = stdCollectionLength(func_tidxs)
+            mut as int64: total_globs = stdCollectionLength(glob_tys)
+            mut as int64: total_types = stdCollectionLength(ts)
+            mut as list of data: datas = mod["datas"]
+            mut as int64: total_datas = stdCollectionLength(datas)
+
+            #L 1. Limite estrito de memoria unica em W3C WebAssembly 2.0 (|C.mems| <= 1, pag. 52)
+            route {
+                  total_mems > 1 ==> {
+                        errs = stdListPushBack(errs, "multiple memories (" + total_mems + ") are invalid in WebAssembly 2.0")
+                  }
+                  _ ==> {}
+            }
+
+            mut as int64: mi = 1
+            infinite {
+                  route {
+                        mi > total_mems ==> { break }
+                        _ ==> {
+                              mut as map: mem = mem_tys[mi]
+                              mut as int64: mn = mem["min"] as int64
+                              mut as int64: mx = mem["max"] as int64
+                              route {
+                                    stdMapContainsKey(mem, "is_64") and mem["is_64"] == true ==> { errs = stdListPushBack(errs, "Memory64 is invalid in WebAssembly 2.0") }
+                                    mn < 0 or mn > 65536 ==> { errs = stdListPushBack(errs, "memory size must be at most 65536 pages (4GiB)") }
+                                    mx >= 0 and mx > 65536 ==> { errs = stdListPushBack(errs, "memory size must be at most 65536 pages (4GiB)") }
+                                    mx >= 0 and mx < mn ==> { errs = stdListPushBack(errs, "size minimum must not be greater than maximum") }
+                                    _ ==> {}
+                              }
+                              mi = mi + 1
+                        }
+                  }
+            }
+
+            #L 2. Tabelas 32-bit (funcref / externref)
+            mut as int64: tbi = 1
+            infinite {
+                  route {
+                        tbi > total_tbls ==> { break }
+                        _ ==> {
+                              mut as map: tb = tbl_tys[tbi]
+                              mut as string: rty = "" + tb["ref_type"]
+                              mut as int64: mn = tb["min"] as int64
+                              mut as int64: mx = tb["max"] as int64
+                              route {
+                                    rty != "funcref" and rty != "externref" ==> { errs = stdListPushBack(errs, "invalid table reference type in WebAssembly 2.0: " + rty) }
+                                    mn < 0 or mn > 4294967295 ==> { errs = stdListPushBack(errs, "table min size out of 32-bit bounds") }
+                                    mx >= 0 and mx > 4294967295 ==> { errs = stdListPushBack(errs, "table max size out of 32-bit bounds") }
+                                    mx >= 0 and mx < mn ==> { errs = stdListPushBack(errs, "size minimum must not be greater than maximum") }
+                                    _ ==> {}
+                              }
+                              tbi = tbi + 1
+                        }
+                  }
+            }
+
+            #L 3. Consistencia da Secao 12 (DataCount)
+            mut as int64: dc_val = mod["datacount_val"] as int64
+            route {
+                  mod["has_datacount"] == true and dc_val >= 0 and dc_val != total_datas ==> {
+                        errs = stdListPushBack(errs, "data count and data section have inconsistent lengths")
+                  }
+                  _ ==> {}
+            }
+
+            #L 4. Expressoes constantes de Globais, Elementos e Dados
+            mut as int64: igi = 1
+            infinite {
+                  route {
+                        igi > stdCollectionLength(imp_glob_tys) ==> { break }
+                        not was2IsValidValType("" + imp_glob_tys[igi]) ==> { errs = stdListPushBack(errs, "invalid imported global valtype: " + ("" + imp_glob_tys[igi])); igi = igi + 1 }
+                        _ ==> { igi = igi + 1 }
+                  }
+            }
+            mut as list of data: globs = mod["globals"]
+            mut as int64: gi = 1
+            infinite {
+                  route {
+                        gi > stdCollectionLength(globs) ==> { break }
+                        _ ==> {
+                              mut as map: g = globs[gi]
+                              mut as string: gty = "" + g["type"]
+                              route {
+                                    not was2IsValidValType(gty) ==> {
+                                          errs = stdListPushBack(errs, "invalid global value type: " + gty)
+                                    }
+                                    _ ==> {
+                                          errs = wat30AppendAll(errs, was2ValidateConstExprTyped(g["init_expr"], gty, imp_glob_tys, imp_glob_muts, total_funcs, refs_set, "global " + (gi - 1)))
+                                    }
+                              }
+                              gi = gi + 1
+                        }
+                  }
+            }
+
+            mut as list of data: els = mod["elems"]
+            mut as int64: eli = 1
+            infinite {
+                  route {
+                        eli > stdCollectionLength(els) ==> { break }
+                        _ ==> {
+                              mut as map: el = els[eli]
+                              mut as string: emode = "" + el["mode"]
+                              mut as string: erty = "" + el["ref_type"]
+                              route {
+                                    erty != "funcref" and erty != "externref" ==> {
+                                          errs = stdListPushBack(errs, "invalid element reference type: " + erty)
+                                    }
+                                    _ ==> {}
+                              }
+                              route {
+                                    emode == "active" ==> {
+                                          mut as int64: tidx = el["table_idx"] as int64
+                                          route {
+                                                tidx < 0 or tidx >= total_tbls ==> {
+                                                      errs = stdListPushBack(errs, "unknown table " + tidx)
+                                                }
+                                                _ ==> {
+                                                      mut as map: tb = tbl_tys[tidx + 1]
+                                                      route {
+                                                            ("" + tb["ref_type"]) != erty ==> {
+                                                                  errs = stdListPushBack(errs, "type mismatch in active elem segment " + (eli - 1))
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                }
+                                          }
+                                          errs = wat30AppendAll(errs, was2ValidateConstExprTyped(el["offset_expr"], "i32", imp_glob_tys, imp_glob_muts, total_funcs, refs_set, "elem offset " + (eli - 1)))
+                                    }
+                                    _ ==> {}
+                              }
+                              mut as list of data: fidxs = el["func_indices"]
+                              mut as int64: fk = 1
+                              infinite {
+                                    route {
+                                          fk > stdCollectionLength(fidxs) ==> { break }
+                                          _ ==> {
+                                                mut as int64: fid = fidxs[fk] as int64
+                                                route { fid < 0 or fid >= total_funcs ==> { errs = stdListPushBack(errs, "unknown function " + fid) } _ ==> {} }
+                                                fk = fk + 1
+                                          }
+                                    }
+                              }
+                              mut as list of data: iexprs = el["init_exprs"]
+                              mut as int64: ik = 1
+                              infinite {
+                                    route {
+                                          ik > stdCollectionLength(iexprs) ==> { break }
+                                          _ ==> {
+                                                errs = wat30AppendAll(errs, was2ValidateConstExprTyped(iexprs[ik], erty, imp_glob_tys, imp_glob_muts, total_funcs, refs_set, "elem expr " + (eli - 1)))
+                                                ik = ik + 1
+                                          }
+                                    }
+                              }
+                              eli = eli + 1
+                        }
+                  }
+            }
+
+            mut as int64: di = 1
+            infinite {
+                  route {
+                        di > total_datas ==> { break }
+                        _ ==> {
+                              mut as map: d = datas[di]
+                              route {
+                                    ("" + d["mode"]) == "active" ==> {
+                                          route { total_mems < 1 or (d["mem_idx"] as int64) != 0 ==> { errs = stdListPushBack(errs, "unknown memory in active data segment " + (di - 1)) } _ ==> {} }
+                                          errs = wat30AppendAll(errs, was2ValidateConstExprTyped(d["offset_expr"], "i32", imp_glob_tys, imp_glob_muts, total_funcs, refs_set, "data " + (di - 1)))
+                                    }
+                                    _ ==> {}
+                              }
+                              di = di + 1
+                        }
+                  }
+            }
+
+            #L 5. Validacao de Start Function: [] -> []
+            mut as int64: sf = mod["start_func"] as int64
+            route {
+                  sf >= 0 ==> {
+                        route {
+                              sf >= total_funcs ==> {
+                                    errs = stdListPushBack(errs, "unknown function " + sf)
+                              }
+                              _ ==> {
+                                    mut as int64: sfti = func_tidxs[sf + 1] as int64
+                                    route {
+                                          sfti >= 0 and (sfti + 1) <= total_types ==> {
+                                                mut as map: sftd = ts[sfti + 1]
+                                                mut as list of data: sps = sftd["params"]
+                                                mut as list of data: srs = sftd["results"]
+                                                route {
+                                                      stdCollectionLength(sps) != 0 or stdCollectionLength(srs) != 0 ==> {
+                                                            errs = stdListPushBack(errs, "start function must have empty signature [] -> []")
+                                                      }
+                                                      _ ==> {}
+                                                }
+                                          }
+                                          _ ==> {}
+                                    }
+                              }
+                        }
+                  }
+                  _ ==> {}
+            }
+
+            #L 6. Validacao de Exports (unicidade + indices dentro dos limites)
+            mut as map: seen_exp = map{}
+            mut as list of data: exps = mod["exports"]
+            mut as int64: ei = 1
+            infinite {
+                  route {
+                        ei > stdCollectionLength(exps) ==> { break }
+                        _ ==> {
+                              mut as map: ex = exps[ei]
+                              mut as string: enm = "" + ex["name"]
+                              mut as string: ekd = "" + ex["kind"]
+                              mut as int64: eix = ex["idx"] as int64
+                              route {
+                                    stdMapContainsKey(seen_exp, enm) ==> { errs = stdListPushBack(errs, "duplicate export name: " + enm) }
+                                    _ ==> { seen_exp[enm] = true }
+                              }
+                              route {
+                                    ekd == "func" ==> { route { eix < 0 or eix >= total_funcs ==> { errs = stdListPushBack(errs, "unknown function " + eix) } _ ==> {} } }
+                                    ekd == "table" ==> { route { eix < 0 or eix >= total_tbls ==> { errs = stdListPushBack(errs, "unknown table " + eix) } _ ==> {} } }
+                                    ekd == "memory" ==> { route { eix < 0 or eix >= total_mems ==> { errs = stdListPushBack(errs, "unknown memory " + eix) } _ ==> {} } }
+                                    ekd == "global" ==> { route { eix < 0 or eix >= total_globs ==> { errs = stdListPushBack(errs, "unknown global " + eix) } _ ==> {} } }
+                                    _ ==> { errs = stdListPushBack(errs, "invalid export kind: " + ekd) }
+                              }
+                              ei = ei + 1
+                        }
+                  }
+            }
+
+            #L 7. Validacao dos tipos de funcoes e corpos polimorficos
+            mut as int64: ti = 1
+            infinite {
+                  route {
+                        ti > total_types ==> { break }
+                        _ ==> {
+                              mut as map: ft = ts[ti]
+                              mut as list of data: ps = ft["params"]
+                              mut as list of data: rs = ft["results"]
+                              mut as int64: k = 1
+                              infinite {
+                                    route {
+                                          k > stdCollectionLength(ps) ==> { break }
+                                          not was2IsValidValType("" + ps[k]) ==> { errs = stdListPushBack(errs, "invalid param valtype: " + ("" + ps[k])); k = k + 1 }
+                                          _ ==> { k = k + 1 }
+                                    }
+                              }
+                              k = 1
+                              infinite {
+                                    route {
+                                          k > stdCollectionLength(rs) ==> { break }
+                                          not was2IsValidValType("" + rs[k]) ==> { errs = stdListPushBack(errs, "invalid result valtype: " + ("" + rs[k])); k = k + 1 }
+                                          _ ==> { k = k + 1 }
+                                    }
+                              }
+                              ti = ti + 1
+                        }
+                  }
+            }
+
+            mut as list of data: fns = mod["funcs"]
+            mut as int64: fi = 1
+            infinite {
+                  route {
+                        fi > stdCollectionLength(fns) ==> { break }
+                        _ ==> {
+                              mut as map: fn = fns[fi]
+                              mut as int64: fti = fn["type_idx"] as int64
+                              route {
+                                    fti >= 0 and fti < total_types ==> {
+                                          mut as map: ftd = ts[fti + 1]
+                                          mut as list of data: fps = ftd["params"]
+                                          mut as list of data: frs = ftd["results"]
+                                          mut as list of data: flocs = fn["locals"]
+                                          mut as list of data: all_locs = []
+                                          all_locs = wat30AppendAll(all_locs, fps)
+                                          mut as int64: lk = 1
+                                          infinite {
+                                                route {
+                                                      lk > stdCollectionLength(flocs) ==> { break }
+                                                      _ ==> {
+                                                            mut as map: ld = flocs[lk]
+                                                            mut as string: lty = "" + ld["type"]
+                                                            route { not was2IsValidValType(lty) ==> { errs = stdListPushBack(errs, "invalid local type: " + lty) } _ ==> {} }
+                                                            all_locs = stdListPushBack(all_locs, lty)
+                                                            lk = lk + 1
+                                                      }
+                                                }
+                                          }
+                                          ctx["local_types"] = all_locs
+                                          ctx["return_types"] = frs
+                                          errs = wat30AppendAll(errs, was2ValidateInstrBlock(ctx, fn["instrs"], "func", [], frs, []))
+                                    }
+                                    _ ==> {}
+                              }
+                              fi = fi + 1
+                        }
+                  }
+            }
+
+            mut as map: res = map{}
+            res["valid"] = (stdCollectionLength(errs) == 0)
+            res["errors"] = errs
+            emit(nice, res, "ok")
+      }
+}

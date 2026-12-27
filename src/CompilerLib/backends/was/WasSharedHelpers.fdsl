@@ -1,0 +1,77 @@
+#L TheFlux Compiler - Helpers AST/Pool Compartilhados entre Dominios Wasm
+
+contract (WasSharedHelpersContract) {
+      op wasShI (as string: op_nm, as data: a1, as data: a2, as data: a3) as map
+      op wasShLoc (as string: nm, as string: ty) as map
+      op wasShMkStr (as map: pool, as map: rt, as string: s) as list of data
+      op wasShMkStrRet (as map: pool, as map: rt, as string: s) as list of data
+      op wasShAddFn (as map: st, as string: rt_key, as string: fname, as list of data: ps, as list of data: pnames, as list of data: rs, as list of data: loc_specs, as list of data: body) as map
+      op wasShInternList (as map: pool, as list of data: strs) as map
+}
+
+agent (CompilerLib) impl WasSharedHelpersContract {
+      op wasShI (as string: op_nm, as data: a1, as data: a2, as data: a3) as map ==> {
+            emit(nice, was1Instr(op_nm, a1, a2, a3), "ok")
+      }
+
+      op wasShLoc (as string: nm, as string: ty) as map ==> {
+            mut as map: d = map{}
+            d["name"] = nm
+            d["type"] = ty
+            emit(nice, d, "ok")
+      }
+
+      op wasShMkStr (as map: pool, as map: rt, as string: s) as list of data ==> {
+            emit(nice, wat10EmitMkStr(pool, rt, s), "ok")
+      }
+
+      op wasShMkStrRet (as map: pool, as map: rt, as string: s) as list of data ==> {
+            mut as list of data: r = wasShMkStr(pool, rt, s)
+            r = stdListPushBack(r, wasShI("return", 0, 0, 0))
+            emit(nice, r, "ok")
+      }
+
+      op wasShAddFn (as map: st, as string: rt_key, as string: fname, as list of data: ps, as list of data: pnames, as list of data: rs, as list of data: loc_specs, as list of data: body) as map ==> {
+            mut as map: mod = st["module"]
+            mut as map: rt = st["rt"]
+            mut as map: tr = wat10FindOrAddTypeV(mod, rt, "ShTy_" + fname, ps, rs)
+            mod = tr["module"]
+            mut as int64: tidx = tr["type_idx"] as int64
+            mut as int64: fidx = wat10NextFuncIdx(mod)
+            rt[rt_key] = fidx
+            mut as list of data: locs = []
+            mut as int64: nloc = stdCollectionLength(loc_specs)
+            mut as int64: li = 1
+            infinite {
+                  route {
+                        li > nloc ==> { break }
+                        _ ==> {
+                              mut as map: ls = loc_specs[li]
+                              locs = stdListPushBack(locs, was1Loc("" + ls["name"], "" + ls["type"]))
+                              li = li + 1
+                        }
+                  }
+            }
+            mod = was1AddFunc(mod, fname, tidx, pnames, locs, body, "")
+            mut as map: out = map{}
+            out["module"] = mod
+            out["rt"] = rt
+            emit(nice, out, "ok")
+      }
+
+      op wasShInternList (as map: pool, as list of data: strs) as map ==> {
+            mut as map: p = pool
+            mut as int64: n = stdCollectionLength(strs)
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > n ==> { break }
+                        _ ==> {
+                              p = wat30InternStr(p, "" + strs[i])
+                              i = i + 1
+                        }
+                  }
+            }
+            emit(nice, p, "ok")
+      }
+}

@@ -42,13 +42,13 @@ mut as list of int64: shareY = [0, 0, 0, 0, 0]
 
 mut as int64: idx = 1
 infinite (idx <= n) {
-      mut as int64: curX = shareX[idx]
-      mut as int64: term1 = (a1 * curX) /r p
-      mut as int64: term2 = ((a2 * curX) /r p * curX) /r p
-      mut as int64: curY = (secret + term1 + term2) /r p
-      shareY[idx] = curY
-      println("   Parte " + idx + ": (x = " + curX + ", y = " + curY + ")")
-      idx = idx + 1
+   mut as int64: curX = shareX[idx]
+   mut as int64: term1 = (a1 * curX) /r p
+   mut as int64: term2 = ((a2 * curX) /r p * curX) /r p
+   mut as int64: curY = (secret + term1 + term2) /r p
+   shareY[idx] = curY
+   println("   Parte " + idx + ": (x = " + curX + ", y = " + curY + ")")
+   idx = idx + 1
 }
 
 println("==================================================")
@@ -61,56 +61,56 @@ println("   Partes selecionadas: [(1, " + subY[1] + "), (3, " + subY[2] + "), (5
 mut as int64: reconstructedS = 0
 mut as int64: i = 1
 infinite (i <= k) {
-      mut as int64: xi = subX[i]
-      mut as int64: yi = subY[i]
+   mut as int64: xi = subX[i]
+   mut as int64: yi = subY[i]
 
-      mut as int64: num = 1
-      mut as int64: den = 1
+   mut as int64: num = 1
+   mut as int64: den = 1
 
-      mut as int64: j = 1
-      infinite (j <= k) {
-            route {
-                  i != j ==> {
-                        mut as int64: xj = subX[j]
+   mut as int64: j = 1
+   infinite (j <= k) {
+      route {
+         i != j ==> {
+            mut as int64: xj = subX[j]
 
-                        #L Numerador: (-xj) mod p
-                        mut as int64: negXj = 0 - xj
-                        infinite (negXj < 0) { negXj = negXj + p }
-                        negXj = negXj /r p
-                        num = (num * negXj) /r p
+            #L Numerador: (-xj) mod p
+            mut as int64: negXj = 0 - xj
+            infinite (negXj < 0) { negXj = negXj + p }
+            negXj = negXj /r p
+            num = (num * negXj) /r p
 
-                        #L Denominador: (xi - xj) mod p
-                        mut as int64: diffX = xi - xj
-                        infinite (diffX < 0) { diffX = diffX + p }
-                        diffX = diffX /r p
-                        den = (den * diffX) /r p
-                  }
-                  _ ==> {}
-            }
-            j = j + 1
+            #L Denominador: (xi - xj) mod p
+            mut as int64: diffX = xi - xj
+            infinite (diffX < 0) { diffX = diffX + p }
+            diffX = diffX /r p
+            den = (den * diffX) /r p
+         }
+         _ ==> {}
       }
+      j = j + 1
+   }
 
-      #L Inversao Modular do denominador: den^(p-2) mod p via Pequeno Teorema de Fermat
-      mut as int64: invDen = 1
-      mut as int64: base = den
-      mut as int64: exp = p - 2
-      infinite (exp > 0) {
-            route {
-                  (exp /r 2) == 1 ==> {
-                        invDen = (invDen * base) /r p
-                  }
-                  _ ==> {}
-            }
-            base = (base * base) /r p
-            exp = exp /i 2
+   #L Inversao Modular do denominador: den^(p-2) mod p via Pequeno Teorema de Fermat
+   mut as int64: invDen = 1
+   mut as int64: base = den
+   mut as int64: exp = p - 2
+   infinite (exp > 0) {
+      route {
+         (exp /r 2) == 1 ==> {
+            invDen = (invDen * base) /r p
+         }
+         _ ==> {}
       }
+      base = (base * base) /r p
+      exp = exp /i 2
+   }
 
-      #L Polinomio de base l_i(0) = (num * invDen) mod p
-      mut as int64: li = (num * invDen) /r p
-      mut as int64: termS = (yi * li) /r p
-      reconstructedS = (reconstructedS + termS) /r p
+   #L Polinomio de base l_i(0) = (num * invDen) mod p
+   mut as int64: li = (num * invDen) /r p
+   mut as int64: termS = (yi * li) /r p
+   reconstructedS = (reconstructedS + termS) /r p
 
-      i = i + 1
+   i = i + 1
 }
 
 println("==================================================")
@@ -119,10 +119,10 @@ println("   S': " + reconstructedS)
 
 mut as bool: isMatch = (reconstructedS == secret)
 route {
-      isMatch ==> {
-            println("   SUCESSO: Segredo de Shamir reconstruido perfeitamente via Lagrange!")
-      }
-      _ ==> {
-            println("   FALHA: Divergencia na interpolacao do segredo de Shamir!")
-      }
+   isMatch ==> {
+      println("   SUCESSO: Segredo de Shamir reconstruido perfeitamente via Lagrange!")
+   }
+   _ ==> {
+      println("   FALHA: Divergencia na interpolacao do segredo de Shamir!")
+   }
 }

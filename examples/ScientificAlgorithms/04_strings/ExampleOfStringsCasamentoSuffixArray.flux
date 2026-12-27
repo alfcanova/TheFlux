@@ -8,15 +8,15 @@
 use ListStdLib
 
 program (ExampleOfStringsCasamentoSuffixArray) {
-      println("==================================================")
-      println("  SciAlgo: Suffix Array Structure")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Suffix Array Structure")
+   println("==================================================")
 
-      #L Para "banana$" (tam 7): sa = [7, 6, 4, 2, 1, 5, 3]
-      mut as list of int64: sa = [7, 6, 4, 2, 1, 5, 3]
-      mut as int64: n = listLength(sa)
+   #L Para "banana$" (tam 7): sa = [7, 6, 4, 2, 1, 5, 3]
+   mut as list of int64: sa = [7, 6, 4, 2, 1, 5, 3]
+   mut as int64: n = listLength(sa)
 
-      println("1. Vetor de sufixos ordenados lexicograficamente (tam=" + n + ")")
-      println("2. Menor sufixo: indice " + sa[1])
-      println("3. Suffix Array concluido com sucesso.")
+   println("1. Vetor de sufixos ordenados lexicograficamente (tam=" + n + ")")
+   println("2. Menor sufixo: indice " + sa[1])
+   println("3. Suffix Array concluido com sucesso.")
 }

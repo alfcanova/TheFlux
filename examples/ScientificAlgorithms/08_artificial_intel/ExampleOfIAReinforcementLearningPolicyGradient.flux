@@ -7,11 +7,11 @@
 use ListStdLib
 
 program (ExampleOfIAReinforcementLearningPolicyGradient) {
-      println("=== Algoritmo: Policy Gradient ===")
-      mut as int64: gradLogPi = 4
-      mut as int64: trajectoryReturnG = 50
-      mut as int64: policyGrad = gradLogPi * trajectoryReturnG
-      println("1. Gradiente log-probabilidade: " + gradLogPi)
-      println("2. Gradiente da politica estimada: " + policyGrad)
-      println("Teste concluido com sucesso.")
+   println("=== Algoritmo: Policy Gradient ===")
+   mut as int64: gradLogPi = 4
+   mut as int64: trajectoryReturnG = 50
+   mut as int64: policyGrad = gradLogPi * trajectoryReturnG
+   println("1. Gradiente log-probabilidade: " + gradLogPi)
+   println("2. Gradiente da politica estimada: " + policyGrad)
+   println("Teste concluido com sucesso.")
 }

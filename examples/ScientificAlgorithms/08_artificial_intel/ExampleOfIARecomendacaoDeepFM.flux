@@ -7,11 +7,11 @@
 use ListStdLib
 
 program (ExampleOfIARecomendacaoDeepFM) {
-      println("=== Algoritmo: DeepFM Architecture ===")
-      mut as int64: fmOrder1 = 15
-      mut as int64: fmOrder2 = 25
-      mut as int64: deepOut = 40
-      mut as int64: deepFmLogit = fmOrder1 + fmOrder2 + deepOut
-      println("1. Logit integrado DeepFM: " + deepFmLogit)
-      println("Teste concluido com sucesso.")
+   println("=== Algoritmo: DeepFM Architecture ===")
+   mut as int64: fmOrder1 = 15
+   mut as int64: fmOrder2 = 25
+   mut as int64: deepOut = 40
+   mut as int64: deepFmLogit = fmOrder1 + fmOrder2 + deepOut
+   println("1. Logit integrado DeepFM: " + deepFmLogit)
+   println("Teste concluido com sucesso.")
 }

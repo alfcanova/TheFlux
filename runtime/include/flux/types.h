@@ -64,6 +64,7 @@ extern void *flux_list_build(int64_t n, int64_t tag);
 extern void *flux_map_build(int64_t n);
 extern void *flux_map_set(void *p, const char *key, int64_t vtag, int64_t vval);
 extern int64_t flux_map_get(void *p, const char *key);
+extern void flux_spy_emit_rt(int64_t val_bits, int64_t val_kind, const char *origin_s, int64_t liveness_deg, int64_t flags);
 
 #ifdef __cplusplus
 }

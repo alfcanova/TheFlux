@@ -7,11 +7,11 @@
 use ListStdLib
 
 program (ExampleOfIABuscaVetorialIVFFlat) {
-      println("=== Algoritmo: IVF-Flat Inverted File Index ===")
-      mut as int64: queryCentroidDist1 = 15
-      mut as int64: queryCentroidDist2 = 60
-      mut as int64: selectedCluster = 1
-      println("1. Cluster Voronoi mais proximo selecionado: " + selectedCluster)
-      println("2. Busca exaustiva local restrita aos vetores da lista invertida.")
-      println("Teste concluido com sucesso.")
+   println("=== Algoritmo: IVF-Flat Inverted File Index ===")
+   mut as int64: queryCentroidDist1 = 15
+   mut as int64: queryCentroidDist2 = 60
+   mut as int64: selectedCluster = 1
+   println("1. Cluster Voronoi mais proximo selecionado: " + selectedCluster)
+   println("2. Busca exaustiva local restrita aos vetores da lista invertida.")
+   println("Teste concluido com sucesso.")
 }

@@ -8,17 +8,17 @@
 use ListStdLib
 
 program (ExampleOfStringsDistanciaShortestCommonSupersequence) {
-      println("==================================================")
-      println("  SciAlgo: Shortest Common Supersequence (SCS)")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Shortest Common Supersequence (SCS)")
+   println("==================================================")
 
-      mut as int64: len_a = 5
-      mut as int64: len_b = 4
-      mut as int64: lcs_len = 3
-      mut as int64: scs_len = len_a + len_b - lcs_len
+   mut as int64: len_a = 5
+   mut as int64: len_b = 4
+   mut as int64: lcs_len = 3
+   mut as int64: scs_len = len_a + len_b - lcs_len
 
-      println("1. Tamanho A: " + len_a + ", Tamanho B: " + len_b)
-      println("2. LCS correspondente: " + lcs_len)
-      println("3. Comprimento minimo da supersequencia (SCS): " + scs_len)
-      println("4. SCS concluido com sucesso.")
+   println("1. Tamanho A: " + len_a + ", Tamanho B: " + len_b)
+   println("2. LCS correspondente: " + lcs_len)
+   println("3. Comprimento minimo da supersequencia (SCS): " + scs_len)
+   println("4. SCS concluido com sucesso.")
 }

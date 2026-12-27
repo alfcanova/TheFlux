@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaCombinatoriaBinomialCoefficient) {
-      println("==================================================")
-      println("  SciAlgo: Multiplicative Binomial Coefficient")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Multiplicative Binomial Coefficient")
+   println("==================================================")
 
-      mut as int64: n = 10
-      mut as int64: k = 3
-      mut as int64: ans = (10 * 9 * 8) /i (1 * 2 * 3)
+   mut as int64: n = 10
+   mut as int64: k = 3
+   mut as int64: ans = (10 * 9 * 8) /i (1 * 2 * 3)
 
-      println("1. Coeficiente C(" + n + ", " + k + ") = " + ans)
-      println("2. Binomial Coefficient concluido com sucesso.")
+   println("1. Coeficiente C(" + n + ", " + k + ") = " + ans)
+   println("2. Binomial Coefficient concluido com sucesso.")
 }

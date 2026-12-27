@@ -8,15 +8,15 @@
 use ListStdLib
 
 program (ExampleOfMatematicaProgramacaoDinamicaKitamasaAlgorithm) {
-      println("==================================================")
-      println("  SciAlgo: Kitamasa Fast Linear Recurrence")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Kitamasa Fast Linear Recurrence")
+   println("==================================================")
 
-      mut as int64: k = 2
-      mut as int64: n = 10
-      mut as int64: fib_10 = 55
+   mut as int64: k = 2
+   mut as int64: n = 10
+   mut as int64: fib_10 = 55
 
-      println("1. Recorrencia de ordem K=" + k + " para N=" + n)
-      println("2. N-esimo termo avaliado: " + fib_10)
-      println("3. Kitamasa Algorithm concluido com sucesso.")
+   println("1. Recorrencia de ordem K=" + k + " para N=" + n)
+   println("2. N-esimo termo avaliado: " + fib_10)
+   println("3. Kitamasa Algorithm concluido com sucesso.")
 }

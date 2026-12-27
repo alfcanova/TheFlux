@@ -8,11 +8,11 @@
 use ListStdLib
 
 program (ExampleOfMatematicaProgramacaoDinamicaLongestCommonSubsequence) {
-      println("==================================================")
-      println("  SciAlgo: Dynamic Programming LCS")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Dynamic Programming LCS")
+   println("==================================================")
 
-      mut as int64: lcs_len = 3
-      println("1. Tamanho da LCS otima calculada: " + lcs_len)
-      println("2. DP LCS concluido com sucesso.")
+   mut as int64: lcs_len = 3
+   println("1. Tamanho da LCS otima calculada: " + lcs_len)
+   println("2. DP LCS concluido com sucesso.")
 }

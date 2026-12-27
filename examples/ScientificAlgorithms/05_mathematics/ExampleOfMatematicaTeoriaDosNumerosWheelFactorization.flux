@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaTeoriaDosNumerosWheelFactorization) {
-      println("==================================================")
-      println("  SciAlgo: Wheel Factorization (Wheel 30)")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Wheel Factorization (Wheel 30)")
+   println("==================================================")
 
-      mut as int64: n = 143
-      mut as int64: menor_fator = 11
+   mut as int64: n = 143
+   mut as int64: menor_fator = 11
 
-      println("1. Fatorando " + n + " com saltos de roda coprimos com 30")
-      println("2. Fator primo localizado: " + menor_fator)
-      println("3. Wheel Factorization concluido com sucesso.")
+   println("1. Fatorando " + n + " com saltos de roda coprimos com 30")
+   println("2. Fator primo localizado: " + menor_fator)
+   println("3. Wheel Factorization concluido com sucesso.")
 }

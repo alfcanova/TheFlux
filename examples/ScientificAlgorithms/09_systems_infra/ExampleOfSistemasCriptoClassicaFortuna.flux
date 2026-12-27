@@ -37,9 +37,9 @@ mut as list of int64: pools = [0, 0, 0, 0, 0, 0, 0, 0]
 mut as list of int64: events = [11, 22, 33, 44, 55, 66, 77, 88, 99, 110, 121, 132]
 mut as int64: ei = 1
 infinite (ei <= 12) {
-      mut as int64: poolIdx = ((ei - 1) /r 8) + 1
-      pools[poolIdx] = pools[poolIdx] + events[ei]
-      ei = ei + 1
+   mut as int64: poolIdx = ((ei - 1) /r 8) + 1
+   pools[poolIdx] = pools[poolIdx] + events[ei]
+   ei = ei + 1
 }
 
 println("   Entropia acumulada nos 8 reservatorios: " + pools)
@@ -50,30 +50,30 @@ println("2. Ciclo de Reseeds do Fortuna (Regra 2^i | r):")
 #L Executa 4 ciclos de reseed
 mut as int64: r = 1
 infinite (r <= 4) {
-      mut as int64: entropyAcc = 0
+   mut as int64: entropyAcc = 0
 
-      #L Verifica cada pool i (0..7) com divisor 2^i
-      mut as int64: pIdx = 0
-      mut as int64: p2 = 1
-      infinite (pIdx < 8) {
-            route {
-                  (r /r p2) == 0 ==> {
-                        entropyAcc = (entropyAcc + pools[pIdx + 1]) /r 4294967296
-                        pools[pIdx + 1] = 0
-                  }
-                  _ ==> {}
-            }
-            p2 = p2 * 2
-            pIdx = pIdx + 1
+   #L Verifica cada pool i (0..7) com divisor 2^i
+   mut as int64: pIdx = 0
+   mut as int64: p2 = 1
+   infinite (pIdx < 8) {
+      route {
+         (r /r p2) == 0 ==> {
+            entropyAcc = (entropyAcc + pools[pIdx + 1]) /r 4294967296
+            pools[pIdx + 1] = 0
+         }
+         _ ==> {}
       }
+      p2 = p2 * 2
+      pIdx = pIdx + 1
+   }
 
-      #L Atualizacao da chave K via PRF
-      mut as int64: x = (K ^ entropyAcc) & 4294967295
-      mut as int64: rol = ((x << 11) & 4294967295) | (x >> 21)
-      K = (rol ^ (entropyAcc * 7919)) & 4294967295
-      println("   [Reseed #" + r + "] Chave K atualizada: " + K)
+   #L Atualizacao da chave K via PRF
+   mut as int64: x = (K ^ entropyAcc) & 4294967295
+   mut as int64: rol = ((x << 11) & 4294967295) | (x >> 21)
+   K = (rol ^ (entropyAcc * 7919)) & 4294967295
+   println("   [Reseed #" + r + "] Chave K atualizada: " + K)
 
-      r = r + 1
+   r = r + 1
 }
 
 println("==================================================")
@@ -82,12 +82,12 @@ mut as list of int64: genBlocks = [0, 0, 0, 0]
 
 mut as int64: bi = 1
 infinite (bi <= 4) {
-      C = C + 1
-      mut as int64: xC = (K ^ C) & 4294967295
-      mut as int64: rolC = ((xC << 11) & 4294967295) | (xC >> 21)
-      mut as int64: blk = (rolC ^ (C * 7919)) & 4294967295
-      genBlocks[bi] = blk
-      bi = bi + 1
+   C = C + 1
+   mut as int64: xC = (K ^ C) & 4294967295
+   mut as int64: rolC = ((xC << 11) & 4294967295) | (xC >> 21)
+   mut as int64: blk = (rolC ^ (C * 7919)) & 4294967295
+   genBlocks[bi] = blk
+   bi = bi + 1
 }
 
 println("   Blocos gerados: " + genBlocks)
@@ -106,10 +106,10 @@ println("4. Forward Secrecy (Chave K Renovada e Apagada): " + K)
 mut as bool: isMatch = (genBlocks[1] == 1844165308) and (genBlocks[2] == 1844150669) and (genBlocks[3] == 1844177054) and (genBlocks[4] == 1844180975) and (K == 1844125432)
 
 route {
-      isMatch ==> {
-            println("   SUCESSO: CSPRNG Fortuna validado com multipooling e forward secrecy!")
-      }
-      _ ==> {
-            println("   FALHA: Divergencia na execucao do gerador Fortuna!")
-      }
+   isMatch ==> {
+      println("   SUCESSO: CSPRNG Fortuna validado com multipooling e forward secrecy!")
+   }
+   _ ==> {
+      println("   FALHA: Divergencia na execucao do gerador Fortuna!")
+   }
 }

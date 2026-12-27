@@ -163,6 +163,50 @@ agent (CompilerLib) impl ParseStmtsContract {
                         ar = astArenaAllocNode(ar, "EMIT", "emit", sta_id, val_id, emit_args)
                         created_node_ids = stdListPushBack(created_node_ids, ar["last_id"])
                   }
+                  cval == "lift" and ("" + (tokenStreamPeekNext(ts))["val"]) == "{" ==> {
+                        ts = tokenStreamAdvance(ts)
+                        ts = tokenStreamAdvance(ts)
+                        mut as list of data: lift_stmts = []
+                        infinite {
+                              mut as map: ltok = tokenStreamPeek(ts)
+                              mut as string: lval = "" + ltok["val"]
+                              route {
+                                    lval == "}" or tokenIsEof(ltok) ==> {
+                                          ts = tokenStreamAdvance(ts)
+                                          break
+                                    }
+                                    lval == "\n" or ltok["type"] == "NEWLINE" or lval == ";" ==> {
+                                          ts = tokenStreamAdvance(ts)
+                                    }
+                                    _ ==> {
+                                          mut as map: lsres = parseStatement(ts, ar)
+                                          ts = lsres["stream"]
+                                          ar = lsres["arena"]
+                                          mut as list of data: lnids = lsres["node_ids"]
+                                          mut as int64: nln = stdCollectionLength(lnids)
+                                          route {
+                                                nln > 0 ==> {
+                                                      mut as int64: li = 1
+                                                      infinite {
+                                                            route {
+                                                                  li > nln ==> { break }
+                                                                  _ ==> {
+                                                                        lift_stmts = stdListPushBack(lift_stmts, lnids[li])
+                                                                        li = li + 1
+                                                                  }
+                                                            }
+                                                      }
+                                                }
+                                                _ ==> {
+                                                      lift_stmts = stdListPushBack(lift_stmts, lsres["node_id"])
+                                                }
+                                          }
+                                    }
+                              }
+                        }
+                        ar = astArenaAllocNode(ar, "STMT_LIFT", "lift", 0, 0, lift_stmts)
+                        created_node_ids = stdListPushBack(created_node_ids, ar["last_id"])
+                  }
                   cval == "break" or cval == "continue" ==> {
                         ts = tokenStreamAdvance(ts)
                         ar = astArenaAllocNode(ar, "STMT_CONTROL", cval, 0, 0, [])

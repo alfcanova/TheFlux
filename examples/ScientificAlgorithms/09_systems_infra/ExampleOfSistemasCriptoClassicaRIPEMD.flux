@@ -59,80 +59,80 @@ mut as int64: Ep = h4
 #L Execucao dos 80 passos paralelos
 mut as int64: step = 0
 infinite (step < 80) {
-      #L Linha Esquerda
-      mut as int64: roundL = step /i 16
-      mut as int64: fL = 0
-      route {
-            roundL == 0 ==> { fL = (B ^ C ^ D) & 4294967295 }
-            roundL == 1 ==> {
-                  mut as int64: notB = 4294967295 - B
-                  fL = ((B & C) | (notB & D)) & 4294967295
-            }
-            roundL == 2 ==> {
-                  mut as int64: notC = 4294967295 - C
-                  fL = ((B | notC) ^ D) & 4294967295
-            }
-            roundL == 3 ==> {
-                  mut as int64: notD = 4294967295 - D
-                  fL = ((B & D) | (C & notD)) & 4294967295
-            }
-            _ ==> {
-                  mut as int64: notD2 = 4294967295 - D
-                  fL = (B ^ (C | notD2)) & 4294967295
-            }
+   #L Linha Esquerda
+   mut as int64: roundL = step /i 16
+   mut as int64: fL = 0
+   route {
+      roundL == 0 ==> { fL = (B ^ C ^ D) & 4294967295 }
+      roundL == 1 ==> {
+         mut as int64: notB = 4294967295 - B
+         fL = ((B & C) | (notB & D)) & 4294967295
       }
-
-      mut as int64: xIdxL = RL[step + 1] + 1
-      mut as int64: tL = (A + fL + X[xIdxL] + KL[roundL + 1]) /r 4294967296
-      mut as int64: sL = SL[step + 1]
-      mut as int64: rolTL = ((tL << sL) & 4294967295) | (tL >> (32 - sL))
-      tL = (rolTL + E) /r 4294967296
-
-      mut as int64: rolC10 = ((C << 10) & 4294967295) | (C >> 22)
-      A = E
-      E = D
-      D = rolC10
-      C = B
-      B = tL
-
-      #L Linha Direita
-      mut as int64: roundR = step /i 16
-      mut as int64: fR = 0
-      mut as int64: invR = 4 - roundR
-      route {
-            invR == 0 ==> { fR = (Bp ^ Cp ^ Dp) & 4294967295 }
-            invR == 1 ==> {
-                  mut as int64: notBp = 4294967295 - Bp
-                  fR = ((Bp & Cp) | (notBp & Dp)) & 4294967295
-            }
-            invR == 2 ==> {
-                  mut as int64: notCp = 4294967295 - Cp
-                  fR = ((Bp | notCp) ^ Dp) & 4294967295
-            }
-            invR == 3 ==> {
-                  mut as int64: notDp = 4294967295 - Dp
-                  fR = ((Bp & Dp) | (Cp & notDp)) & 4294967295
-            }
-            _ ==> {
-                  mut as int64: notDp2 = 4294967295 - Dp
-                  fR = (Bp ^ (Cp | notDp2)) & 4294967295
-            }
+      roundL == 2 ==> {
+         mut as int64: notC = 4294967295 - C
+         fL = ((B | notC) ^ D) & 4294967295
       }
+      roundL == 3 ==> {
+         mut as int64: notD = 4294967295 - D
+         fL = ((B & D) | (C & notD)) & 4294967295
+      }
+      _ ==> {
+         mut as int64: notD2 = 4294967295 - D
+         fL = (B ^ (C | notD2)) & 4294967295
+      }
+   }
 
-      mut as int64: xIdxR = RR[step + 1] + 1
-      mut as int64: tR = (Ap + fR + X[xIdxR] + KR[roundR + 1]) /r 4294967296
-      mut as int64: sR = SR[step + 1]
-      mut as int64: rolTR = ((tR << sR) & 4294967295) | (tR >> (32 - sR))
-      tR = (rolTR + Ep) /r 4294967296
+   mut as int64: xIdxL = RL[step + 1] + 1
+   mut as int64: tL = (A + fL + X[xIdxL] + KL[roundL + 1]) /r 4294967296
+   mut as int64: sL = SL[step + 1]
+   mut as int64: rolTL = ((tL << sL) & 4294967295) | (tL >> (32 - sL))
+   tL = (rolTL + E) /r 4294967296
 
-      mut as int64: rolCp10 = ((Cp << 10) & 4294967295) | (Cp >> 22)
-      Ap = Ep
-      Ep = Dp
-      Dp = rolCp10
-      Cp = Bp
-      Bp = tR
+   mut as int64: rolC10 = ((C << 10) & 4294967295) | (C >> 22)
+   A = E
+   E = D
+   D = rolC10
+   C = B
+   B = tL
 
-      step = step + 1
+   #L Linha Direita
+   mut as int64: roundR = step /i 16
+   mut as int64: fR = 0
+   mut as int64: invR = 4 - roundR
+   route {
+      invR == 0 ==> { fR = (Bp ^ Cp ^ Dp) & 4294967295 }
+      invR == 1 ==> {
+         mut as int64: notBp = 4294967295 - Bp
+         fR = ((Bp & Cp) | (notBp & Dp)) & 4294967295
+      }
+      invR == 2 ==> {
+         mut as int64: notCp = 4294967295 - Cp
+         fR = ((Bp | notCp) ^ Dp) & 4294967295
+      }
+      invR == 3 ==> {
+         mut as int64: notDp = 4294967295 - Dp
+         fR = ((Bp & Dp) | (Cp & notDp)) & 4294967295
+      }
+      _ ==> {
+         mut as int64: notDp2 = 4294967295 - Dp
+         fR = (Bp ^ (Cp | notDp2)) & 4294967295
+      }
+   }
+
+   mut as int64: xIdxR = RR[step + 1] + 1
+   mut as int64: tR = (Ap + fR + X[xIdxR] + KR[roundR + 1]) /r 4294967296
+   mut as int64: sR = SR[step + 1]
+   mut as int64: rolTR = ((tR << sR) & 4294967295) | (tR >> (32 - sR))
+   tR = (rolTR + Ep) /r 4294967296
+
+   mut as int64: rolCp10 = ((Cp << 10) & 4294967295) | (Cp >> 22)
+   Ap = Ep
+   Ep = Dp
+   Dp = rolCp10
+   Cp = Bp
+   Bp = tR
+
+   step = step + 1
 }
 
 #L Combinacao cruzada final
@@ -153,10 +153,10 @@ println("   Digest: " + digest)
 mut as bool: isMatch = (digest[1] == 3280563342) and (digest[2] == 660089452) and (digest[3] == 1354348721) and (digest[4] == 1510670554) and (digest[5] == 4226895629)
 
 route {
-      isMatch ==> {
-            println("   SUCESSO: Digest RIPEMD-160 validado com ISO/IEC 10118-3!")
-      }
-      _ ==> {
-            println("   FALHA: Divergencia na funcao de hash RIPEMD-160!")
-      }
+   isMatch ==> {
+      println("   SUCESSO: Digest RIPEMD-160 validado com ISO/IEC 10118-3!")
+   }
+   _ ==> {
+      println("   FALHA: Divergencia na funcao de hash RIPEMD-160!")
+   }
 }

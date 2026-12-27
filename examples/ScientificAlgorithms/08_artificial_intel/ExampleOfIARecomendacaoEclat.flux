@@ -7,10 +7,10 @@
 use ListStdLib
 
 program (ExampleOfIARecomendacaoEclat) {
-      println("=== Algoritmo: Eclat Vertical Mining ===")
-      mut as int64: tidListIntersectCount = 4
-      mut as int64: totalTransactions = 10
-      mut as int64: supportEclat = (tidListIntersectCount * 100) /i totalTransactions
-      println("1. Suporte vertical calculado por intersecao TID: " + supportEclat)
-      println("Teste concluido com sucesso.")
+   println("=== Algoritmo: Eclat Vertical Mining ===")
+   mut as int64: tidListIntersectCount = 4
+   mut as int64: totalTransactions = 10
+   mut as int64: supportEclat = (tidListIntersectCount * 100) /i totalTransactions
+   println("1. Suporte vertical calculado por intersecao TID: " + supportEclat)
+   println("Teste concluido com sucesso.")
 }

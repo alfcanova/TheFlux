@@ -7,14 +7,14 @@
 use ListStdLib
 
 program (ExampleOfNumericoComputacaoGraficaBidirectionalPathTracing) {
-      println("==================================================")
-      println("  SciAlgo: Bidirectional Path Tracing (BDPT)")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Bidirectional Path Tracing (BDPT)")
+   println("==================================================")
 
-      mut as int64: eye_weight = 80
-      mut as int64: light_weight = 60
-      mut as int64: throughput = (eye_weight * light_weight) /i 100
+   mut as int64: eye_weight = 80
+   mut as int64: light_weight = 60
+   mut as int64: throughput = (eye_weight * light_weight) /i 100
 
-      println("1. Conexao de sub-caminhos BDPT throughput: " + throughput)
-      println("2. Bidirectional Path Tracing (BDPT) concluido com sucesso.")
+   println("1. Conexao de sub-caminhos BDPT throughput: " + throughput)
+   println("2. Bidirectional Path Tracing (BDPT) concluido com sucesso.")
 }

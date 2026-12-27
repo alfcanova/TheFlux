@@ -7,14 +7,14 @@
 use ListStdLib
 
 program (ExampleOfNumericoFisicaFastMultipoleMethod) {
-      println("==================================================")
-      println("  SciAlgo: Fast Multipole Method (FMM)")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Fast Multipole Method (FMM)")
+   println("==================================================")
 
-      mut as int64: charge = 5
-      mut as int64: pos = 12
-      mut as int64: dipole_moment = charge * pos
+   mut as int64: charge = 5
+   mut as int64: pos = 12
+   mut as int64: dipole_moment = charge * pos
 
-      println("1. Momento de expansao multipolar FMM: " + dipole_moment)
-      println("2. Fast Multipole Method (FMM) concluido com sucesso.")
+   println("1. Momento de expansao multipolar FMM: " + dipole_moment)
+   println("2. Fast Multipole Method (FMM) concluido com sucesso.")
 }

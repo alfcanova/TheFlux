@@ -1,0 +1,2813 @@
+#L ==============================================================================
+#L TheFlux Native Compiler: CompilerLib (WebAssembly 3.0 Pure Flux Backend)
+#L Modulo: Was30Runtime.fdsl
+#L Hierarquia Wasm GC (rec/sub/struct/array/i31ref), Multi-Memory64 e Intrinsics
+#L ==============================================================================
+
+contract (Wat30RuntimeContract) {
+      op wat30Fld (as string: nm, as string: ty, as bool: is_mut) as map
+      op wat30Loc (as string: nm, as string: ty) as map
+      op wat30Catch (as string: kind, as int64: tag, as int64: label) as map
+      op wat30BaseNextFunc (as map: mod) as int64
+      op wat30AddDemoGcArrAndCast (as map: mod_in) as map
+      op wat30AddDemoSimdFuncs (as map: mod_in) as map
+      op wat30AddDemoRuntime (as map: mod_in) as map
+      op wat30BuildBaseModule (as string: mod_name, as string: profile, as string: passive_str_hex, as string: rodata64_hex) as map
+}
+
+agent (CompilerLib) impl Wat30RuntimeContract {
+      op wat30Fld (as string: nm, as string: ty, as bool: is_mut) as map ==> {
+            mut as map: f = map{}
+            f["name"] = nm
+            f["type"] = ty
+            f["mut"] = is_mut
+            emit(nice, f, "ok")
+      }
+
+      op wat30Loc (as string: nm, as string: ty) as map ==> {
+            mut as map: l = map{}
+            l["name"] = nm
+            l["type"] = ty
+            emit(nice, l, "ok")
+      }
+
+      op wat30Catch (as string: kind, as int64: tag, as int64: label) as map ==> {
+            mut as map: c = map{}
+            c["kind"] = kind
+            c["tag"] = tag
+            c["label"] = label
+            emit(nice, c, "ok")
+      }
+
+      op wat30BuildBaseModule (as string: mod_name, as string: profile, as string: passive_str_hex, as string: rodata64_hex) as map ==> {
+            mut as map: mod = was3NewModule(mod_name, profile)
+
+            #L 1. Grupo Recursivo Wasm GC (Types 0..8)
+            mut as map: t0 = was3MakeArrayType("FluxBytes", "i8", true, -1, true)
+            mut as map: t1 = was3MakeArrayType("FluxValArr", "eqref", true, -1, true)
+            mut as map: t2 = was3MakeStructType("FluxObj", [wat30Fld("kind", "i32", false)], -1, false)
+            mut as map: t3 = was3MakeStructType("FluxBoxI64", [wat30Fld("kind", "i32", false), wat30Fld("val", "i64", false)], 2, true)
+            mut as map: t4 = was3MakeStructType("FluxBoxF64", [wat30Fld("kind", "i32", false), wat30Fld("val", "f64", false)], 2, true)
+            mut as map: t5 = was3MakeStructType("FluxString", [wat30Fld("kind", "i32", false), wat30Fld("bytes", "ref:0", false)], 2, true)
+            mut as map: t6 = was3MakeStructType("FluxList", [wat30Fld("kind", "i32", false), wat30Fld("len", "i32", true), wat30Fld("items", "ref:1", true)], 2, true)
+            mut as map: t7 = was3MakeStructType("FluxMap", [wat30Fld("kind", "i32", false), wat30Fld("len", "i32", true), wat30Fld("keys", "ref:1", true), wat30Fld("vals", "ref:1", true)], 2, true)
+            mut as map: t8 = was3MakeStructType("FluxResult", [wat30Fld("kind", "i32", false), wat30Fld("sta", "i32", false), wat30Fld("val", "eqref", false), wat30Fld("msg", "ref:5", false)], 2, true)
+            mod = was3AddRecGroup(mod, [t0, t1, t2, t3, t4, t5, t6, t7, t8])
+
+            #L 2. Assinaturas de Funcoes Runtime (Types 9..34)
+            mod = was3AddSingleType(mod, was3MakeFuncType("WasiFdWriteSig", ["i32", "i32", "i32", "i32"], ["i32"]))
+            mod = was3AddSingleType(mod, was3MakeFuncType("MainSig", [], []))
+            mod = was3AddSingleType(mod, was3MakeFuncType("TagFailSig", ["ref:8"], []))
+            mod = was3AddSingleType(mod, was3MakeFuncType("BoxI64Sig", ["i64"], ["eqref"]))
+            mod = was3AddSingleType(mod, was3MakeFuncType("UnboxI64Sig", ["eqref"], ["i64"]))
+            mod = was3AddSingleType(mod, was3MakeFuncType("BoxF64Sig", ["f64"], ["eqref"]))
+            mod = was3AddSingleType(mod, was3MakeFuncType("UnboxF64Sig", ["eqref"], ["f64"]))
+            mod = was3AddSingleType(mod, was3MakeFuncType("MkStrSig", ["i32", "i32"], ["ref:5"]))
+            mod = was3AddSingleType(mod, was3MakeFuncType("PrintMem0Sig", ["i32", "i32"], []))
+            mod = was3AddSingleType(mod, was3MakeFuncType("PrintStrSig", ["ref:5"], []))
+            mod = was3AddSingleType(mod, was3MakeFuncType("PrintAnySig", ["eqref", "i32"], []))
+            mod = was3AddSingleType(mod, was3MakeFuncType("I64ToStrSig", ["i64"], ["ref:5"]))
+            mod = was3AddSingleType(mod, was3MakeFuncType("F64ToStrSig", ["f64"], ["ref:5"]))
+            mod = was3AddSingleType(mod, was3MakeFuncType("ValToStrSig", ["eqref"], ["ref:5"]))
+            mod = was3AddSingleType(mod, was3MakeFuncType("StrConcatSig", ["ref:5", "ref:5"], ["ref:5"]))
+            mod = was3AddSingleType(mod, was3MakeFuncType("ValEqSig", ["eqref", "eqref"], ["i32"]))
+            mod = was3AddSingleType(mod, was3MakeFuncType("ListNewSig", [], ["ref:6"]))
+            mod = was3AddSingleType(mod, was3MakeFuncType("ListPushSig", ["ref:6", "eqref"], ["ref:6"]))
+            mod = was3AddSingleType(mod, was3MakeFuncType("CollGetSig", ["eqref", "i64"], ["eqref"]))
+            mod = was3AddSingleType(mod, was3MakeFuncType("CollSetSig", ["eqref", "i64", "eqref"], []))
+            mod = was3AddSingleType(mod, was3MakeFuncType("CollLenSig", ["eqref"], ["i64"]))
+            mod = was3AddSingleType(mod, was3MakeFuncType("MapNewSig", [], ["ref:7"]))
+            mod = was3AddSingleType(mod, was3MakeFuncType("MapSetSig", ["eqref", "eqref", "eqref"], []))
+            mod = was3AddSingleType(mod, was3MakeFuncType("MapGetSig", ["eqref", "eqref"], ["eqref"]))
+            mod = was3AddSingleType(mod, was3MakeFuncType("MapHasSig", ["eqref", "eqref"], ["i32"]))
+            mod = was3AddSingleType(mod, was3MakeFuncType("PrintRodata64Sig", ["i64", "i32"], []))
+
+            #L 3. Func 0: Import WASI fd_write
+            mut as map: imp_desc = map{}
+            imp_desc["type_idx"] = 9
+            imp_desc["name"] = "fd_write"
+            mod = was3AddImport(mod, "wasi_snapshot_preview1", "fd_write", "func", imp_desc)
+
+            #L 4. Table64 + Multi-Memory (mem 0 i32 WASI + mem 1 i64 Rodata64 + mem 2 i64 Arena64)
+            mod = was3AddTable(mod, "fn_table64", true, "funcref", 32, -1, [])
+            mod = was3AddMemory(mod, "mem_wasi_io", false, 1, 256, "memory")
+            mod = was3AddMemory(mod, "mem_rodata64", true, 1, 1024, "rodata64")
+            mod = was3AddMemory(mod, "mem_arena64", true, 2, 262144, "arena64")
+
+            #L 5. Tag 0: $FluxFail (Secao 13 — Exception Handling nativo)
+            mod = was3AddTag(mod, "FluxFail", 11, "")
+
+            #L 6. Globals com Extended Constant Expressions (i64.add e GC struct.new + array.new_fixed)
+            mod = was3AddGlobal(mod, "arena_base", "i64", false, [was3Instr("i64.const", 64, 0, 0)], "")
+            mod = was3AddGlobal(mod, "arena_ptr", "i64", true, [was3Instr("global.get", 0, 0, 0), was3Instr("i64.const", 64, 0, 0), was3Instr("i64.add", 0, 0, 0)], "")
+            mod = was3AddGlobal(mod, "empty_str", "ref:5", false, [was3Instr("i32.const", 3, 0, 0), was3Instr("array.new_fixed", 0, 0, 0), was3Instr("struct.new", 5, 0, 0)], "")
+
+            #L 7. Segmentos de Dados: Data 0 (Passivo para array.new_data) e Data 1 (Ativo 64-bit em mem 1)
+            mod = was3AddDataPassive(mod, passive_str_hex)
+            route {
+                  rodata64_hex != "" ==> {
+                        mod = was3AddDataActive(mod, 1, true, 64, rodata64_hex)
+                  }
+                  _ ==> {}
+            }
+
+            #L 8. Funcoes Intrinsics Wasm 3.0 (Indices 1..23)
+
+            #L Func 1: $flux_print_mem0 (ptr: i32, len: i32)
+            mod = was3AddFunc(mod, "flux_print_mem0", 17, ["$ptr", "$len"], [], [
+                  was3Instr("i32.const", 0, 0, 0),
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("i32.store", 0, 0, 2),
+                  was3Instr("i32.const", 4, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i32.store", 0, 0, 2),
+                  was3Instr("i32.const", 1, 0, 0),
+                  was3Instr("i32.const", 0, 0, 0),
+                  was3Instr("i32.const", 1, 0, 0),
+                  was3Instr("i32.const", 8, 0, 0),
+                  was3Instr("call", 0, 0, 0),
+                  was3Instr("drop", 0, 0, 0)
+            ], "")
+
+            #L Func 2: $flux_print_rodata64 (off64: i64, len: i32) — Multi-Memory + Memory64 memory.copy 0 1
+            mod = was3AddFunc(mod, "flux_print_rodata64", 34, ["$off64", "$len"], [], [
+                  was3Instr("i32.const", 256, 0, 0),
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("memory.copy", 0, 1, 0),
+                  was3Instr("i32.const", 256, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("call", 1, 0, 0)
+            ], "")
+
+            #L Func 3: $flux_mk_str (off: i32, len: i32) -> (ref $FluxString) via array.new_data 0 0
+            mod = was3AddFunc(mod, "flux_mk_str", 16, ["$off", "$len"], [], [
+                  was3Instr("i32.const", 3, 0, 0),
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("array.new_data", 0, 0, 0),
+                  was3Instr("struct.new", 5, 0, 0)
+            ], "")
+
+            #L Func 4: $flux_box_i64 (v: i64) -> eqref (i31ref para 31-bit, FluxBoxI64 para 64-bit)
+            mod = was3AddFunc(mod, "flux_box_i64", 12, ["$v"], [], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("i64.const", -1073741824, 0, 0),
+                  was3Instr("i64.ge_s", 0, 0, 0),
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("i64.const", 1073741823, 0, 0),
+                  was3Instr("i64.le_s", 0, 0, 0),
+                  was3Instr("i32.and", 0, 0, 0),
+                  was3Instr("if", "eqref", [
+                        was3Instr("local.get", 0, 0, 0),
+                        was3Instr("i32.wrap_i64", 0, 0, 0),
+                        was3Instr("ref.i31", 0, 0, 0)
+                  ], [
+                        was3Instr("i32.const", 1, 0, 0),
+                        was3Instr("local.get", 0, 0, 0),
+                        was3Instr("struct.new", 3, 0, 0)
+                  ])
+            ], "")
+
+            #L Func 5: $flux_unbox_i64 (r: eqref) -> i64
+            mod = was3AddFunc(mod, "flux_unbox_i64", 13, ["$r"], [], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("ref.test", "i31", 0, 0),
+                  was3Instr("if", "i64", [
+                        was3Instr("local.get", 0, 0, 0),
+                        was3Instr("ref.cast", "i31", 0, 0),
+                        was3Instr("i31.get_s", 0, 0, 0),
+                        was3Instr("i64.extend_i32_s", 0, 0, 0)
+                  ], [
+                        was3Instr("local.get", 0, 0, 0),
+                        was3Instr("ref.test", "3", 0, 0),
+                        was3Instr("if", "i64", [
+                              was3Instr("local.get", 0, 0, 0),
+                              was3Instr("ref.cast", "3", 0, 0),
+                              was3Instr("struct.get", 3, 1, 0)
+                        ], [
+                              was3Instr("local.get", 0, 0, 0),
+                              was3Instr("ref.test", "8", 0, 0),
+                              was3Instr("if", "i64", [
+                                    was3Instr("local.get", 0, 0, 0),
+                                    was3Instr("ref.cast", "8", 0, 0),
+                                    was3Instr("struct.get", 8, 2, 0),
+                                    was3Instr("return_call", 5, 0, 0)
+                              ], [
+                                    was3Instr("local.get", 0, 0, 0),
+                                    was3Instr("ref.test", "4", 0, 0),
+                                    was3Instr("if", "i64", [
+                                          was3Instr("local.get", 0, 0, 0),
+                                          was3Instr("ref.cast", "4", 0, 0),
+                                          was3Instr("struct.get", 4, 1, 0),
+                                          was3Instr("i64.trunc_sat_f64_s", 0, 0, 0)
+                                    ], [
+                                          was3Instr("i64.const", 0, 0, 0)
+                                    ])
+                              ])
+                        ])
+                  ])
+            ], "")
+
+            #L Func 6: $flux_box_f64 (v: f64) -> eqref
+            mod = was3AddFunc(mod, "flux_box_f64", 14, ["$v"], [], [
+                  was3Instr("i32.const", 2, 0, 0),
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("struct.new", 4, 0, 0)
+            ], "")
+
+            #L Func 7: $flux_unbox_f64 (r: eqref) -> f64
+            mod = was3AddFunc(mod, "flux_unbox_f64", 15, ["$r"], [], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("ref.test", "4", 0, 0),
+                  was3Instr("if", "f64", [
+                        was3Instr("local.get", 0, 0, 0),
+                        was3Instr("ref.cast", "4", 0, 0),
+                        was3Instr("struct.get", 4, 1, 0)
+                  ], [
+                        was3Instr("local.get", 0, 0, 0),
+                        was3Instr("ref.test", "8", 0, 0),
+                        was3Instr("if", "f64", [
+                              was3Instr("local.get", 0, 0, 0),
+                              was3Instr("ref.cast", "8", 0, 0),
+                              was3Instr("struct.get", 8, 2, 0),
+                              was3Instr("return_call", 7, 0, 0)
+                        ], [
+                              was3Instr("local.get", 0, 0, 0),
+                              was3Instr("call", 5, 0, 0),
+                              was3Instr("f64.convert_i64_s", 0, 0, 0)
+                        ])
+                  ])
+            ], "")
+
+            #L Func 8: $flux_print_str (s: (ref $FluxString))
+            mod = was3AddFunc(mod, "flux_print_str", 18, ["$s"], [wat30Loc("$b", "refnull:0"), wat30Loc("$n", "i32"), wat30Loc("$i", "i32")], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("struct.get", 5, 1, 0),
+                  was3Instr("local.tee", 1, 0, 0),
+                  was3Instr("array.len", 0, 0, 0),
+                  was3Instr("local.set", 2, 0, 0),
+                  was3Instr("i32.const", 0, 0, 0),
+                  was3Instr("local.set", 3, 0, 0),
+                  was3Instr("block", "empty", [
+                        was3Instr("loop", "empty", [
+                              was3Instr("local.get", 3, 0, 0),
+                              was3Instr("local.get", 2, 0, 0),
+                              was3Instr("i32.ge_u", 0, 0, 0),
+                              was3Instr("br_if", 1, 0, 0),
+                              was3Instr("i32.const", 1024, 0, 0),
+                              was3Instr("local.get", 3, 0, 0),
+                              was3Instr("i32.add", 0, 0, 0),
+                              was3Instr("local.get", 1, 0, 0),
+                              was3Instr("local.get", 3, 0, 0),
+                              was3Instr("array.get_u", 0, 0, 0),
+                              was3Instr("i32.store8", 0, 0, 0),
+                              was3Instr("local.get", 3, 0, 0),
+                              was3Instr("i32.const", 1, 0, 0),
+                              was3Instr("i32.add", 0, 0, 0),
+                              was3Instr("local.set", 3, 0, 0),
+                              was3Instr("br", 0, 0, 0)
+                        ], 0)
+                  ], 0),
+                  was3Instr("i32.const", 1024, 0, 0),
+                  was3Instr("local.get", 2, 0, 0),
+                  was3Instr("call", 1, 0, 0)
+            ], "")
+
+            #L Func 9: $flux_i64_to_str (v: i64) -> (ref $FluxString)
+            mod = was3AddFunc(mod, "flux_i64_to_str", 20, ["$v"], [wat30Loc("$neg", "i32"), wat30Loc("$pos", "i32"), wat30Loc("$len", "i32"), wat30Loc("$arr", "refnull:0"), wat30Loc("$k", "i32")], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("i64.eqz", 0, 0, 0),
+                  was3Instr("if", "ref:5", [
+                        was3Instr("i32.const", 3, 0, 0),
+                        was3Instr("i32.const", 48, 0, 0),
+                        was3Instr("array.new_fixed", 0, 1, 0),
+                        was3Instr("struct.new", 5, 0, 0)
+                  ], [
+                        was3Instr("i32.const", 0, 0, 0),
+                        was3Instr("local.set", 1, 0, 0),
+                        was3Instr("local.get", 0, 0, 0),
+                        was3Instr("i64.const", 0, 0, 0),
+                        was3Instr("i64.lt_s", 0, 0, 0),
+                        was3Instr("if", "empty", [
+                              was3Instr("i32.const", 1, 0, 0),
+                              was3Instr("local.set", 1, 0, 0),
+                              was3Instr("i64.const", 0, 0, 0),
+                              was3Instr("local.get", 0, 0, 0),
+                              was3Instr("i64.sub", 0, 0, 0),
+                              was3Instr("local.set", 0, 0, 0)
+                        ], []),
+                        was3Instr("i32.const", 600, 0, 0),
+                        was3Instr("local.set", 2, 0, 0),
+                        was3Instr("block", "empty", [
+                              was3Instr("loop", "empty", [
+                                    was3Instr("local.get", 0, 0, 0),
+                                    was3Instr("i64.eqz", 0, 0, 0),
+                                    was3Instr("br_if", 1, 0, 0),
+                                    was3Instr("local.get", 2, 0, 0),
+                                    was3Instr("i32.const", 1, 0, 0),
+                                    was3Instr("i32.sub", 0, 0, 0),
+                                    was3Instr("local.tee", 2, 0, 0),
+                                    was3Instr("local.get", 0, 0, 0),
+                                    was3Instr("i64.const", 10, 0, 0),
+                                    was3Instr("i64.rem_s", 0, 0, 0),
+                                    was3Instr("i32.wrap_i64", 0, 0, 0),
+                                    was3Instr("i32.const", 48, 0, 0),
+                                    was3Instr("i32.add", 0, 0, 0),
+                                    was3Instr("i32.store8", 0, 0, 0),
+                                    was3Instr("local.get", 0, 0, 0),
+                                    was3Instr("i64.const", 10, 0, 0),
+                                    was3Instr("i64.div_s", 0, 0, 0),
+                                    was3Instr("local.set", 0, 0, 0),
+                                    was3Instr("br", 0, 0, 0)
+                              ], 0)
+                        ], 0),
+                        was3Instr("local.get", 1, 0, 0),
+                        was3Instr("if", "empty", [
+                              was3Instr("local.get", 2, 0, 0),
+                              was3Instr("i32.const", 1, 0, 0),
+                              was3Instr("i32.sub", 0, 0, 0),
+                              was3Instr("local.tee", 2, 0, 0),
+                              was3Instr("i32.const", 45, 0, 0),
+                              was3Instr("i32.store8", 0, 0, 0)
+                        ], []),
+                        was3Instr("i32.const", 600, 0, 0),
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("i32.sub", 0, 0, 0),
+                        was3Instr("local.tee", 3, 0, 0),
+                        was3Instr("array.new_default", 0, 0, 0),
+                        was3Instr("local.set", 4, 0, 0),
+                        was3Instr("i32.const", 0, 0, 0),
+                        was3Instr("local.set", 5, 0, 0),
+                        was3Instr("block", "empty", [
+                              was3Instr("loop", "empty", [
+                                    was3Instr("local.get", 5, 0, 0),
+                                    was3Instr("local.get", 3, 0, 0),
+                                    was3Instr("i32.ge_u", 0, 0, 0),
+                                    was3Instr("br_if", 1, 0, 0),
+                                    was3Instr("local.get", 4, 0, 0),
+                                    was3Instr("local.get", 5, 0, 0),
+                                    was3Instr("local.get", 2, 0, 0),
+                                    was3Instr("local.get", 5, 0, 0),
+                                    was3Instr("i32.add", 0, 0, 0),
+                                    was3Instr("i32.load8_u", 0, 0, 0),
+                                    was3Instr("array.set", 0, 0, 0),
+                                    was3Instr("local.get", 5, 0, 0),
+                                    was3Instr("i32.const", 1, 0, 0),
+                                    was3Instr("i32.add", 0, 0, 0),
+                                    was3Instr("local.set", 5, 0, 0),
+                                    was3Instr("br", 0, 0, 0)
+                              ], 0)
+                        ], 0),
+                        was3Instr("i32.const", 3, 0, 0),
+                        was3Instr("local.get", 4, 0, 0),
+                        was3Instr("ref.as_non_null", 0, 0, 0),
+                        was3Instr("struct.new", 5, 0, 0)
+                  ])
+            ], "")
+
+            #L Func 10: $flux_f64_to_str (v: f64) -> (ref $FluxString) (4 casas decimais sem zeros finais superfluos)
+            mod = was3AddFunc(mod, "flux_f64_to_str", 21, ["$v"], [wat30Loc("$ipart", "i64"), wat30Loc("$fscaled", "i64"), wat30Loc("$s_int", "refnull:5"), wat30Loc("$dot_s", "refnull:5"), wat30Loc("$s_frac", "refnull:5"), wat30Loc("$av", "f64")], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("f64.abs", 0, 0, 0),
+                  was3Instr("local.tee", 6, 0, 0),
+                  was3Instr("i64.trunc_sat_f64_s", 0, 0, 0),
+                  was3Instr("local.set", 1, 0, 0),
+                  was3Instr("local.get", 6, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("f64.convert_i64_s", 0, 0, 0),
+                  was3Instr("f64.sub", 0, 0, 0),
+                  was3Instr("f64.const", 10000.0, 0, 0),
+                  was3Instr("f64.mul", 0, 0, 0),
+                  was3Instr("f64.const", 0.5, 0, 0),
+                  was3Instr("f64.add", 0, 0, 0),
+                  was3Instr("i64.trunc_sat_f64_s", 0, 0, 0),
+                  was3Instr("local.set", 2, 0, 0),
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("f64.const", 0.0, 0, 0),
+                  was3Instr("f64.lt", 0, 0, 0),
+                  was3Instr("if", "ref:5", [
+                        was3Instr("i32.const", 3, 0, 0),
+                        was3Instr("i32.const", 45, 0, 0),
+                        was3Instr("array.new_fixed", 0, 1, 0),
+                        was3Instr("struct.new", 5, 0, 0),
+                        was3Instr("local.get", 1, 0, 0),
+                        was3Instr("call", 9, 0, 0),
+                        was3Instr("call", 12, 0, 0)
+                  ], [
+                        was3Instr("local.get", 1, 0, 0),
+                        was3Instr("call", 9, 0, 0)
+                  ]),
+                  was3Instr("local.set", 3, 0, 0),
+                  was3Instr("local.get", 2, 0, 0),
+                  was3Instr("i64.eqz", 0, 0, 0),
+                  was3Instr("if", "ref:5", [
+                        was3Instr("local.get", 3, 0, 0),
+                        was3Instr("ref.as_non_null", 0, 0, 0),
+                        was3Instr("i32.const", 3, 0, 0),
+                        was3Instr("i32.const", 46, 0, 0),
+                        was3Instr("i32.const", 48, 0, 0),
+                        was3Instr("array.new_fixed", 0, 2, 0),
+                        was3Instr("struct.new", 5, 0, 0),
+                        was3Instr("call", 12, 0, 0)
+                  ], [
+                        #L Remove zeros a direita de fscaled
+                        was3Instr("block", "empty", [
+                              was3Instr("loop", "empty", [
+                                    was3Instr("local.get", 2, 0, 0),
+                                    was3Instr("i64.const", 10, 0, 0),
+                                    was3Instr("i64.rem_s", 0, 0, 0),
+                                    was3Instr("i64.eqz", 0, 0, 0),
+                                    was3Instr("i32.eqz", 0, 0, 0),
+                                    was3Instr("br_if", 1, 0, 0),
+                                    was3Instr("local.get", 2, 0, 0),
+                                    was3Instr("i64.const", 10, 0, 0),
+                                    was3Instr("i64.div_s", 0, 0, 0),
+                                    was3Instr("local.set", 2, 0, 0),
+                                    was3Instr("br", 0, 0, 0)
+                              ], 0)
+                        ], 0),
+                        was3Instr("local.get", 3, 0, 0),
+                        was3Instr("ref.as_non_null", 0, 0, 0),
+                        was3Instr("i32.const", 3, 0, 0),
+                        was3Instr("i32.const", 46, 0, 0),
+                        was3Instr("array.new_fixed", 0, 1, 0),
+                        was3Instr("struct.new", 5, 0, 0),
+                        was3Instr("call", 12, 0, 0),
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("call", 9, 0, 0),
+                        was3Instr("call", 12, 0, 0)
+                  ])
+            ], "")
+
+            #L Func 11: $flux_val_to_str (r: eqref) -> (ref $FluxString)
+            mod = was3AddFunc(mod, "flux_val_to_str", 22, ["$r"], [], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("ref.is_null", 0, 0, 0),
+                  was3Instr("if", "ref:5", [
+                        was3Instr("global.get", 2, 0, 0)
+                  ], [
+                        was3Instr("local.get", 0, 0, 0),
+                        was3Instr("ref.test", "5", 0, 0),
+                        was3Instr("if", "ref:5", [
+                              was3Instr("local.get", 0, 0, 0),
+                              was3Instr("ref.cast", "5", 0, 0)
+                        ], [
+                              was3Instr("local.get", 0, 0, 0),
+                              was3Instr("ref.test", "4", 0, 0),
+                              was3Instr("if", "ref:5", [
+                                    was3Instr("local.get", 0, 0, 0),
+                                    was3Instr("ref.cast", "4", 0, 0),
+                                    was3Instr("struct.get", 4, 1, 0),
+                                    was3Instr("return_call", 10, 0, 0)
+                              ], [
+                                    was3Instr("local.get", 0, 0, 0),
+                                    was3Instr("ref.test", "8", 0, 0),
+                                    was3Instr("if", "ref:5", [
+                                          was3Instr("local.get", 0, 0, 0),
+                                          was3Instr("ref.cast", "8", 0, 0),
+                                          was3Instr("struct.get", 8, 2, 0),
+                                          was3Instr("return_call", 11, 0, 0)
+                                    ], [
+                                          was3Instr("local.get", 0, 0, 0),
+                                          was3Instr("call", 5, 0, 0),
+                                          was3Instr("return_call", 9, 0, 0)
+                                    ])
+                              ])
+                        ])
+                  ])
+            ], "")
+
+            #L Func 12: $flux_str_concat (s1: (ref 5), s2: (ref 5)) -> (ref 5) via array.copy 0 0
+            mod = was3AddFunc(mod, "flux_str_concat", 23, ["$s1", "$s2"], [wat30Loc("$b1", "refnull:0"), wat30Loc("$b2", "refnull:0"), wat30Loc("$n1", "i32"), wat30Loc("$n2", "i32"), wat30Loc("$out", "refnull:0")], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("struct.get", 5, 1, 0),
+                  was3Instr("local.tee", 2, 0, 0),
+                  was3Instr("array.len", 0, 0, 0),
+                  was3Instr("local.set", 4, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("struct.get", 5, 1, 0),
+                  was3Instr("local.tee", 3, 0, 0),
+                  was3Instr("array.len", 0, 0, 0),
+                  was3Instr("local.set", 5, 0, 0),
+                  was3Instr("local.get", 4, 0, 0),
+                  was3Instr("local.get", 5, 0, 0),
+                  was3Instr("i32.add", 0, 0, 0),
+                  was3Instr("array.new_default", 0, 0, 0),
+                  was3Instr("local.set", 6, 0, 0),
+                  was3Instr("local.get", 6, 0, 0),
+                  was3Instr("i32.const", 0, 0, 0),
+                  was3Instr("local.get", 2, 0, 0),
+                  was3Instr("i32.const", 0, 0, 0),
+                  was3Instr("local.get", 4, 0, 0),
+                  was3Instr("array.copy", 0, 0, 0),
+                  was3Instr("local.get", 6, 0, 0),
+                  was3Instr("local.get", 4, 0, 0),
+                  was3Instr("local.get", 3, 0, 0),
+                  was3Instr("i32.const", 0, 0, 0),
+                  was3Instr("local.get", 5, 0, 0),
+                  was3Instr("array.copy", 0, 0, 0),
+                  was3Instr("i32.const", 3, 0, 0),
+                  was3Instr("local.get", 6, 0, 0),
+                  was3Instr("ref.as_non_null", 0, 0, 0),
+                  was3Instr("struct.new", 5, 0, 0)
+            ], "")
+
+            #L Func 13: $flux_print_any (v: eqref, nl: i32)
+            mod = was3AddFunc(mod, "flux_print_any", 19, ["$v", "$nl"], [], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("call", 11, 0, 0),
+                  was3Instr("call", 8, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("if", "empty", [
+                        was3Instr("i32.const", 200, 0, 0),
+                        was3Instr("i32.const", 10, 0, 0),
+                        was3Instr("i32.store8", 0, 0, 0),
+                        was3Instr("i32.const", 200, 0, 0),
+                        was3Instr("i32.const", 1, 0, 0),
+                        was3Instr("call", 1, 0, 0)
+                  ], [])
+            ], "")
+
+            #L Func 14: $flux_val_eq (a: eqref, b: eqref) -> i32
+            mod = was3AddFunc(mod, "flux_val_eq", 24, ["$a", "$b"], [wat30Loc("$ba", "refnull:0"), wat30Loc("$bb", "refnull:0"), wat30Loc("$na", "i32"), wat30Loc("$i", "i32")], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("ref.eq", 0, 0, 0),
+                  was3Instr("if", "i32", [
+                        was3Instr("i32.const", 1, 0, 0)
+                  ], [
+                        was3Instr("local.get", 0, 0, 0),
+                        was3Instr("ref.test", "5", 0, 0),
+                        was3Instr("local.get", 1, 0, 0),
+                        was3Instr("ref.test", "5", 0, 0),
+                        was3Instr("i32.and", 0, 0, 0),
+                        was3Instr("if", "i32", [
+                              was3Instr("local.get", 0, 0, 0),
+                              was3Instr("ref.cast", "5", 0, 0),
+                              was3Instr("struct.get", 5, 1, 0),
+                              was3Instr("local.tee", 2, 0, 0),
+                              was3Instr("array.len", 0, 0, 0),
+                              was3Instr("local.set", 4, 0, 0),
+                              was3Instr("local.get", 1, 0, 0),
+                              was3Instr("ref.cast", "5", 0, 0),
+                              was3Instr("struct.get", 5, 1, 0),
+                              was3Instr("local.tee", 3, 0, 0),
+                              was3Instr("array.len", 0, 0, 0),
+                              was3Instr("local.get", 4, 0, 0),
+                              was3Instr("i32.ne", 0, 0, 0),
+                              was3Instr("if", "i32", [
+                                    was3Instr("i32.const", 0, 0, 0)
+                              ], [
+                                    was3Instr("i32.const", 0, 0, 0),
+                                    was3Instr("local.set", 5, 0, 0),
+                                    was3Instr("block", "empty", [
+                                          was3Instr("loop", "empty", [
+                                                was3Instr("local.get", 5, 0, 0),
+                                                was3Instr("local.get", 4, 0, 0),
+                                                was3Instr("i32.ge_u", 0, 0, 0),
+                                                was3Instr("br_if", 1, 0, 0),
+                                                was3Instr("local.get", 2, 0, 0),
+                                                was3Instr("local.get", 5, 0, 0),
+                                                was3Instr("array.get_u", 0, 0, 0),
+                                                was3Instr("local.get", 3, 0, 0),
+                                                was3Instr("local.get", 5, 0, 0),
+                                                was3Instr("array.get_u", 0, 0, 0),
+                                                was3Instr("i32.ne", 0, 0, 0),
+                                                was3Instr("if", "empty", [
+                                                      was3Instr("i32.const", 0, 0, 0),
+                                                      was3Instr("return", 0, 0, 0)
+                                                ], []),
+                                                was3Instr("local.get", 5, 0, 0),
+                                                was3Instr("i32.const", 1, 0, 0),
+                                                was3Instr("i32.add", 0, 0, 0),
+                                                was3Instr("local.set", 5, 0, 0),
+                                                was3Instr("br", 0, 0, 0)
+                                          ], 0)
+                                    ], 0),
+                                    was3Instr("i32.const", 1, 0, 0)
+                              ])
+                        ], [
+                              was3Instr("local.get", 0, 0, 0),
+                              was3Instr("ref.test", "4", 0, 0),
+                              was3Instr("local.get", 1, 0, 0),
+                              was3Instr("ref.test", "4", 0, 0),
+                              was3Instr("i32.or", 0, 0, 0),
+                              was3Instr("if", "i32", [
+                                    was3Instr("local.get", 0, 0, 0),
+                                    was3Instr("call", 7, 0, 0),
+                                    was3Instr("local.get", 1, 0, 0),
+                                    was3Instr("call", 7, 0, 0),
+                                    was3Instr("f64.eq", 0, 0, 0)
+                              ], [
+                                    was3Instr("local.get", 0, 0, 0),
+                                    was3Instr("call", 5, 0, 0),
+                                    was3Instr("local.get", 1, 0, 0),
+                                    was3Instr("call", 5, 0, 0),
+                                    was3Instr("i64.eq", 0, 0, 0)
+                              ])
+                        ])
+                  ])
+            ], "")
+
+            #L Func 15: $flux_list_new () -> (ref $FluxList)
+            mod = was3AddFunc(mod, "flux_list_new", 25, [], [], [
+                  was3Instr("i32.const", 4, 0, 0),
+                  was3Instr("i32.const", 0, 0, 0),
+                  was3Instr("i32.const", 8, 0, 0),
+                  was3Instr("array.new_default", 1, 0, 0),
+                  was3Instr("struct.new", 6, 0, 0)
+            ], "")
+
+            #L Func 16: $flux_list_push (lst: (ref 6), item: eqref) -> (ref 6)
+            mod = was3AddFunc(mod, "flux_list_push", 26, ["$lst", "$item"], [wat30Loc("$len", "i32"), wat30Loc("$arr", "refnull:1"), wat30Loc("$cap", "i32"), wat30Loc("$narr", "refnull:1")], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("struct.get", 6, 1, 0),
+                  was3Instr("local.set", 2, 0, 0),
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("struct.get", 6, 2, 0),
+                  was3Instr("local.tee", 3, 0, 0),
+                  was3Instr("array.len", 0, 0, 0),
+                  was3Instr("local.set", 4, 0, 0),
+                  was3Instr("local.get", 2, 0, 0),
+                  was3Instr("local.get", 4, 0, 0),
+                  was3Instr("i32.ge_u", 0, 0, 0),
+                  was3Instr("if", "empty", [
+                        was3Instr("local.get", 4, 0, 0),
+                        was3Instr("i32.const", 2, 0, 0),
+                        was3Instr("i32.mul", 0, 0, 0),
+                        was3Instr("array.new_default", 1, 0, 0),
+                        was3Instr("local.set", 5, 0, 0),
+                        was3Instr("local.get", 5, 0, 0),
+                        was3Instr("i32.const", 0, 0, 0),
+                        was3Instr("local.get", 3, 0, 0),
+                        was3Instr("i32.const", 0, 0, 0),
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("array.copy", 1, 1, 0),
+                        was3Instr("local.get", 0, 0, 0),
+                        was3Instr("local.get", 5, 0, 0),
+                        was3Instr("ref.as_non_null", 0, 0, 0),
+                        was3Instr("struct.set", 6, 2, 0),
+                        was3Instr("local.get", 5, 0, 0),
+                        was3Instr("local.set", 3, 0, 0)
+                  ], []),
+                  was3Instr("local.get", 3, 0, 0),
+                  was3Instr("local.get", 2, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("array.set", 1, 0, 0),
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("local.get", 2, 0, 0),
+                  was3Instr("i32.const", 1, 0, 0),
+                  was3Instr("i32.add", 0, 0, 0),
+                  was3Instr("struct.set", 6, 1, 0),
+                  was3Instr("local.get", 0, 0, 0)
+            ], "")
+
+            #L Func 17: $flux_coll_get (c: eqref, idx1: i64) -> eqref (1-based)
+            mod = was3AddFunc(mod, "flux_coll_get", 27, ["$c", "$idx1"], [wat30Loc("$i0", "i32")], [
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i32.wrap_i64", 0, 0, 0),
+                  was3Instr("i32.const", 1, 0, 0),
+                  was3Instr("i32.sub", 0, 0, 0),
+                  was3Instr("local.set", 2, 0, 0),
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("ref.test", "6", 0, 0),
+                  was3Instr("if", "eqref", [
+                        was3Instr("local.get", 0, 0, 0),
+                        was3Instr("ref.cast", "6", 0, 0),
+                        was3Instr("struct.get", 6, 2, 0),
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("array.get", 1, 0, 0)
+                  ], [
+                        was3Instr("local.get", 0, 0, 0),
+                        was3Instr("ref.test", "5", 0, 0),
+                        was3Instr("if", "eqref", [
+                              was3Instr("i32.const", 3, 0, 0),
+                              was3Instr("local.get", 0, 0, 0),
+                              was3Instr("ref.cast", "5", 0, 0),
+                              was3Instr("struct.get", 5, 1, 0),
+                              was3Instr("local.get", 2, 0, 0),
+                              was3Instr("array.get_u", 0, 0, 0),
+                              was3Instr("array.new_fixed", 0, 1, 0),
+                              was3Instr("struct.new", 5, 0, 0)
+                        ], [
+                              was3Instr("i32.const", 0, 0, 0),
+                              was3Instr("ref.i31", 0, 0, 0)
+                        ])
+                  ])
+            ], "")
+
+            #L Func 18: $flux_coll_set (c: eqref, idx1: i64, val: eqref)
+            mod = was3AddFunc(mod, "flux_coll_set", 28, ["$c", "$idx1", "$val"], [], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("ref.test", "6", 0, 0),
+                  was3Instr("if", "empty", [
+                        was3Instr("local.get", 0, 0, 0),
+                        was3Instr("ref.cast", "6", 0, 0),
+                        was3Instr("struct.get", 6, 2, 0),
+                        was3Instr("local.get", 1, 0, 0),
+                        was3Instr("i32.wrap_i64", 0, 0, 0),
+                        was3Instr("i32.const", 1, 0, 0),
+                        was3Instr("i32.sub", 0, 0, 0),
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("array.set", 1, 0, 0)
+                  ], [])
+            ], "")
+
+            #L Func 19: $flux_coll_len (c: eqref) -> i64
+            mod = was3AddFunc(mod, "flux_coll_len", 29, ["$c"], [], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("ref.test", "6", 0, 0),
+                  was3Instr("if", "i64", [
+                        was3Instr("local.get", 0, 0, 0),
+                        was3Instr("ref.cast", "6", 0, 0),
+                        was3Instr("struct.get", 6, 1, 0),
+                        was3Instr("i64.extend_i32_u", 0, 0, 0)
+                  ], [
+                        was3Instr("local.get", 0, 0, 0),
+                        was3Instr("ref.test", "5", 0, 0),
+                        was3Instr("if", "i64", [
+                              was3Instr("local.get", 0, 0, 0),
+                              was3Instr("ref.cast", "5", 0, 0),
+                              was3Instr("struct.get", 5, 1, 0),
+                              was3Instr("array.len", 0, 0, 0),
+                              was3Instr("i64.extend_i32_u", 0, 0, 0)
+                        ], [
+                              was3Instr("local.get", 0, 0, 0),
+                              was3Instr("ref.test", "7", 0, 0),
+                              was3Instr("if", "i64", [
+                                    was3Instr("local.get", 0, 0, 0),
+                                    was3Instr("ref.cast", "7", 0, 0),
+                                    was3Instr("struct.get", 7, 1, 0),
+                                    was3Instr("i64.extend_i32_u", 0, 0, 0)
+                              ], [
+                                    was3Instr("i64.const", 0, 0, 0)
+                              ])
+                        ])
+                  ])
+            ], "")
+
+            #L Func 20: $flux_map_new () -> (ref $FluxMap)
+            mod = was3AddFunc(mod, "flux_map_new", 30, [], [], [
+                  was3Instr("i32.const", 5, 0, 0),
+                  was3Instr("i32.const", 0, 0, 0),
+                  was3Instr("i32.const", 16, 0, 0),
+                  was3Instr("array.new_default", 1, 0, 0),
+                  was3Instr("i32.const", 16, 0, 0),
+                  was3Instr("array.new_default", 1, 0, 0),
+                  was3Instr("struct.new", 7, 0, 0)
+            ], "")
+
+            #L Func 21: $flux_map_set (m: eqref, k: eqref, v: eqref)
+            mod = was3AddFunc(mod, "flux_map_set", 31, ["$m", "$k", "$v"], [wat30Loc("$mp", "refnull:7"), wat30Loc("$len", "i32"), wat30Loc("$ks", "refnull:1"), wat30Loc("$vs", "refnull:1"), wat30Loc("$i", "i32"), wat30Loc("$cap", "i32"), wat30Loc("$nks", "refnull:1"), wat30Loc("$nvs", "refnull:1")], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("ref.test", "7", 0, 0),
+                  was3Instr("i32.eqz", 0, 0, 0),
+                  was3Instr("if", "empty", [was3Instr("return", 0, 0, 0)], []),
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("ref.cast", "7", 0, 0),
+                  was3Instr("local.tee", 3, 0, 0),
+                  was3Instr("struct.get", 7, 1, 0),
+                  was3Instr("local.set", 4, 0, 0),
+                  was3Instr("local.get", 3, 0, 0),
+                  was3Instr("struct.get", 7, 2, 0),
+                  was3Instr("local.set", 5, 0, 0),
+                  was3Instr("local.get", 3, 0, 0),
+                  was3Instr("struct.get", 7, 3, 0),
+                  was3Instr("local.set", 6, 0, 0),
+                  was3Instr("i32.const", 0, 0, 0),
+                  was3Instr("local.set", 7, 0, 0),
+                  was3Instr("block", "empty", [
+                        was3Instr("loop", "empty", [
+                              was3Instr("local.get", 7, 0, 0),
+                              was3Instr("local.get", 4, 0, 0),
+                              was3Instr("i32.ge_u", 0, 0, 0),
+                              was3Instr("br_if", 1, 0, 0),
+                              was3Instr("local.get", 5, 0, 0),
+                              was3Instr("local.get", 7, 0, 0),
+                              was3Instr("array.get", 1, 0, 0),
+                              was3Instr("local.get", 1, 0, 0),
+                              was3Instr("call", 14, 0, 0),
+                              was3Instr("if", "empty", [
+                                    was3Instr("local.get", 6, 0, 0),
+                                    was3Instr("local.get", 7, 0, 0),
+                                    was3Instr("local.get", 2, 0, 0),
+                                    was3Instr("array.set", 1, 0, 0),
+                                    was3Instr("return", 0, 0, 0)
+                              ], []),
+                              was3Instr("local.get", 7, 0, 0),
+                              was3Instr("i32.const", 1, 0, 0),
+                              was3Instr("i32.add", 0, 0, 0),
+                              was3Instr("local.set", 7, 0, 0),
+                              was3Instr("br", 0, 0, 0)
+                        ], 0)
+                  ], 0),
+                  was3Instr("local.get", 5, 0, 0),
+                  was3Instr("array.len", 0, 0, 0),
+                  was3Instr("local.set", 8, 0, 0),
+                  was3Instr("local.get", 4, 0, 0),
+                  was3Instr("local.get", 8, 0, 0),
+                  was3Instr("i32.ge_u", 0, 0, 0),
+                  was3Instr("if", "empty", [
+                        was3Instr("local.get", 8, 0, 0),
+                        was3Instr("i32.const", 2, 0, 0),
+                        was3Instr("i32.mul", 0, 0, 0),
+                        was3Instr("array.new_default", 1, 0, 0),
+                        was3Instr("local.set", 9, 0, 0),
+                        was3Instr("local.get", 8, 0, 0),
+                        was3Instr("i32.const", 2, 0, 0),
+                        was3Instr("i32.mul", 0, 0, 0),
+                        was3Instr("array.new_default", 1, 0, 0),
+                        was3Instr("local.set", 10, 0, 0),
+                        was3Instr("local.get", 9, 0, 0),
+                        was3Instr("i32.const", 0, 0, 0),
+                        was3Instr("local.get", 5, 0, 0),
+                        was3Instr("i32.const", 0, 0, 0),
+                        was3Instr("local.get", 4, 0, 0),
+                        was3Instr("array.copy", 1, 1, 0),
+                        was3Instr("local.get", 10, 0, 0),
+                        was3Instr("i32.const", 0, 0, 0),
+                        was3Instr("local.get", 6, 0, 0),
+                        was3Instr("i32.const", 0, 0, 0),
+                        was3Instr("local.get", 4, 0, 0),
+                        was3Instr("array.copy", 1, 1, 0),
+                        was3Instr("local.get", 3, 0, 0),
+                        was3Instr("local.get", 9, 0, 0),
+                        was3Instr("ref.as_non_null", 0, 0, 0),
+                        was3Instr("struct.set", 7, 2, 0),
+                        was3Instr("local.get", 3, 0, 0),
+                        was3Instr("local.get", 10, 0, 0),
+                        was3Instr("ref.as_non_null", 0, 0, 0),
+                        was3Instr("struct.set", 7, 3, 0),
+                        was3Instr("local.get", 9, 0, 0),
+                        was3Instr("local.set", 5, 0, 0),
+                        was3Instr("local.get", 10, 0, 0),
+                        was3Instr("local.set", 6, 0, 0)
+                  ], []),
+                  was3Instr("local.get", 5, 0, 0),
+                  was3Instr("local.get", 4, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("array.set", 1, 0, 0),
+                  was3Instr("local.get", 6, 0, 0),
+                  was3Instr("local.get", 4, 0, 0),
+                  was3Instr("local.get", 2, 0, 0),
+                  was3Instr("array.set", 1, 0, 0),
+                  was3Instr("local.get", 3, 0, 0),
+                  was3Instr("local.get", 4, 0, 0),
+                  was3Instr("i32.const", 1, 0, 0),
+                  was3Instr("i32.add", 0, 0, 0),
+                  was3Instr("struct.set", 7, 1, 0)
+            ], "")
+
+            #L Func 22: $flux_map_get (m: eqref, k: eqref) -> eqref
+            mod = was3AddFunc(mod, "flux_map_get", 32, ["$m", "$k"], [wat30Loc("$mp", "refnull:7"), wat30Loc("$len", "i32"), wat30Loc("$ks", "refnull:1"), wat30Loc("$vs", "refnull:1"), wat30Loc("$i", "i32")], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("ref.test", "7", 0, 0),
+                  was3Instr("i32.eqz", 0, 0, 0),
+                  was3Instr("if", "empty", [
+                        was3Instr("i32.const", 0, 0, 0),
+                        was3Instr("ref.i31", 0, 0, 0),
+                        was3Instr("return", 0, 0, 0)
+                  ], []),
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("ref.cast", "7", 0, 0),
+                  was3Instr("local.tee", 2, 0, 0),
+                  was3Instr("struct.get", 7, 1, 0),
+                  was3Instr("local.set", 3, 0, 0),
+                  was3Instr("local.get", 2, 0, 0),
+                  was3Instr("struct.get", 7, 2, 0),
+                  was3Instr("local.set", 4, 0, 0),
+                  was3Instr("local.get", 2, 0, 0),
+                  was3Instr("struct.get", 7, 3, 0),
+                  was3Instr("local.set", 5, 0, 0),
+                  was3Instr("i32.const", 0, 0, 0),
+                  was3Instr("local.set", 6, 0, 0),
+                  was3Instr("block", "empty", [
+                        was3Instr("loop", "empty", [
+                              was3Instr("local.get", 6, 0, 0),
+                              was3Instr("local.get", 3, 0, 0),
+                              was3Instr("i32.ge_u", 0, 0, 0),
+                              was3Instr("br_if", 1, 0, 0),
+                              was3Instr("local.get", 4, 0, 0),
+                              was3Instr("local.get", 6, 0, 0),
+                              was3Instr("array.get", 1, 0, 0),
+                              was3Instr("local.get", 1, 0, 0),
+                              was3Instr("call", 14, 0, 0),
+                              was3Instr("if", "empty", [
+                                    was3Instr("local.get", 5, 0, 0),
+                                    was3Instr("local.get", 6, 0, 0),
+                                    was3Instr("array.get", 1, 0, 0),
+                                    was3Instr("return", 0, 0, 0)
+                              ], []),
+                              was3Instr("local.get", 6, 0, 0),
+                              was3Instr("i32.const", 1, 0, 0),
+                              was3Instr("i32.add", 0, 0, 0),
+                              was3Instr("local.set", 6, 0, 0),
+                              was3Instr("br", 0, 0, 0)
+                        ], 0)
+                  ], 0),
+                  was3Instr("i32.const", 0, 0, 0),
+                  was3Instr("ref.i31", 0, 0, 0)
+            ], "")
+
+            #L Func 23: $flux_map_has (m: eqref, k: eqref) -> i32
+            mod = was3AddFunc(mod, "flux_map_has", 33, ["$m", "$k"], [wat30Loc("$mp", "refnull:7"), wat30Loc("$len", "i32"), wat30Loc("$ks", "refnull:1"), wat30Loc("$i", "i32")], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("ref.test", "7", 0, 0),
+                  was3Instr("i32.eqz", 0, 0, 0),
+                  was3Instr("if", "empty", [
+                        was3Instr("i32.const", 0, 0, 0),
+                        was3Instr("return", 0, 0, 0)
+                  ], []),
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("ref.cast", "7", 0, 0),
+                  was3Instr("local.tee", 2, 0, 0),
+                  was3Instr("struct.get", 7, 1, 0),
+                  was3Instr("local.set", 3, 0, 0),
+                  was3Instr("local.get", 2, 0, 0),
+                  was3Instr("struct.get", 7, 2, 0),
+                  was3Instr("local.set", 4, 0, 0),
+                  was3Instr("i32.const", 0, 0, 0),
+                  was3Instr("local.set", 5, 0, 0),
+                  was3Instr("block", "empty", [
+                        was3Instr("loop", "empty", [
+                              was3Instr("local.get", 5, 0, 0),
+                              was3Instr("local.get", 3, 0, 0),
+                              was3Instr("i32.ge_u", 0, 0, 0),
+                              was3Instr("br_if", 1, 0, 0),
+                              was3Instr("local.get", 4, 0, 0),
+                              was3Instr("local.get", 5, 0, 0),
+                              was3Instr("array.get", 1, 0, 0),
+                              was3Instr("local.get", 1, 0, 0),
+                              was3Instr("call", 14, 0, 0),
+                              was3Instr("if", "empty", [
+                                    was3Instr("i32.const", 1, 0, 0),
+                                    was3Instr("return", 0, 0, 0)
+                              ], []),
+                              was3Instr("local.get", 5, 0, 0),
+                              was3Instr("i32.const", 1, 0, 0),
+                              was3Instr("i32.add", 0, 0, 0),
+                              was3Instr("local.set", 5, 0, 0),
+                              was3Instr("br", 0, 0, 0)
+                        ], 0)
+                  ], 0),
+                  was3Instr("i32.const", 0, 0, 0)
+            ], "")
+
+            mod = wat30AddDemoRuntime(mod)
+            emit(nice, mod, "ok")
+      }
+
+      op wat30BaseNextFunc (as map: mod) as int64 ==> {
+            mut as list of data: imps = mod["imports"]
+            mut as int64: c = 0
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > stdCollectionLength(imps) ==> { break }
+                        _ ==> {
+                              mut as map: im = imps[i]
+                              route { ("" + im["kind"]) == "func" ==> { c = c + 1 } _ ==> {} }
+                              i = i + 1
+                        }
+                  }
+            }
+            mut as list of data: fns = mod["funcs"]
+            emit(nice, c + stdCollectionLength(fns), "ok")
+      }
+
+      op wat30AddDemoRuntime (as map: mod_in) as map ==> {
+            mut as map: mod = mod_in
+            mut as map: rt = map{}
+
+            #L 1. Demo GC RecGroup (DemoNode, DemoPathNode, DemoHashNode, Arrays)
+            mut as list of data: fts0 = mod["flat_types"]
+            mut as int64: dt_node = stdCollectionLength(fts0)
+            mut as int64: dt_path = dt_node + 1
+            mut as int64: dt_hash = dt_node + 2
+            mut as int64: dt_i8arr = dt_node + 3
+            mut as int64: dt_i16arr = dt_node + 4
+            mut as int64: dt_i32arr = dt_node + 5
+            mut as int64: dt_refarr = dt_node + 6
+            mut as int64: dt_fnarr = dt_node + 7
+            mut as int64: dt_extarr = dt_node + 8
+
+            mut as map: d0 = was3MakeStructType("DemoNode", [wat30Fld("tag", "i32", false), wat30Fld("w", "i32", true)], -1, false)
+            mut as map: d1 = was3MakeStructType("DemoPathNode", [wat30Fld("tag", "i32", false), wat30Fld("w", "i32", true), wat30Fld("s8", "i8", true), wat30Fld("s16", "i16", true)], dt_node, true)
+            mut as map: d2 = was3MakeStructType("DemoHashNode", [wat30Fld("tag", "i32", false), wat30Fld("w", "i32", true), wat30Fld("key", "i64", false), wat30Fld("next", "eqref", true)], dt_node, true)
+            mut as map: d3 = was3MakeArrayType("DemoBytesI8", "i8", true, -1, true)
+            mut as map: d4 = was3MakeArrayType("DemoShortsI16", "i16", true, -1, true)
+            mut as map: d5 = was3MakeArrayType("DemoWordsI32", "i32", true, -1, true)
+            mut as map: d6 = was3MakeArrayType("DemoRefArr", "eqref", true, -1, true)
+            mut as map: d7 = was3MakeArrayType("DemoFnArr", "funcref", true, -1, true)
+            mut as map: d8 = was3MakeArrayType("DemoExtArr", "externref", true, -1, true)
+            mod = was3AddRecGroup(mod, [d0, d1, d2, d3, d4, d5, d6, d7, d8])
+
+            rt["dt_node"] = dt_node
+            rt["dt_path"] = dt_path
+            rt["dt_hash"] = dt_hash
+            rt["dt_i8arr"] = dt_i8arr
+            rt["dt_i16arr"] = dt_i16arr
+            rt["dt_i32arr"] = dt_i32arr
+            rt["dt_refarr"] = dt_refarr
+            rt["dt_fnarr"] = dt_fnarr
+            rt["dt_extarr"] = dt_extarr
+
+            #L 2. Assinaturas auxiliares
+            mut as int64: ty_tag_val = dt_node + 9
+            mod = was3AddSingleType(mod, was3MakeFuncType("FluxValTagSig", ["i64"], []))
+            mut as int64: ty_pool_ens = dt_node + 10
+            mod = was3AddSingleType(mod, was3MakeFuncType("DemoPoolEnsSig", [], ["ref:" + dt_refarr]))
+            mut as int64: ty_ext_ens = dt_node + 11
+            mod = was3AddSingleType(mod, was3MakeFuncType("DemoExtEnsSig", [], ["ref:" + dt_extarr]))
+            mut as int64: ty_eq_to_i64 = dt_node + 12
+            mod = was3AddSingleType(mod, was3MakeFuncType("EqToI64Sig", ["eqref"], ["i64"]))
+            mut as int64: ty_i64_to_eq = dt_node + 13
+            mod = was3AddSingleType(mod, was3MakeFuncType("I64ToEqSig", ["i64"], ["eqref"]))
+            mut as int64: ty_i64_to_i64 = dt_node + 14
+            mod = was3AddSingleType(mod, was3MakeFuncType("I64ToI64Sig", ["i64"], ["i64"]))
+            mut as int64: ty_2i64_to_i64 = dt_node + 15
+            mod = was3AddSingleType(mod, was3MakeFuncType("TwoI64ToI64Sig", ["i64", "i64"], ["i64"]))
+            mut as int64: ty_3i64_to_i64 = dt_node + 16
+            mod = was3AddSingleType(mod, was3MakeFuncType("ThreeI64ToI64Sig", ["i64", "i64", "i64"], ["i64"]))
+            mut as int64: ty_4i64_to_i64 = dt_node + 17
+            mod = was3AddSingleType(mod, was3MakeFuncType("FourI64ToI64Sig", ["i64", "i64", "i64", "i64"], ["i64"]))
+            mut as int64: ty_5i64_to_i64 = dt_node + 18
+            mod = was3AddSingleType(mod, was3MakeFuncType("FiveI64ToI64Sig", ["i64", "i64", "i64", "i64", "i64"], ["i64"]))
+            mut as int64: ty_2i64_to_f64 = dt_node + 19
+            mod = was3AddSingleType(mod, was3MakeFuncType("TwoI64ToF64Sig", ["i64", "i64"], ["f64"]))
+            mut as int64: ty_1i64_4f64_to_i64 = dt_node + 20
+            mod = was3AddSingleType(mod, was3MakeFuncType("LoadF32x4Sig", ["i64", "f64", "f64", "f64", "f64"], ["i64"]))
+            mut as int64: ty_1i64_2f64_to_i64 = dt_node + 21
+            mod = was3AddSingleType(mod, was3MakeFuncType("LoadF64x2Sig", ["i64", "f64", "f64"], ["i64"]))
+            mut as int64: ty_9i64_to_i64 = dt_node + 22
+            mod = was3AddSingleType(mod, was3MakeFuncType("NineI64ToI64Sig", ["i64", "i64", "i64", "i64", "i64", "i64", "i64", "i64", "i64"], ["i64"]))
+
+            rt["ty_i64_to_i64"] = ty_i64_to_i64
+            rt["ty_2i64_to_i64"] = ty_2i64_to_i64
+            rt["ty_3i64_to_i64"] = ty_3i64_to_i64
+
+            #L 3. Tags 1 ($FluxValTag) e 2 ($FluxVoidTag)
+            mod = was3AddTag(mod, "FluxValTag", ty_tag_val, "")
+            mod = was3AddTag(mod, "FluxVoidTag", 10, "")
+
+            #L 4. Globals 3..6 ($demo_pool, $demo_pool_next, $demo_ext_pool, $demo_ext_next)
+            mod = was3AddGlobal(mod, "demo_pool", "refnull:" + dt_refarr, true, [was3Instr("ref.null", "" + dt_refarr, 0, 0)], "")
+            mod = was3AddGlobal(mod, "demo_pool_next", "i32", true, [was3Instr("i32.const", 1, 0, 0)], "")
+            mod = was3AddGlobal(mod, "demo_ext_pool", "refnull:" + dt_extarr, true, [was3Instr("ref.null", "" + dt_extarr, 0, 0)], "")
+            mod = was3AddGlobal(mod, "demo_ext_next", "i32", true, [was3Instr("i32.const", 1, 0, 0)], "")
+
+            #L 5. Passive Data Segment (16 bytes conhecidos para array.new_data / array.init_data)
+            mut as list of data: dts0 = mod["datas"]
+            mut as int64: data_demo = stdCollectionLength(dts0)
+            rt["data_demo"] = data_demo
+            mod = was3AddDataPassive(mod, "0a141e28323c4650fffe807f01020304")
+
+            #L 6. Pool & Helper Functions
+            mut as int64: fn_pool_ens = wat30BaseNextFunc(mod)
+            mod = was3AddFunc(mod, "rt_pool_ens", ty_pool_ens, [], [], [
+                  was3Instr("global.get", 3, 0, 0),
+                  was3Instr("ref.is_null", 0, 0, 0),
+                  was3Instr("if", "empty", [
+                        was3Instr("i32.const", 512, 0, 0),
+                        was3Instr("array.new_default", dt_refarr, 0, 0),
+                        was3Instr("global.set", 3, 0, 0)
+                  ], []),
+                  was3Instr("global.get", 3, 0, 0),
+                  was3Instr("ref.as_non_null", 0, 0, 0)
+            ], "")
+
+            mut as int64: fn_ext_ens = wat30BaseNextFunc(mod)
+            mod = was3AddFunc(mod, "rt_ext_ens", ty_ext_ens, [], [], [
+                  was3Instr("global.get", 5, 0, 0),
+                  was3Instr("ref.is_null", 0, 0, 0),
+                  was3Instr("if", "empty", [
+                        was3Instr("i32.const", 128, 0, 0),
+                        was3Instr("array.new_default", dt_extarr, 0, 0),
+                        was3Instr("global.set", 5, 0, 0)
+                  ], []),
+                  was3Instr("global.get", 5, 0, 0),
+                  was3Instr("ref.as_non_null", 0, 0, 0)
+            ], "")
+
+            mut as int64: fn_pool_put = wat30BaseNextFunc(mod)
+            mod = was3AddFunc(mod, "rt_pool_put", ty_eq_to_i64, ["$r"], [wat30Loc("$id", "i32")], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("ref.is_null", 0, 0, 0),
+                  was3Instr("if", "empty", [
+                        was3Instr("i64.const", 0, 0, 0),
+                        was3Instr("return", 0, 0, 0)
+                  ], []),
+                  was3Instr("global.get", 4, 0, 0),
+                  was3Instr("local.set", 1, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i32.const", 1, 0, 0),
+                  was3Instr("i32.add", 0, 0, 0),
+                  was3Instr("global.set", 4, 0, 0),
+                  was3Instr("call", fn_pool_ens, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("array.set", dt_refarr, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i64.extend_i32_u", 0, 0, 0)
+            ], "")
+
+            mut as int64: fn_pool_get = wat30BaseNextFunc(mod)
+            mod = was3AddFunc(mod, "rt_pool_get", ty_i64_to_eq, ["$h"], [], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("i64.const", 0, 0, 0),
+                  was3Instr("i64.le_s", 0, 0, 0),
+                  was3Instr("if", "eqref", [
+                        was3Instr("ref.null", "eq", 0, 0)
+                  ], [
+                        was3Instr("call", fn_pool_ens, 0, 0),
+                        was3Instr("local.get", 0, 0, 0),
+                        was3Instr("i32.wrap_i64", 0, 0, 0),
+                        was3Instr("array.get", dt_refarr, 0, 0)
+                  ])
+            ], "")
+
+            mut as int64: fn_pool_find_or_put = wat30BaseNextFunc(mod)
+            mod = was3AddFunc(mod, "rt_pool_find_or_put", ty_eq_to_i64, ["$r"], [wat30Loc("$p", "refnull:" + dt_refarr), wat30Loc("$n", "i32"), wat30Loc("$i", "i32")], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("ref.is_null", 0, 0, 0),
+                  was3Instr("if", "empty", [
+                        was3Instr("i64.const", 0, 0, 0),
+                        was3Instr("return", 0, 0, 0)
+                  ], []),
+                  was3Instr("call", fn_pool_ens, 0, 0),
+                  was3Instr("local.set", 1, 0, 0),
+                  was3Instr("global.get", 4, 0, 0),
+                  was3Instr("local.set", 2, 0, 0),
+                  was3Instr("i32.const", 1, 0, 0),
+                  was3Instr("local.set", 3, 0, 0),
+                  was3Instr("block", "empty", [
+                        was3Instr("loop", "empty", [
+                              was3Instr("local.get", 3, 0, 0),
+                              was3Instr("local.get", 2, 0, 0),
+                              was3Instr("i32.ge_u", 0, 0, 0),
+                              was3Instr("br_if", 1, 0, 0),
+                              was3Instr("local.get", 0, 0, 0),
+                              was3Instr("local.get", 1, 0, 0),
+                              was3Instr("local.get", 3, 0, 0),
+                              was3Instr("array.get", dt_refarr, 0, 0),
+                              was3Instr("ref.eq", 0, 0, 0),
+                              was3Instr("if", "empty", [
+                                    was3Instr("local.get", 3, 0, 0),
+                                    was3Instr("i64.extend_i32_u", 0, 0, 0),
+                                    was3Instr("return", 0, 0, 0)
+                              ], []),
+                              was3Instr("local.get", 3, 0, 0),
+                              was3Instr("i32.const", 1, 0, 0),
+                              was3Instr("i32.add", 0, 0, 0),
+                              was3Instr("local.set", 3, 0, 0),
+                              was3Instr("br", 0, 0, 0)
+                        ], 0)
+                  ], 0),
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("return_call", fn_pool_put, 0, 0)
+            ], "")
+
+            mut as int64: fn_extract_node_w = wat30BaseNextFunc(mod)
+            mod = was3AddFunc(mod, "rt_extract_node_w", ty_eq_to_i64, ["$r"], [], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("ref.test", "" + dt_node, 0, 0),
+                  was3Instr("if", "empty", [
+                        was3Instr("local.get", 0, 0, 0),
+                        was3Instr("ref.cast", "" + dt_node, 0, 0),
+                        was3Instr("struct.get", dt_node, 1, 0),
+                        was3Instr("i64.extend_i32_s", 0, 0, 0),
+                        was3Instr("return", 0, 0, 0)
+                  ], []),
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("ref.test", "i31", 0, 0),
+                  was3Instr("if", "empty", [
+                        was3Instr("local.get", 0, 0, 0),
+                        was3Instr("ref.cast", "i31", 0, 0),
+                        was3Instr("i31.get_s", 0, 0, 0),
+                        was3Instr("i64.extend_i32_s", 0, 0, 0),
+                        was3Instr("return", 0, 0, 0)
+                  ], []),
+                  was3Instr("i64.const", -1, 0, 0)
+            ], "")
+
+            #L 7. Exceptions (0x08 throw, 0x0A throw_ref, 0x1F try_table)
+            mut as int64: fn_exn_throw_custom = wat30BaseNextFunc(mod)
+            rt["fn_exn_throw_custom"] = fn_exn_throw_custom
+            mod = was3AddFunc(mod, "rt_exn_throw_custom", ty_2i64_to_i64, ["$code", "$payload"], [], [
+                  was3Instr("block", "i64", [
+                        was3Instr("try_table", "i64", [wat30Catch("catch", 1, 0)], [
+                              was3Instr("local.get", 0, 0, 0),
+                              was3Instr("i64.const", 10000, 0, 0),
+                              was3Instr("i64.mul", 0, 0, 0),
+                              was3Instr("local.get", 1, 0, 0),
+                              was3Instr("i64.add", 0, 0, 0),
+                              was3Instr("throw", 1, 0, 0)
+                        ]),
+                        was3Instr("return", 0, 0, 0)
+                  ], 0)
+            ], "")
+
+            mut as int64: fn_exn_rethrow = wat30BaseNextFunc(mod)
+            rt["fn_exn_rethrow"] = fn_exn_rethrow
+            mod = was3AddFunc(mod, "rt_exn_rethrow", ty_3i64_to_i64, ["$code", "$payload", "$audit"], [], [
+                  was3Instr("block", "i64", [
+                        was3Instr("try_table", "i64", [wat30Catch("catch", 1, 0)], [
+                              was3Instr("block", "exnref", [
+                                    was3Instr("try_table", "exnref", [wat30Catch("catch_all_ref", 0, 0)], [
+                                          was3Instr("local.get", 0, 0, 0),
+                                          was3Instr("i64.const", 10000, 0, 0),
+                                          was3Instr("i64.mul", 0, 0, 0),
+                                          was3Instr("local.get", 1, 0, 0),
+                                          was3Instr("i64.add", 0, 0, 0),
+                                          was3Instr("throw", 1, 0, 0),
+                                          was3Instr("ref.null", "exn", 0, 0)
+                                    ]),
+                                    was3Instr("i64.const", -1, 0, 0),
+                                    was3Instr("return", 0, 0, 0)
+                              ], 0),
+                              was3Instr("throw_ref", 0, 0, 0)
+                        ]),
+                        was3Instr("i64.const", -2, 0, 0),
+                        was3Instr("return", 0, 0, 0)
+                  ], 0),
+                  was3Instr("local.get", 2, 0, 0),
+                  was3Instr("i64.add", 0, 0, 0)
+            ], "")
+
+            mut as int64: fn_exn_modes = wat30BaseNextFunc(mod)
+            rt["fn_exn_modes"] = fn_exn_modes
+            mod = was3AddFunc(mod, "rt_exn_modes", ty_2i64_to_i64, ["$mode", "$x"], [], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("i64.eqz", 0, 0, 0),
+                  was3Instr("if", "empty", [
+                        was3Instr("block", "i64", [
+                              was3Instr("try_table", "i64", [wat30Catch("catch", 1, 0)], [
+                                    was3Instr("local.get", 1, 0, 0),
+                                    was3Instr("i64.const", 1, 0, 0),
+                                    was3Instr("i64.add", 0, 0, 0)
+                              ]),
+                              was3Instr("return", 0, 0, 0)
+                        ], 0),
+                        was3Instr("return", 0, 0, 0)
+                  ], []),
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("i64.const", 1, 0, 0),
+                  was3Instr("i64.eq", 0, 0, 0),
+                  was3Instr("if", "empty", [
+                        was3Instr("block", "i64", [
+                              was3Instr("try_table", "i64", [wat30Catch("catch", 1, 0)], [
+                                    was3Instr("local.get", 1, 0, 0),
+                                    was3Instr("throw", 1, 0, 0)
+                              ]),
+                              was3Instr("return", 0, 0, 0)
+                        ], 0),
+                        was3Instr("i64.const", 100, 0, 0),
+                        was3Instr("i64.add", 0, 0, 0),
+                        was3Instr("return", 0, 0, 0)
+                  ], []),
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("i64.const", 2, 0, 0),
+                  was3Instr("i64.eq", 0, 0, 0),
+                  was3Instr("if", "empty", [
+                        was3Instr("block", "empty", [
+                              was3Instr("try_table", "i64", [wat30Catch("catch_all", 0, 0)], [
+                                    was3Instr("i32.const", 6, 0, 0),
+                                    was3Instr("i32.const", 0, 0, 0),
+                                    was3Instr("ref.null", "none", 0, 0),
+                                    was3Instr("global.get", 2, 0, 0),
+                                    was3Instr("struct.new", 8, 0, 0),
+                                    was3Instr("throw", 0, 0, 0),
+                                    was3Instr("local.get", 1, 0, 0)
+                              ]),
+                              was3Instr("return", 0, 0, 0)
+                        ], 0),
+                        was3Instr("local.get", 1, 0, 0),
+                        was3Instr("i64.const", 200, 0, 0),
+                        was3Instr("i64.add", 0, 0, 0),
+                        was3Instr("return", 0, 0, 0)
+                  ], []),
+                  was3Instr("block", "exnref", [
+                        was3Instr("try_table", "exnref", [wat30Catch("catch_ref", 2, 0)], [
+                              was3Instr("throw", 2, 0, 0),
+                              was3Instr("ref.null", "exn", 0, 0)
+                        ]),
+                        was3Instr("i64.const", -1, 0, 0),
+                        was3Instr("return", 0, 0, 0)
+                  ], 0),
+                  was3Instr("ref.is_null", 0, 0, 0),
+                  was3Instr("if", "i64", [
+                        was3Instr("i64.const", -2, 0, 0)
+                  ], [
+                        was3Instr("local.get", 1, 0, 0),
+                        was3Instr("i64.const", 300, 0, 0),
+                        was3Instr("i64.add", 0, 0, 0)
+                  ])
+            ], "")
+
+            #L 8. Tail calls & Typed Refs (0x12..0x15, 0xD3..0xD6)
+            mut as int64: fn_tail_gcd = wat30BaseNextFunc(mod)
+            rt["fn_tail_gcd"] = fn_tail_gcd
+            mod = was3AddFunc(mod, "rt_tail_gcd", ty_3i64_to_i64, ["$a", "$b", "$acc"], [], [
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i64.eqz", 0, 0, 0),
+                  was3Instr("if", "empty", [
+                        was3Instr("local.get", 0, 0, 0),
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("i64.add", 0, 0, 0),
+                        was3Instr("return", 0, 0, 0)
+                  ], []),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i64.rem_s", 0, 0, 0),
+                  was3Instr("local.get", 2, 0, 0),
+                  was3Instr("return_call", fn_tail_gcd, 0, 0)
+            ], "")
+
+            mut as int64: fn_tail_ind0 = wat30BaseNextFunc(mod)
+            rt["fn_tail_ind0"] = fn_tail_ind0
+            mod = was3AddFunc(mod, "rt_tail_ind0", ty_3i64_to_i64, ["$st", "$rem", "$acc"], [], [
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i64.const", 0, 0, 0),
+                  was3Instr("i64.le_s", 0, 0, 0),
+                  was3Instr("if", "empty", [
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("return", 0, 0, 0)
+                  ], []),
+                  was3Instr("i64.const", 1, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i64.const", 1, 0, 0),
+                  was3Instr("i64.sub", 0, 0, 0),
+                  was3Instr("local.get", 2, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i64.add", 0, 0, 0),
+                  was3Instr("i64.const", 1, 0, 0),
+                  was3Instr("return_call_indirect", ty_3i64_to_i64, 0, 0)
+            ], "")
+
+            mut as int64: fn_tail_ind1 = wat30BaseNextFunc(mod)
+            rt["fn_tail_ind1"] = fn_tail_ind1
+            mod = was3AddFunc(mod, "rt_tail_ind1", ty_3i64_to_i64, ["$st", "$rem", "$acc"], [], [
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i64.const", 0, 0, 0),
+                  was3Instr("i64.le_s", 0, 0, 0),
+                  was3Instr("if", "empty", [
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("return", 0, 0, 0)
+                  ], []),
+                  was3Instr("i64.const", 0, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i64.const", 1, 0, 0),
+                  was3Instr("i64.sub", 0, 0, 0),
+                  was3Instr("local.get", 2, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i64.const", 2, 0, 0),
+                  was3Instr("i64.mul", 0, 0, 0),
+                  was3Instr("i64.add", 0, 0, 0),
+                  was3Instr("i64.const", 0, 0, 0),
+                  was3Instr("return_call_indirect", ty_3i64_to_i64, 0, 0)
+            ], "")
+
+            mut as int64: fn_tail_ref_step = wat30BaseNextFunc(mod)
+            rt["fn_tail_ref_step"] = fn_tail_ref_step
+            mod = was3AddFunc(mod, "rt_tail_ref_step", ty_3i64_to_i64, ["$steps", "$x", "$mode"], [wat30Loc("$nx", "i64")], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("i64.const", 0, 0, 0),
+                  was3Instr("i64.le_s", 0, 0, 0),
+                  was3Instr("if", "empty", [
+                        was3Instr("local.get", 1, 0, 0),
+                        was3Instr("return", 0, 0, 0)
+                  ], []),
+                  was3Instr("local.get", 2, 0, 0),
+                  was3Instr("i64.eqz", 0, 0, 0),
+                  was3Instr("if", "i64", [
+                        was3Instr("local.get", 1, 0, 0),
+                        was3Instr("local.get", 0, 0, 0),
+                        was3Instr("i64.add", 0, 0, 0)
+                  ], [
+                        was3Instr("local.get", 1, 0, 0),
+                        was3Instr("i64.const", 1664525, 0, 0),
+                        was3Instr("i64.mul", 0, 0, 0),
+                        was3Instr("i64.const", 1013904223, 0, 0),
+                        was3Instr("i64.add", 0, 0, 0),
+                        was3Instr("i64.const", 2147483647, 0, 0),
+                        was3Instr("i64.and", 0, 0, 0)
+                  ]),
+                  was3Instr("local.set", 3, 0, 0),
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("i64.const", 1, 0, 0),
+                  was3Instr("i64.sub", 0, 0, 0),
+                  was3Instr("local.get", 3, 0, 0),
+                  was3Instr("local.get", 2, 0, 0),
+                  was3Instr("ref.func", fn_tail_ref_step, 0, 0),
+                  was3Instr("return_call_ref", ty_3i64_to_i64, 0, 0)
+            ], "")
+
+            mut as int64: fn_rt_dbl = wat30BaseNextFunc(mod)
+            rt["fn_rt_dbl"] = fn_rt_dbl
+            mod = was3AddFunc(mod, "rt_dbl", ty_i64_to_i64, ["$x"], [], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("i64.const", 2, 0, 0),
+                  was3Instr("i64.mul", 0, 0, 0)
+            ], "")
+
+            mut as int64: fn_rt_sq1 = wat30BaseNextFunc(mod)
+            rt["fn_rt_sq1"] = fn_rt_sq1
+            mod = was3AddFunc(mod, "rt_sq1", ty_i64_to_i64, ["$x"], [], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("i64.mul", 0, 0, 0),
+                  was3Instr("i64.const", 1, 0, 0),
+                  was3Instr("i64.add", 0, 0, 0)
+            ], "")
+
+            mut as int64: fn_rt_hash31 = wat30BaseNextFunc(mod)
+            rt["fn_rt_hash31"] = fn_rt_hash31
+            mod = was3AddFunc(mod, "rt_hash31", ty_i64_to_i64, ["$x"], [], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("i64.const", 1103515245, 0, 0),
+                  was3Instr("i64.mul", 0, 0, 0),
+                  was3Instr("i64.const", 12345, 0, 0),
+                  was3Instr("i64.add", 0, 0, 0),
+                  was3Instr("i64.const", 2147483647, 0, 0),
+                  was3Instr("i64.and", 0, 0, 0)
+            ], "")
+
+            mut as int64: fn_cmp_asc = wat30BaseNextFunc(mod)
+            rt["fn_cmp_asc"] = fn_cmp_asc
+            mod = was3AddFunc(mod, "rt_cmp_asc", ty_2i64_to_i64, ["$a", "$b"], [], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i64.sub", 0, 0, 0)
+            ], "")
+
+            mut as int64: fn_cmp_desc = wat30BaseNextFunc(mod)
+            rt["fn_cmp_desc"] = fn_cmp_desc
+            mod = was3AddFunc(mod, "rt_cmp_desc", ty_2i64_to_i64, ["$a", "$b"], [], [
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("i64.sub", 0, 0, 0)
+            ], "")
+
+            mut as int64: fn_call_bin_ref = wat30BaseNextFunc(mod)
+            rt["fn_call_bin_ref"] = fn_call_bin_ref
+            mod = was3AddFunc(mod, "rt_call_bin_ref", ty_3i64_to_i64, ["$which", "$a", "$b"], [], [
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("local.get", 2, 0, 0),
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("i64.eqz", 0, 0, 0),
+                  was3Instr("if", "ref:" + ty_2i64_to_i64, [
+                        was3Instr("ref.func", fn_cmp_asc, 0, 0)
+                  ], [
+                        was3Instr("ref.func", fn_cmp_desc, 0, 0)
+                  ]),
+                  was3Instr("call_ref", ty_2i64_to_i64, 0, 0)
+            ], "")
+
+            mut as int64: fn_ref_eq = wat30BaseNextFunc(mod)
+            rt["fn_ref_eq"] = fn_ref_eq
+            mod = was3AddFunc(mod, "rt_ref_eq", ty_2i64_to_i64, ["$h1", "$h2"], [], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("call", fn_pool_get, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("call", fn_pool_get, 0, 0),
+                  was3Instr("ref.eq", 0, 0, 0),
+                  was3Instr("i64.extend_i32_u", 0, 0, 0)
+            ], "")
+
+            mut as int64: fn_ref_as_non_null = wat30BaseNextFunc(mod)
+            rt["fn_ref_as_non_null"] = fn_ref_as_non_null
+            mod = was3AddFunc(mod, "rt_ref_as_non_null", ty_i64_to_i64, ["$h"], [], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("call", fn_pool_get, 0, 0),
+                  was3Instr("ref.as_non_null", 0, 0, 0),
+                  was3Instr("call", fn_extract_node_w, 0, 0)
+            ], "")
+
+            mut as int64: fn_ref_br_on_null = wat30BaseNextFunc(mod)
+            rt["fn_ref_br_on_null"] = fn_ref_br_on_null
+            mod = was3AddFunc(mod, "rt_ref_br_on_null", ty_2i64_to_i64, ["$h", "$fallback"], [], [
+                  was3Instr("block", "empty", [
+                        was3Instr("local.get", 0, 0, 0),
+                        was3Instr("call", fn_pool_get, 0, 0),
+                        was3Instr("br_on_null", 0, 0, 0),
+                        was3Instr("call", fn_extract_node_w, 0, 0),
+                        was3Instr("return", 0, 0, 0)
+                  ], 0),
+                  was3Instr("local.get", 1, 0, 0)
+            ], "")
+
+            mut as int64: fn_ref_br_on_non_null = wat30BaseNextFunc(mod)
+            rt["fn_ref_br_on_non_null"] = fn_ref_br_on_non_null
+            mod = was3AddFunc(mod, "rt_ref_br_on_non_null", ty_2i64_to_i64, ["$h", "$fallback"], [], [
+                  was3Instr("block", "(ref eq)", [
+                        was3Instr("local.get", 0, 0, 0),
+                        was3Instr("call", fn_pool_get, 0, 0),
+                        was3Instr("br_on_non_null", 0, 0, 0),
+                        was3Instr("local.get", 1, 0, 0),
+                        was3Instr("return", 0, 0, 0)
+                  ], 0),
+                  was3Instr("call", fn_extract_node_w, 0, 0)
+            ], "")
+
+            #L 9. GC Struct Helpers (0xFB 00..05)
+            mut as int64: fn_gc_struct_new_node = wat30BaseNextFunc(mod)
+            rt["fn_gc_struct_new_node"] = fn_gc_struct_new_node
+            mod = was3AddFunc(mod, "rt_gc_struct_new_node", ty_2i64_to_i64, ["$tag", "$w"], [], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("i32.wrap_i64", 0, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i32.wrap_i64", 0, 0, 0),
+                  was3Instr("struct.new", dt_node, 0, 0),
+                  was3Instr("return_call", fn_pool_put, 0, 0)
+            ], "")
+
+            mut as int64: fn_gc_struct_new_path = wat30BaseNextFunc(mod)
+            rt["fn_gc_struct_new_path"] = fn_gc_struct_new_path
+            mod = was3AddFunc(mod, "rt_gc_struct_new_path", ty_4i64_to_i64, ["$tag", "$w", "$s8", "$s16"], [], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("i32.wrap_i64", 0, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i32.wrap_i64", 0, 0, 0),
+                  was3Instr("local.get", 2, 0, 0),
+                  was3Instr("i32.wrap_i64", 0, 0, 0),
+                  was3Instr("local.get", 3, 0, 0),
+                  was3Instr("i32.wrap_i64", 0, 0, 0),
+                  was3Instr("struct.new", dt_path, 0, 0),
+                  was3Instr("return_call", fn_pool_put, 0, 0)
+            ], "")
+
+            mut as int64: fn_gc_struct_new_hash = wat30BaseNextFunc(mod)
+            rt["fn_gc_struct_new_hash"] = fn_gc_struct_new_hash
+            mod = was3AddFunc(mod, "rt_gc_struct_new_hash", ty_4i64_to_i64, ["$tag", "$w", "$key", "$next_h"], [], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("i32.wrap_i64", 0, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i32.wrap_i64", 0, 0, 0),
+                  was3Instr("local.get", 2, 0, 0),
+                  was3Instr("local.get", 3, 0, 0),
+                  was3Instr("call", fn_pool_get, 0, 0),
+                  was3Instr("struct.new", dt_hash, 0, 0),
+                  was3Instr("return_call", fn_pool_put, 0, 0)
+            ], "")
+
+            mut as int64: fn_gc_struct_new_default = wat30BaseNextFunc(mod)
+            rt["fn_gc_struct_new_default"] = fn_gc_struct_new_default
+            mod = was3AddFunc(mod, "rt_gc_struct_new_default", ty_i64_to_i64, ["$kind"], [], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("i64.eqz", 0, 0, 0),
+                  was3Instr("if", "eqref", [
+                        was3Instr("struct.new_default", dt_node, 0, 0)
+                  ], [
+                        was3Instr("local.get", 0, 0, 0),
+                        was3Instr("i64.const", 1, 0, 0),
+                        was3Instr("i64.eq", 0, 0, 0),
+                        was3Instr("if", "eqref", [
+                              was3Instr("struct.new_default", dt_path, 0, 0)
+                        ], [
+                              was3Instr("struct.new_default", dt_hash, 0, 0)
+                        ])
+                  ]),
+                  was3Instr("return_call", fn_pool_put, 0, 0)
+            ], "")
+
+            mut as int64: fn_gc_struct_get = wat30BaseNextFunc(mod)
+            rt["fn_gc_struct_get"] = fn_gc_struct_get
+            mod = was3AddFunc(mod, "rt_gc_struct_get", ty_2i64_to_i64, ["$h", "$fld"], [wat30Loc("$r", "eqref")], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("call", fn_pool_get, 0, 0),
+                  was3Instr("local.set", 2, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i64.eqz", 0, 0, 0),
+                  was3Instr("if", "empty", [
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("ref.cast", "" + dt_node, 0, 0),
+                        was3Instr("struct.get", dt_node, 0, 0),
+                        was3Instr("i64.extend_i32_s", 0, 0, 0),
+                        was3Instr("return", 0, 0, 0)
+                  ], []),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i64.const", 1, 0, 0),
+                  was3Instr("i64.eq", 0, 0, 0),
+                  was3Instr("if", "empty", [
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("ref.cast", "" + dt_node, 0, 0),
+                        was3Instr("struct.get", dt_node, 1, 0),
+                        was3Instr("i64.extend_i32_s", 0, 0, 0),
+                        was3Instr("return", 0, 0, 0)
+                  ], []),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i64.const", 2, 0, 0),
+                  was3Instr("i64.eq", 0, 0, 0),
+                  was3Instr("if", "empty", [
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("ref.cast", "" + dt_hash, 0, 0),
+                        was3Instr("struct.get", dt_hash, 2, 0),
+                        was3Instr("return", 0, 0, 0)
+                  ], []),
+                  was3Instr("local.get", 2, 0, 0),
+                  was3Instr("ref.cast", "" + dt_hash, 0, 0),
+                  was3Instr("struct.get", dt_hash, 3, 0),
+                  was3Instr("return_call", fn_pool_find_or_put, 0, 0)
+            ], "")
+
+            mut as int64: fn_gc_struct_get_s = wat30BaseNextFunc(mod)
+            rt["fn_gc_struct_get_s"] = fn_gc_struct_get_s
+            mod = was3AddFunc(mod, "rt_gc_struct_get_s", ty_2i64_to_i64, ["$h", "$fld"], [wat30Loc("$p", "refnull:" + dt_path)], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("call", fn_pool_get, 0, 0),
+                  was3Instr("ref.cast", "" + dt_path, 0, 0),
+                  was3Instr("local.set", 2, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i64.const", 2, 0, 0),
+                  was3Instr("i64.eq", 0, 0, 0),
+                  was3Instr("if", "i64", [
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("ref.as_non_null", 0, 0, 0),
+                        was3Instr("struct.get_s", dt_path, 2, 0),
+                        was3Instr("i64.extend_i32_s", 0, 0, 0)
+                  ], [
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("ref.as_non_null", 0, 0, 0),
+                        was3Instr("struct.get_s", dt_path, 3, 0),
+                        was3Instr("i64.extend_i32_s", 0, 0, 0)
+                  ])
+            ], "")
+
+            mut as int64: fn_gc_struct_get_u = wat30BaseNextFunc(mod)
+            rt["fn_gc_struct_get_u"] = fn_gc_struct_get_u
+            mod = was3AddFunc(mod, "rt_gc_struct_get_u", ty_2i64_to_i64, ["$h", "$fld"], [wat30Loc("$p", "refnull:" + dt_path)], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("call", fn_pool_get, 0, 0),
+                  was3Instr("ref.cast", "" + dt_path, 0, 0),
+                  was3Instr("local.set", 2, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i64.const", 2, 0, 0),
+                  was3Instr("i64.eq", 0, 0, 0),
+                  was3Instr("if", "i64", [
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("ref.as_non_null", 0, 0, 0),
+                        was3Instr("struct.get_u", dt_path, 2, 0),
+                        was3Instr("i64.extend_i32_u", 0, 0, 0)
+                  ], [
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("ref.as_non_null", 0, 0, 0),
+                        was3Instr("struct.get_u", dt_path, 3, 0),
+                        was3Instr("i64.extend_i32_u", 0, 0, 0)
+                  ])
+            ], "")
+
+            mut as int64: fn_gc_struct_set = wat30BaseNextFunc(mod)
+            rt["fn_gc_struct_set"] = fn_gc_struct_set
+            mod = was3AddFunc(mod, "rt_gc_struct_set", ty_3i64_to_i64, ["$h", "$fld", "$val"], [wat30Loc("$r", "eqref")], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("call", fn_pool_get, 0, 0),
+                  was3Instr("local.set", 3, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i64.const", 1, 0, 0),
+                  was3Instr("i64.eq", 0, 0, 0),
+                  was3Instr("if", "empty", [
+                        was3Instr("local.get", 3, 0, 0),
+                        was3Instr("ref.cast", "" + dt_node, 0, 0),
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("i32.wrap_i64", 0, 0, 0),
+                        was3Instr("struct.set", dt_node, 1, 0),
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("return", 0, 0, 0)
+                  ], []),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i64.const", 2, 0, 0),
+                  was3Instr("i64.eq", 0, 0, 0),
+                  was3Instr("if", "empty", [
+                        was3Instr("local.get", 3, 0, 0),
+                        was3Instr("ref.cast", "" + dt_path, 0, 0),
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("i32.wrap_i64", 0, 0, 0),
+                        was3Instr("struct.set", dt_path, 2, 0),
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("return", 0, 0, 0)
+                  ], []),
+                  was3Instr("local.get", 3, 0, 0),
+                  was3Instr("ref.test", "" + dt_path, 0, 0),
+                  was3Instr("if", "empty", [
+                        was3Instr("local.get", 3, 0, 0),
+                        was3Instr("ref.cast", "" + dt_path, 0, 0),
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("i32.wrap_i64", 0, 0, 0),
+                        was3Instr("struct.set", dt_path, 3, 0)
+                  ], [
+                        was3Instr("local.get", 3, 0, 0),
+                        was3Instr("ref.cast", "" + dt_hash, 0, 0),
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("call", fn_pool_get, 0, 0),
+                        was3Instr("struct.set", dt_hash, 3, 0)
+                  ]),
+                  was3Instr("local.get", 2, 0, 0)
+            ], "")
+
+            #L 10. Elementos (active table 0, passive para array.*_elem, declarative)
+            mut as list of data: els0 = mod["elems"]
+            mut as int64: elem_demo = stdCollectionLength(els0)
+            rt["elem_demo"] = elem_demo
+            mod = was3AddElemPassive(mod, [fn_rt_dbl, fn_rt_sq1, fn_rt_hash31, fn_cmp_asc, fn_cmp_desc, fn_tail_ref_step])
+            mod = was3AddElemActive(mod, 0, [was3Instr("i64.const", 0, 0, 0)], [fn_tail_ind0, fn_tail_ind1, fn_rt_dbl, fn_rt_sq1, fn_rt_hash31, fn_cmp_asc, fn_cmp_desc])
+            mod = was3AddElemDeclarative(mod, [fn_tail_ref_step, fn_cmp_asc, fn_cmp_desc, fn_rt_dbl, fn_rt_sq1, fn_rt_hash31])
+
+            #L 11. Restante GC Array/Cast/Extern/i31 e SIMD Slot helpers
+            rt["fn_pool_ens"] = fn_pool_ens
+            rt["fn_ext_ens"] = fn_ext_ens
+            rt["fn_pool_put"] = fn_pool_put
+            rt["fn_pool_get"] = fn_pool_get
+            rt["fn_pool_find_or_put"] = fn_pool_find_or_put
+            rt["ty_eq_to_i64"] = ty_eq_to_i64
+            rt["ty_i64_to_eq"] = ty_i64_to_eq
+            rt["ty_4i64_to_i64"] = ty_4i64_to_i64
+            rt["ty_5i64_to_i64"] = ty_5i64_to_i64
+            rt["ty_2i64_to_f64"] = ty_2i64_to_f64
+            rt["ty_1i64_4f64_to_i64"] = ty_1i64_4f64_to_i64
+            rt["ty_1i64_2f64_to_i64"] = ty_1i64_2f64_to_i64
+            rt["ty_9i64_to_i64"] = ty_9i64_to_i64
+            mod["rt"] = rt
+
+            mod = wat30AddDemoGcArrAndCast(mod)
+            mod = wat30AddDemoSimdFuncs(mod)
+            emit(nice, mod, "ok")
+      }
+
+      op wat30AddDemoGcArrAndCast (as map: mod_in) as map ==> {
+            mut as map: mod = mod_in
+            mut as map: rt = mod["rt"]
+            mut as int64: dt_node = rt["dt_node"] as int64
+            mut as int64: dt_path = rt["dt_path"] as int64
+            mut as int64: dt_hash = rt["dt_hash"] as int64
+            mut as int64: dt_i8arr = rt["dt_i8arr"] as int64
+            mut as int64: dt_i16arr = rt["dt_i16arr"] as int64
+            mut as int64: dt_i32arr = rt["dt_i32arr"] as int64
+            mut as int64: dt_refarr = rt["dt_refarr"] as int64
+            mut as int64: dt_fnarr = rt["dt_fnarr"] as int64
+            mut as int64: dt_extarr = rt["dt_extarr"] as int64
+            mut as int64: data_demo = rt["data_demo"] as int64
+            mut as int64: elem_demo = rt["elem_demo"] as int64
+            mut as int64: fn_pool_put = rt["fn_pool_put"] as int64
+            mut as int64: fn_pool_get = rt["fn_pool_get"] as int64
+            mut as int64: fn_pool_find_or_put = rt["fn_pool_find_or_put"] as int64
+            mut as int64: fn_ext_ens = rt["fn_ext_ens"] as int64
+            mut as int64: ty_i64_to_i64 = rt["ty_i64_to_i64"] as int64
+            mut as int64: ty_2i64_to_i64 = rt["ty_2i64_to_i64"] as int64
+            mut as int64: ty_3i64_to_i64 = rt["ty_3i64_to_i64"] as int64
+            mut as int64: ty_4i64_to_i64 = rt["ty_4i64_to_i64"] as int64
+            mut as int64: ty_5i64_to_i64 = rt["ty_5i64_to_i64"] as int64
+
+            mut as int64: fn_gc_arr_new = wat30BaseNextFunc(mod)
+            rt["fn_gc_arr_new"] = fn_gc_arr_new
+            mod = was3AddFunc(mod, "rt_gc_arr_new", ty_3i64_to_i64, ["$kind", "$init_v", "$len"], [], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("i64.eqz", 0, 0, 0),
+                  was3Instr("if", "eqref", [
+                        was3Instr("local.get", 1, 0, 0),
+                        was3Instr("i32.wrap_i64", 0, 0, 0),
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("i32.wrap_i64", 0, 0, 0),
+                        was3Instr("array.new", dt_i8arr, 0, 0)
+                  ], [
+                        was3Instr("local.get", 0, 0, 0),
+                        was3Instr("i64.const", 1, 0, 0),
+                        was3Instr("i64.eq", 0, 0, 0),
+                        was3Instr("if", "eqref", [
+                              was3Instr("local.get", 1, 0, 0),
+                              was3Instr("i32.wrap_i64", 0, 0, 0),
+                              was3Instr("local.get", 2, 0, 0),
+                              was3Instr("i32.wrap_i64", 0, 0, 0),
+                              was3Instr("array.new", dt_i16arr, 0, 0)
+                        ], [
+                              was3Instr("local.get", 0, 0, 0),
+                              was3Instr("i64.const", 2, 0, 0),
+                              was3Instr("i64.eq", 0, 0, 0),
+                              was3Instr("if", "eqref", [
+                                    was3Instr("local.get", 1, 0, 0),
+                                    was3Instr("i32.wrap_i64", 0, 0, 0),
+                                    was3Instr("local.get", 2, 0, 0),
+                                    was3Instr("i32.wrap_i64", 0, 0, 0),
+                                    was3Instr("array.new", dt_i32arr, 0, 0)
+                              ], [
+                                    was3Instr("local.get", 1, 0, 0),
+                                    was3Instr("call", fn_pool_get, 0, 0),
+                                    was3Instr("local.get", 2, 0, 0),
+                                    was3Instr("i32.wrap_i64", 0, 0, 0),
+                                    was3Instr("array.new", dt_refarr, 0, 0)
+                              ])
+                        ])
+                  ]),
+                  was3Instr("return_call", fn_pool_put, 0, 0)
+            ], "")
+
+            mut as int64: fn_gc_arr_new_def = wat30BaseNextFunc(mod)
+            rt["fn_gc_arr_new_def"] = fn_gc_arr_new_def
+            mod = was3AddFunc(mod, "rt_gc_arr_new_def", ty_2i64_to_i64, ["$kind", "$len"], [], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("i64.eqz", 0, 0, 0),
+                  was3Instr("if", "eqref", [
+                        was3Instr("local.get", 1, 0, 0),
+                        was3Instr("i32.wrap_i64", 0, 0, 0),
+                        was3Instr("array.new_default", dt_i8arr, 0, 0)
+                  ], [
+                        was3Instr("local.get", 0, 0, 0),
+                        was3Instr("i64.const", 1, 0, 0),
+                        was3Instr("i64.eq", 0, 0, 0),
+                        was3Instr("if", "eqref", [
+                              was3Instr("local.get", 1, 0, 0),
+                              was3Instr("i32.wrap_i64", 0, 0, 0),
+                              was3Instr("array.new_default", dt_i16arr, 0, 0)
+                        ], [
+                              was3Instr("local.get", 0, 0, 0),
+                              was3Instr("i64.const", 2, 0, 0),
+                              was3Instr("i64.eq", 0, 0, 0),
+                              was3Instr("if", "eqref", [
+                                    was3Instr("local.get", 1, 0, 0),
+                                    was3Instr("i32.wrap_i64", 0, 0, 0),
+                                    was3Instr("array.new_default", dt_i32arr, 0, 0)
+                              ], [
+                                    was3Instr("local.get", 1, 0, 0),
+                                    was3Instr("i32.wrap_i64", 0, 0, 0),
+                                    was3Instr("array.new_default", dt_refarr, 0, 0)
+                              ])
+                        ])
+                  ]),
+                  was3Instr("return_call", fn_pool_put, 0, 0)
+            ], "")
+
+            mut as int64: fn_gc_arr_new_fixed4 = wat30BaseNextFunc(mod)
+            rt["fn_gc_arr_new_fixed4"] = fn_gc_arr_new_fixed4
+            mod = was3AddFunc(mod, "rt_gc_arr_new_fixed4", ty_4i64_to_i64, ["$a", "$b", "$c", "$d"], [], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("i32.wrap_i64", 0, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i32.wrap_i64", 0, 0, 0),
+                  was3Instr("local.get", 2, 0, 0),
+                  was3Instr("i32.wrap_i64", 0, 0, 0),
+                  was3Instr("local.get", 3, 0, 0),
+                  was3Instr("i32.wrap_i64", 0, 0, 0),
+                  was3Instr("array.new_fixed", dt_i32arr, 4, 0),
+                  was3Instr("return_call", fn_pool_put, 0, 0)
+            ], "")
+
+            mut as int64: fn_gc_arr_new_data = wat30BaseNextFunc(mod)
+            rt["fn_gc_arr_new_data"] = fn_gc_arr_new_data
+            mod = was3AddFunc(mod, "rt_gc_arr_new_data", ty_3i64_to_i64, ["$kind", "$off", "$len"], [], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("i64.eqz", 0, 0, 0),
+                  was3Instr("if", "eqref", [
+                        was3Instr("local.get", 1, 0, 0),
+                        was3Instr("i32.wrap_i64", 0, 0, 0),
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("i32.wrap_i64", 0, 0, 0),
+                        was3Instr("array.new_data", dt_i8arr, data_demo, 0)
+                  ], [
+                        was3Instr("local.get", 1, 0, 0),
+                        was3Instr("i32.wrap_i64", 0, 0, 0),
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("i32.wrap_i64", 0, 0, 0),
+                        was3Instr("array.new_data", dt_i16arr, data_demo, 0)
+                  ]),
+                  was3Instr("return_call", fn_pool_put, 0, 0)
+            ], "")
+
+            mut as int64: fn_gc_arr_new_elem = wat30BaseNextFunc(mod)
+            rt["fn_gc_arr_new_elem"] = fn_gc_arr_new_elem
+            mod = was3AddFunc(mod, "rt_gc_arr_new_elem", ty_2i64_to_i64, ["$off", "$len"], [], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("i32.wrap_i64", 0, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i32.wrap_i64", 0, 0, 0),
+                  was3Instr("array.new_elem", dt_fnarr, elem_demo, 0),
+                  was3Instr("return_call", fn_pool_put, 0, 0)
+            ], "")
+
+            mut as int64: fn_gc_arr_get = wat30BaseNextFunc(mod)
+            rt["fn_gc_arr_get"] = fn_gc_arr_get
+            mod = was3AddFunc(mod, "rt_gc_arr_get", ty_2i64_to_i64, ["$h", "$idx"], [wat30Loc("$r", "eqref")], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("call", fn_pool_get, 0, 0),
+                  was3Instr("local.set", 2, 0, 0),
+                  was3Instr("local.get", 2, 0, 0),
+                  was3Instr("ref.test", "" + dt_i32arr, 0, 0),
+                  was3Instr("if", "empty", [
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("ref.cast", "" + dt_i32arr, 0, 0),
+                        was3Instr("local.get", 1, 0, 0),
+                        was3Instr("i32.wrap_i64", 0, 0, 0),
+                        was3Instr("array.get", dt_i32arr, 0, 0),
+                        was3Instr("i64.extend_i32_s", 0, 0, 0),
+                        was3Instr("return", 0, 0, 0)
+                  ], []),
+                  was3Instr("local.get", 2, 0, 0),
+                  was3Instr("ref.test", "" + dt_refarr, 0, 0),
+                  was3Instr("if", "empty", [
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("ref.cast", "" + dt_refarr, 0, 0),
+                        was3Instr("local.get", 1, 0, 0),
+                        was3Instr("i32.wrap_i64", 0, 0, 0),
+                        was3Instr("array.get", dt_refarr, 0, 0),
+                        was3Instr("return_call", fn_pool_find_or_put, 0, 0)
+                  ], []),
+                  was3Instr("i64.const", 0, 0, 0)
+            ], "")
+
+            mut as int64: fn_gc_arr_call_fn = wat30BaseNextFunc(mod)
+            rt["fn_gc_arr_call_fn"] = fn_gc_arr_call_fn
+            mod = was3AddFunc(mod, "rt_gc_arr_call_fn", ty_3i64_to_i64, ["$h", "$idx", "$arg"], [wat30Loc("$r", "eqref")], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("call", fn_pool_get, 0, 0),
+                  was3Instr("local.set", 3, 0, 0),
+                  was3Instr("local.get", 2, 0, 0),
+                  was3Instr("local.get", 3, 0, 0),
+                  was3Instr("ref.cast", "" + dt_fnarr, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i32.wrap_i64", 0, 0, 0),
+                  was3Instr("array.get", dt_fnarr, 0, 0),
+                  was3Instr("ref.cast", "" + ty_i64_to_i64, 0, 0),
+                  was3Instr("call_ref", ty_i64_to_i64, 0, 0)
+            ], "")
+
+            mut as int64: fn_gc_arr_get_s = wat30BaseNextFunc(mod)
+            rt["fn_gc_arr_get_s"] = fn_gc_arr_get_s
+            mod = was3AddFunc(mod, "rt_gc_arr_get_s", ty_2i64_to_i64, ["$h", "$idx"], [wat30Loc("$r", "eqref")], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("call", fn_pool_get, 0, 0),
+                  was3Instr("local.set", 2, 0, 0),
+                  was3Instr("local.get", 2, 0, 0),
+                  was3Instr("ref.test", "" + dt_i8arr, 0, 0),
+                  was3Instr("if", "i64", [
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("ref.cast", "" + dt_i8arr, 0, 0),
+                        was3Instr("local.get", 1, 0, 0),
+                        was3Instr("i32.wrap_i64", 0, 0, 0),
+                        was3Instr("array.get_s", dt_i8arr, 0, 0),
+                        was3Instr("i64.extend_i32_s", 0, 0, 0)
+                  ], [
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("ref.cast", "" + dt_i16arr, 0, 0),
+                        was3Instr("local.get", 1, 0, 0),
+                        was3Instr("i32.wrap_i64", 0, 0, 0),
+                        was3Instr("array.get_s", dt_i16arr, 0, 0),
+                        was3Instr("i64.extend_i32_s", 0, 0, 0)
+                  ])
+            ], "")
+
+            mut as int64: fn_gc_arr_get_u = wat30BaseNextFunc(mod)
+            rt["fn_gc_arr_get_u"] = fn_gc_arr_get_u
+            mod = was3AddFunc(mod, "rt_gc_arr_get_u", ty_2i64_to_i64, ["$h", "$idx"], [wat30Loc("$r", "eqref")], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("call", fn_pool_get, 0, 0),
+                  was3Instr("local.set", 2, 0, 0),
+                  was3Instr("local.get", 2, 0, 0),
+                  was3Instr("ref.test", "" + dt_i8arr, 0, 0),
+                  was3Instr("if", "i64", [
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("ref.cast", "" + dt_i8arr, 0, 0),
+                        was3Instr("local.get", 1, 0, 0),
+                        was3Instr("i32.wrap_i64", 0, 0, 0),
+                        was3Instr("array.get_u", dt_i8arr, 0, 0),
+                        was3Instr("i64.extend_i32_u", 0, 0, 0)
+                  ], [
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("ref.cast", "" + dt_i16arr, 0, 0),
+                        was3Instr("local.get", 1, 0, 0),
+                        was3Instr("i32.wrap_i64", 0, 0, 0),
+                        was3Instr("array.get_u", dt_i16arr, 0, 0),
+                        was3Instr("i64.extend_i32_u", 0, 0, 0)
+                  ])
+            ], "")
+
+            mut as int64: fn_gc_arr_set = wat30BaseNextFunc(mod)
+            rt["fn_gc_arr_set"] = fn_gc_arr_set
+            mod = was3AddFunc(mod, "rt_gc_arr_set", ty_3i64_to_i64, ["$h", "$idx", "$val"], [wat30Loc("$r", "eqref")], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("call", fn_pool_get, 0, 0),
+                  was3Instr("local.set", 3, 0, 0),
+                  was3Instr("local.get", 3, 0, 0),
+                  was3Instr("ref.test", "" + dt_i8arr, 0, 0),
+                  was3Instr("if", "empty", [
+                        was3Instr("local.get", 3, 0, 0),
+                        was3Instr("ref.cast", "" + dt_i8arr, 0, 0),
+                        was3Instr("local.get", 1, 0, 0),
+                        was3Instr("i32.wrap_i64", 0, 0, 0),
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("i32.wrap_i64", 0, 0, 0),
+                        was3Instr("array.set", dt_i8arr, 0, 0)
+                  ], [
+                        was3Instr("local.get", 3, 0, 0),
+                        was3Instr("ref.test", "" + dt_i16arr, 0, 0),
+                        was3Instr("if", "empty", [
+                              was3Instr("local.get", 3, 0, 0),
+                              was3Instr("ref.cast", "" + dt_i16arr, 0, 0),
+                              was3Instr("local.get", 1, 0, 0),
+                              was3Instr("i32.wrap_i64", 0, 0, 0),
+                              was3Instr("local.get", 2, 0, 0),
+                              was3Instr("i32.wrap_i64", 0, 0, 0),
+                              was3Instr("array.set", dt_i16arr, 0, 0)
+                        ], [
+                              was3Instr("local.get", 3, 0, 0),
+                              was3Instr("ref.test", "" + dt_i32arr, 0, 0),
+                              was3Instr("if", "empty", [
+                                    was3Instr("local.get", 3, 0, 0),
+                                    was3Instr("ref.cast", "" + dt_i32arr, 0, 0),
+                                    was3Instr("local.get", 1, 0, 0),
+                                    was3Instr("i32.wrap_i64", 0, 0, 0),
+                                    was3Instr("local.get", 2, 0, 0),
+                                    was3Instr("i32.wrap_i64", 0, 0, 0),
+                                    was3Instr("array.set", dt_i32arr, 0, 0)
+                              ], [
+                                    was3Instr("local.get", 3, 0, 0),
+                                    was3Instr("ref.cast", "" + dt_refarr, 0, 0),
+                                    was3Instr("local.get", 1, 0, 0),
+                                    was3Instr("i32.wrap_i64", 0, 0, 0),
+                                    was3Instr("local.get", 2, 0, 0),
+                                    was3Instr("call", fn_pool_get, 0, 0),
+                                    was3Instr("array.set", dt_refarr, 0, 0)
+                              ])
+                        ])
+                  ]),
+                  was3Instr("local.get", 2, 0, 0)
+            ], "")
+
+            mut as int64: fn_gc_arr_len = wat30BaseNextFunc(mod)
+            rt["fn_gc_arr_len"] = fn_gc_arr_len
+            mod = was3AddFunc(mod, "rt_gc_arr_len", ty_i64_to_i64, ["$h"], [wat30Loc("$r", "eqref")], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("call", fn_pool_get, 0, 0),
+                  was3Instr("local.set", 1, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("ref.test", "array", 0, 0),
+                  was3Instr("if", "i64", [
+                        was3Instr("local.get", 1, 0, 0),
+                        was3Instr("ref.cast", "array", 0, 0),
+                        was3Instr("array.len", 0, 0, 0),
+                        was3Instr("i64.extend_i32_u", 0, 0, 0)
+                  ], [
+                        was3Instr("i64.const", 0, 0, 0)
+                  ])
+            ], "")
+
+            mut as int64: fn_gc_arr_fill = wat30BaseNextFunc(mod)
+            rt["fn_gc_arr_fill"] = fn_gc_arr_fill
+            mod = was3AddFunc(mod, "rt_gc_arr_fill", ty_4i64_to_i64, ["$h", "$dst", "$val", "$len"], [wat30Loc("$r", "eqref")], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("call", fn_pool_get, 0, 0),
+                  was3Instr("local.set", 4, 0, 0),
+                  was3Instr("local.get", 4, 0, 0),
+                  was3Instr("ref.test", "" + dt_i8arr, 0, 0),
+                  was3Instr("if", "empty", [
+                        was3Instr("local.get", 4, 0, 0),
+                        was3Instr("ref.cast", "" + dt_i8arr, 0, 0),
+                        was3Instr("local.get", 1, 0, 0),
+                        was3Instr("i32.wrap_i64", 0, 0, 0),
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("i32.wrap_i64", 0, 0, 0),
+                        was3Instr("local.get", 3, 0, 0),
+                        was3Instr("i32.wrap_i64", 0, 0, 0),
+                        was3Instr("array.fill", dt_i8arr, 0, 0)
+                  ], [
+                        was3Instr("local.get", 4, 0, 0),
+                        was3Instr("ref.test", "" + dt_i16arr, 0, 0),
+                        was3Instr("if", "empty", [
+                              was3Instr("local.get", 4, 0, 0),
+                              was3Instr("ref.cast", "" + dt_i16arr, 0, 0),
+                              was3Instr("local.get", 1, 0, 0),
+                              was3Instr("i32.wrap_i64", 0, 0, 0),
+                              was3Instr("local.get", 2, 0, 0),
+                              was3Instr("i32.wrap_i64", 0, 0, 0),
+                              was3Instr("local.get", 3, 0, 0),
+                              was3Instr("i32.wrap_i64", 0, 0, 0),
+                              was3Instr("array.fill", dt_i16arr, 0, 0)
+                        ], [
+                              was3Instr("local.get", 4, 0, 0),
+                              was3Instr("ref.test", "" + dt_i32arr, 0, 0),
+                              was3Instr("if", "empty", [
+                                    was3Instr("local.get", 4, 0, 0),
+                                    was3Instr("ref.cast", "" + dt_i32arr, 0, 0),
+                                    was3Instr("local.get", 1, 0, 0),
+                                    was3Instr("i32.wrap_i64", 0, 0, 0),
+                                    was3Instr("local.get", 2, 0, 0),
+                                    was3Instr("i32.wrap_i64", 0, 0, 0),
+                                    was3Instr("local.get", 3, 0, 0),
+                                    was3Instr("i32.wrap_i64", 0, 0, 0),
+                                    was3Instr("array.fill", dt_i32arr, 0, 0)
+                              ], [
+                                    was3Instr("local.get", 4, 0, 0),
+                                    was3Instr("ref.cast", "" + dt_refarr, 0, 0),
+                                    was3Instr("local.get", 1, 0, 0),
+                                    was3Instr("i32.wrap_i64", 0, 0, 0),
+                                    was3Instr("local.get", 2, 0, 0),
+                                    was3Instr("call", fn_pool_get, 0, 0),
+                                    was3Instr("local.get", 3, 0, 0),
+                                    was3Instr("i32.wrap_i64", 0, 0, 0),
+                                    was3Instr("array.fill", dt_refarr, 0, 0)
+                              ])
+                        ])
+                  ]),
+                  was3Instr("local.get", 3, 0, 0)
+            ], "")
+
+            mut as int64: fn_gc_arr_copy = wat30BaseNextFunc(mod)
+            rt["fn_gc_arr_copy"] = fn_gc_arr_copy
+            mod = was3AddFunc(mod, "rt_gc_arr_copy", ty_5i64_to_i64, ["$dh", "$di", "$sh", "$si", "$len"], [wat30Loc("$dr", "eqref"), wat30Loc("$sr", "eqref")], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("call", fn_pool_get, 0, 0),
+                  was3Instr("local.set", 5, 0, 0),
+                  was3Instr("local.get", 2, 0, 0),
+                  was3Instr("call", fn_pool_get, 0, 0),
+                  was3Instr("local.set", 6, 0, 0),
+                  was3Instr("local.get", 5, 0, 0),
+                  was3Instr("ref.test", "" + dt_i8arr, 0, 0),
+                  was3Instr("if", "empty", [
+                        was3Instr("local.get", 5, 0, 0),
+                        was3Instr("ref.cast", "" + dt_i8arr, 0, 0),
+                        was3Instr("local.get", 1, 0, 0),
+                        was3Instr("i32.wrap_i64", 0, 0, 0),
+                        was3Instr("local.get", 6, 0, 0),
+                        was3Instr("ref.cast", "" + dt_i8arr, 0, 0),
+                        was3Instr("local.get", 3, 0, 0),
+                        was3Instr("i32.wrap_i64", 0, 0, 0),
+                        was3Instr("local.get", 4, 0, 0),
+                        was3Instr("i32.wrap_i64", 0, 0, 0),
+                        was3Instr("array.copy", dt_i8arr, dt_i8arr, 0)
+                  ], [
+                        was3Instr("local.get", 5, 0, 0),
+                        was3Instr("ref.test", "" + dt_i16arr, 0, 0),
+                        was3Instr("if", "empty", [
+                              was3Instr("local.get", 5, 0, 0),
+                              was3Instr("ref.cast", "" + dt_i16arr, 0, 0),
+                              was3Instr("local.get", 1, 0, 0),
+                              was3Instr("i32.wrap_i64", 0, 0, 0),
+                              was3Instr("local.get", 6, 0, 0),
+                              was3Instr("ref.cast", "" + dt_i16arr, 0, 0),
+                              was3Instr("local.get", 3, 0, 0),
+                              was3Instr("i32.wrap_i64", 0, 0, 0),
+                              was3Instr("local.get", 4, 0, 0),
+                              was3Instr("i32.wrap_i64", 0, 0, 0),
+                              was3Instr("array.copy", dt_i16arr, dt_i16arr, 0)
+                        ], [
+                              was3Instr("local.get", 5, 0, 0),
+                              was3Instr("ref.test", "" + dt_i32arr, 0, 0),
+                              was3Instr("if", "empty", [
+                                    was3Instr("local.get", 5, 0, 0),
+                                    was3Instr("ref.cast", "" + dt_i32arr, 0, 0),
+                                    was3Instr("local.get", 1, 0, 0),
+                                    was3Instr("i32.wrap_i64", 0, 0, 0),
+                                    was3Instr("local.get", 6, 0, 0),
+                                    was3Instr("ref.cast", "" + dt_i32arr, 0, 0),
+                                    was3Instr("local.get", 3, 0, 0),
+                                    was3Instr("i32.wrap_i64", 0, 0, 0),
+                                    was3Instr("local.get", 4, 0, 0),
+                                    was3Instr("i32.wrap_i64", 0, 0, 0),
+                                    was3Instr("array.copy", dt_i32arr, dt_i32arr, 0)
+                              ], [
+                                    was3Instr("local.get", 5, 0, 0),
+                                    was3Instr("ref.cast", "" + dt_refarr, 0, 0),
+                                    was3Instr("local.get", 1, 0, 0),
+                                    was3Instr("i32.wrap_i64", 0, 0, 0),
+                                    was3Instr("local.get", 6, 0, 0),
+                                    was3Instr("ref.cast", "" + dt_refarr, 0, 0),
+                                    was3Instr("local.get", 3, 0, 0),
+                                    was3Instr("i32.wrap_i64", 0, 0, 0),
+                                    was3Instr("local.get", 4, 0, 0),
+                                    was3Instr("i32.wrap_i64", 0, 0, 0),
+                                    was3Instr("array.copy", dt_refarr, dt_refarr, 0)
+                              ])
+                        ])
+                  ]),
+                  was3Instr("local.get", 4, 0, 0)
+            ], "")
+
+            mut as int64: fn_gc_arr_init_data = wat30BaseNextFunc(mod)
+            rt["fn_gc_arr_init_data"] = fn_gc_arr_init_data
+            mod = was3AddFunc(mod, "rt_gc_arr_init_data", ty_4i64_to_i64, ["$h", "$di", "$so", "$len"], [wat30Loc("$r", "eqref")], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("call", fn_pool_get, 0, 0),
+                  was3Instr("local.set", 4, 0, 0),
+                  was3Instr("local.get", 4, 0, 0),
+                  was3Instr("ref.test", "" + dt_i8arr, 0, 0),
+                  was3Instr("if", "empty", [
+                        was3Instr("local.get", 4, 0, 0),
+                        was3Instr("ref.cast", "" + dt_i8arr, 0, 0),
+                        was3Instr("local.get", 1, 0, 0),
+                        was3Instr("i32.wrap_i64", 0, 0, 0),
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("i32.wrap_i64", 0, 0, 0),
+                        was3Instr("local.get", 3, 0, 0),
+                        was3Instr("i32.wrap_i64", 0, 0, 0),
+                        was3Instr("array.init_data", dt_i8arr, data_demo, 0)
+                  ], [
+                        was3Instr("local.get", 4, 0, 0),
+                        was3Instr("ref.cast", "" + dt_i16arr, 0, 0),
+                        was3Instr("local.get", 1, 0, 0),
+                        was3Instr("i32.wrap_i64", 0, 0, 0),
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("i32.wrap_i64", 0, 0, 0),
+                        was3Instr("local.get", 3, 0, 0),
+                        was3Instr("i32.wrap_i64", 0, 0, 0),
+                        was3Instr("array.init_data", dt_i16arr, data_demo, 0)
+                  ]),
+                  was3Instr("local.get", 3, 0, 0)
+            ], "")
+
+            mut as int64: fn_gc_arr_init_elem = wat30BaseNextFunc(mod)
+            rt["fn_gc_arr_init_elem"] = fn_gc_arr_init_elem
+            mod = was3AddFunc(mod, "rt_gc_arr_init_elem", ty_4i64_to_i64, ["$h", "$di", "$so", "$len"], [], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("call", fn_pool_get, 0, 0),
+                  was3Instr("ref.cast", "" + dt_fnarr, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i32.wrap_i64", 0, 0, 0),
+                  was3Instr("local.get", 2, 0, 0),
+                  was3Instr("i32.wrap_i64", 0, 0, 0),
+                  was3Instr("local.get", 3, 0, 0),
+                  was3Instr("i32.wrap_i64", 0, 0, 0),
+                  was3Instr("array.init_elem", dt_fnarr, elem_demo, 0),
+                  was3Instr("local.get", 3, 0, 0)
+            ], "")
+
+            #L Casts, Tests, Extern, i31 (0xFB 14..1E)
+            mut as int64: fn_gc_ref_test = wat30BaseNextFunc(mod)
+            rt["fn_gc_ref_test"] = fn_gc_ref_test
+            mod = was3AddFunc(mod, "rt_gc_ref_test", ty_2i64_to_i64, ["$h", "$tk"], [wat30Loc("$r", "eqref")], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("call", fn_pool_get, 0, 0),
+                  was3Instr("local.set", 2, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i64.eqz", 0, 0, 0),
+                  was3Instr("if", "empty", [
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("ref.test", "" + dt_node, 0, 0),
+                        was3Instr("i64.extend_i32_u", 0, 0, 0),
+                        was3Instr("return", 0, 0, 0)
+                  ], []),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i64.const", 1, 0, 0),
+                  was3Instr("i64.eq", 0, 0, 0),
+                  was3Instr("if", "empty", [
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("ref.test", "" + dt_path, 0, 0),
+                        was3Instr("i64.extend_i32_u", 0, 0, 0),
+                        was3Instr("return", 0, 0, 0)
+                  ], []),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i64.const", 2, 0, 0),
+                  was3Instr("i64.eq", 0, 0, 0),
+                  was3Instr("if", "empty", [
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("ref.test", "" + dt_hash, 0, 0),
+                        was3Instr("i64.extend_i32_u", 0, 0, 0),
+                        was3Instr("return", 0, 0, 0)
+                  ], []),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i64.const", 3, 0, 0),
+                  was3Instr("i64.eq", 0, 0, 0),
+                  was3Instr("if", "empty", [
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("ref.test", "i31", 0, 0),
+                        was3Instr("i64.extend_i32_u", 0, 0, 0),
+                        was3Instr("return", 0, 0, 0)
+                  ], []),
+                  was3Instr("local.get", 2, 0, 0),
+                  was3Instr("ref.test", "" + dt_i32arr, 0, 0),
+                  was3Instr("i64.extend_i32_u", 0, 0, 0)
+            ], "")
+
+            mut as int64: fn_gc_ref_test_null = wat30BaseNextFunc(mod)
+            rt["fn_gc_ref_test_null"] = fn_gc_ref_test_null
+            mod = was3AddFunc(mod, "rt_gc_ref_test_null", ty_2i64_to_i64, ["$h", "$tk"], [wat30Loc("$r", "eqref")], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("call", fn_pool_get, 0, 0),
+                  was3Instr("local.set", 2, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i64.eqz", 0, 0, 0),
+                  was3Instr("if", "empty", [
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("ref.test_null", "" + dt_node, 0, 0),
+                        was3Instr("i64.extend_i32_u", 0, 0, 0),
+                        was3Instr("return", 0, 0, 0)
+                  ], []),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i64.const", 1, 0, 0),
+                  was3Instr("i64.eq", 0, 0, 0),
+                  was3Instr("if", "empty", [
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("ref.test_null", "" + dt_path, 0, 0),
+                        was3Instr("i64.extend_i32_u", 0, 0, 0),
+                        was3Instr("return", 0, 0, 0)
+                  ], []),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i64.const", 2, 0, 0),
+                  was3Instr("i64.eq", 0, 0, 0),
+                  was3Instr("if", "empty", [
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("ref.test_null", "" + dt_hash, 0, 0),
+                        was3Instr("i64.extend_i32_u", 0, 0, 0),
+                        was3Instr("return", 0, 0, 0)
+                  ], []),
+                  was3Instr("local.get", 2, 0, 0),
+                  was3Instr("ref.test_null", "i31", 0, 0),
+                  was3Instr("i64.extend_i32_u", 0, 0, 0)
+            ], "")
+
+            mut as int64: fn_gc_ref_cast_get = wat30BaseNextFunc(mod)
+            rt["fn_gc_ref_cast_get"] = fn_gc_ref_cast_get
+            mod = was3AddFunc(mod, "rt_gc_ref_cast_get", ty_2i64_to_i64, ["$h", "$tk"], [wat30Loc("$r", "eqref")], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("call", fn_pool_get, 0, 0),
+                  was3Instr("local.set", 2, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i64.eqz", 0, 0, 0),
+                  was3Instr("if", "empty", [
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("ref.cast", "" + dt_node, 0, 0),
+                        was3Instr("struct.get", dt_node, 1, 0),
+                        was3Instr("i64.extend_i32_s", 0, 0, 0),
+                        was3Instr("return", 0, 0, 0)
+                  ], []),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i64.const", 1, 0, 0),
+                  was3Instr("i64.eq", 0, 0, 0),
+                  was3Instr("if", "empty", [
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("ref.cast", "" + dt_path, 0, 0),
+                        was3Instr("struct.get", dt_path, 1, 0),
+                        was3Instr("i64.extend_i32_s", 0, 0, 0),
+                        was3Instr("return", 0, 0, 0)
+                  ], []),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i64.const", 2, 0, 0),
+                  was3Instr("i64.eq", 0, 0, 0),
+                  was3Instr("if", "empty", [
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("ref.cast", "" + dt_hash, 0, 0),
+                        was3Instr("struct.get", dt_hash, 2, 0),
+                        was3Instr("return", 0, 0, 0)
+                  ], []),
+                  was3Instr("local.get", 2, 0, 0),
+                  was3Instr("ref.cast", "i31", 0, 0),
+                  was3Instr("i31.get_s", 0, 0, 0),
+                  was3Instr("i64.extend_i32_s", 0, 0, 0)
+            ], "")
+
+            mut as int64: fn_gc_ref_cast_null_ok = wat30BaseNextFunc(mod)
+            rt["fn_gc_ref_cast_null_ok"] = fn_gc_ref_cast_null_ok
+            mod = was3AddFunc(mod, "rt_gc_ref_cast_null_ok", ty_2i64_to_i64, ["$h", "$tk"], [wat30Loc("$r", "eqref")], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("call", fn_pool_get, 0, 0),
+                  was3Instr("local.set", 2, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i64.eqz", 0, 0, 0),
+                  was3Instr("if", "empty", [
+                        was3Instr("block", "empty", [
+                              was3Instr("local.get", 2, 0, 0),
+                              was3Instr("ref.cast_null", "" + dt_node, 0, 0),
+                              was3Instr("br_on_null", 0, 0, 0),
+                              was3Instr("struct.get", dt_node, 1, 0),
+                              was3Instr("i64.extend_i32_s", 0, 0, 0),
+                              was3Instr("return", 0, 0, 0)
+                        ], 0),
+                        was3Instr("i64.const", -1, 0, 0),
+                        was3Instr("return", 0, 0, 0)
+                  ], []),
+                  was3Instr("block", "empty", [
+                        was3Instr("local.get", 2, 0, 0),
+                        was3Instr("ref.cast_null", "" + dt_hash, 0, 0),
+                        was3Instr("br_on_null", 0, 0, 0),
+                        was3Instr("struct.get", dt_hash, 2, 0),
+                        was3Instr("return", 0, 0, 0)
+                  ], 0),
+                  was3Instr("i64.const", -1, 0, 0)
+            ], "")
+
+            mut as int64: fn_gc_br_on_cast = wat30BaseNextFunc(mod)
+            rt["fn_gc_br_on_cast"] = fn_gc_br_on_cast
+            mod = was3AddFunc(mod, "rt_gc_br_on_cast", ty_2i64_to_i64, ["$h", "$fallback"], [], [
+                  was3Instr("block", "ref:" + dt_path, [
+                        was3Instr("local.get", 0, 0, 0),
+                        was3Instr("call", fn_pool_get, 0, 0),
+                        was3Instr("br_on_cast", 1, 0, ["eq", "" + dt_path]),
+                        was3Instr("drop", 0, 0, 0),
+                        was3Instr("local.get", 1, 0, 0),
+                        was3Instr("return", 0, 0, 0)
+                  ], 0),
+                  was3Instr("struct.get", dt_path, 1, 0),
+                  was3Instr("i64.extend_i32_s", 0, 0, 0)
+            ], "")
+
+            mut as int64: fn_gc_br_on_cast_fail = wat30BaseNextFunc(mod)
+            rt["fn_gc_br_on_cast_fail"] = fn_gc_br_on_cast_fail
+            mod = was3AddFunc(mod, "rt_gc_br_on_cast_fail", ty_2i64_to_i64, ["$h", "$fallback"], [], [
+                  was3Instr("block", "eqref", [
+                        was3Instr("local.get", 0, 0, 0),
+                        was3Instr("call", fn_pool_get, 0, 0),
+                        was3Instr("br_on_cast_fail", 1, 0, ["eq", "" + dt_hash]),
+                        was3Instr("struct.get", dt_hash, 2, 0),
+                        was3Instr("return", 0, 0, 0)
+                  ], 0),
+                  was3Instr("drop", 0, 0, 0),
+                  was3Instr("local.get", 1, 0, 0)
+            ], "")
+
+            mut as int64: fn_gc_any_to_extern = wat30BaseNextFunc(mod)
+            rt["fn_gc_any_to_extern"] = fn_gc_any_to_extern
+            mod = was3AddFunc(mod, "rt_gc_any_to_extern", ty_i64_to_i64, ["$h"], [wat30Loc("$id", "i32")], [
+                  was3Instr("global.get", 6, 0, 0),
+                  was3Instr("local.set", 1, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i32.const", 1, 0, 0),
+                  was3Instr("i32.add", 0, 0, 0),
+                  was3Instr("global.set", 6, 0, 0),
+                  was3Instr("call", fn_ext_ens, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("call", fn_pool_get, 0, 0),
+                  was3Instr("extern.convert_any", 0, 0, 0),
+                  was3Instr("array.set", dt_extarr, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i64.extend_i32_u", 0, 0, 0)
+            ], "")
+
+            mut as int64: fn_gc_extern_to_any = wat30BaseNextFunc(mod)
+            rt["fn_gc_extern_to_any"] = fn_gc_extern_to_any
+            mod = was3AddFunc(mod, "rt_gc_extern_to_any", ty_i64_to_i64, ["$eh"], [], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("i64.const", 0, 0, 0),
+                  was3Instr("i64.le_s", 0, 0, 0),
+                  was3Instr("if", "empty", [
+                        was3Instr("i64.const", 0, 0, 0),
+                        was3Instr("return", 0, 0, 0)
+                  ], []),
+                  was3Instr("call", fn_ext_ens, 0, 0),
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("i32.wrap_i64", 0, 0, 0),
+                  was3Instr("array.get", dt_extarr, 0, 0),
+                  was3Instr("any.convert_extern", 0, 0, 0),
+                  was3Instr("ref.cast_null", "eq", 0, 0),
+                  was3Instr("return_call", fn_pool_find_or_put, 0, 0)
+            ], "")
+
+            mut as int64: fn_gc_ref_i31 = wat30BaseNextFunc(mod)
+            rt["fn_gc_ref_i31"] = fn_gc_ref_i31
+            mod = was3AddFunc(mod, "rt_gc_ref_i31", ty_i64_to_i64, ["$v"], [], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("i32.wrap_i64", 0, 0, 0),
+                  was3Instr("ref.i31", 0, 0, 0),
+                  was3Instr("return_call", fn_pool_put, 0, 0)
+            ], "")
+
+            mut as int64: fn_gc_i31_get_s = wat30BaseNextFunc(mod)
+            rt["fn_gc_i31_get_s"] = fn_gc_i31_get_s
+            mod = was3AddFunc(mod, "rt_gc_i31_get_s", ty_i64_to_i64, ["$h"], [], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("call", fn_pool_get, 0, 0),
+                  was3Instr("ref.cast", "i31", 0, 0),
+                  was3Instr("i31.get_s", 0, 0, 0),
+                  was3Instr("i64.extend_i32_s", 0, 0, 0)
+            ], "")
+
+            mut as int64: fn_gc_i31_get_u = wat30BaseNextFunc(mod)
+            rt["fn_gc_i31_get_u"] = fn_gc_i31_get_u
+            mod = was3AddFunc(mod, "rt_gc_i31_get_u", ty_i64_to_i64, ["$h"], [], [
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("call", fn_pool_get, 0, 0),
+                  was3Instr("ref.cast", "i31", 0, 0),
+                  was3Instr("i31.get_u", 0, 0, 0),
+                  was3Instr("i64.extend_i32_u", 0, 0, 0)
+            ], "")
+
+            mod["rt"] = rt
+            emit(nice, mod, "ok")
+      }
+
+      op wat30AddDemoSimdFuncs (as map: mod_in) as map ==> {
+            mut as map: mod = mod_in
+            mut as map: rt = mod["rt"]
+            mut as int64: ty_2i64_to_i64 = rt["ty_2i64_to_i64"] as int64
+            mut as int64: ty_3i64_to_i64 = rt["ty_3i64_to_i64"] as int64
+            mut as int64: ty_5i64_to_i64 = rt["ty_5i64_to_i64"] as int64
+            mut as int64: ty_2i64_to_f64 = rt["ty_2i64_to_f64"] as int64
+            mut as int64: ty_1i64_4f64_to_i64 = rt["ty_1i64_4f64_to_i64"] as int64
+            mut as int64: ty_1i64_2f64_to_i64 = rt["ty_1i64_2f64_to_i64"] as int64
+            mut as int64: ty_9i64_to_i64 = rt["ty_9i64_to_i64"] as int64
+
+            #L Base em mem 2 (arena64): 65536 + slot*16
+            mut as int64: fn_simd_load_f32x4 = wat30BaseNextFunc(mod)
+            rt["fn_simd_load_f32x4"] = fn_simd_load_f32x4
+            mod = was3AddFunc(mod, "rt_simd_load_f32x4", ty_1i64_4f64_to_i64, ["$s", "$a", "$b", "$c", "$d"], [wat30Loc("$p", "i64")], [
+                  was3Instr("i64.const", 65536, 0, 0),
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("i64.const", 16, 0, 0),
+                  was3Instr("i64.mul", 0, 0, 0),
+                  was3Instr("i64.add", 0, 0, 0),
+                  was3Instr("local.tee", 5, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("f32.demote_f64", 0, 0, 0),
+                  was3Instr("f32.store", 2, 0, 2),
+                  was3Instr("local.get", 5, 0, 0),
+                  was3Instr("local.get", 2, 0, 0),
+                  was3Instr("f32.demote_f64", 0, 0, 0),
+                  was3Instr("f32.store", 2, 4, 2),
+                  was3Instr("local.get", 5, 0, 0),
+                  was3Instr("local.get", 3, 0, 0),
+                  was3Instr("f32.demote_f64", 0, 0, 0),
+                  was3Instr("f32.store", 2, 8, 2),
+                  was3Instr("local.get", 5, 0, 0),
+                  was3Instr("local.get", 4, 0, 0),
+                  was3Instr("f32.demote_f64", 0, 0, 0),
+                  was3Instr("f32.store", 2, 12, 2),
+                  was3Instr("local.get", 0, 0, 0)
+            ], "")
+
+            mut as int64: fn_simd_load_f64x2 = wat30BaseNextFunc(mod)
+            rt["fn_simd_load_f64x2"] = fn_simd_load_f64x2
+            mod = was3AddFunc(mod, "rt_simd_load_f64x2", ty_1i64_2f64_to_i64, ["$s", "$a", "$b"], [wat30Loc("$p", "i64")], [
+                  was3Instr("i64.const", 65536, 0, 0),
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("i64.const", 16, 0, 0),
+                  was3Instr("i64.mul", 0, 0, 0),
+                  was3Instr("i64.add", 0, 0, 0),
+                  was3Instr("local.tee", 3, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("f64.store", 2, 0, 3),
+                  was3Instr("local.get", 3, 0, 0),
+                  was3Instr("local.get", 2, 0, 0),
+                  was3Instr("f64.store", 2, 8, 3),
+                  was3Instr("local.get", 0, 0, 0)
+            ], "")
+
+            mut as int64: fn_simd_load_i32x4 = wat30BaseNextFunc(mod)
+            rt["fn_simd_load_i32x4"] = fn_simd_load_i32x4
+            mod = was3AddFunc(mod, "rt_simd_load_i32x4", ty_5i64_to_i64, ["$s", "$a", "$b", "$c", "$d"], [wat30Loc("$p", "i64")], [
+                  was3Instr("i64.const", 65536, 0, 0),
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("i64.const", 16, 0, 0),
+                  was3Instr("i64.mul", 0, 0, 0),
+                  was3Instr("i64.add", 0, 0, 0),
+                  was3Instr("local.tee", 5, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i32.wrap_i64", 0, 0, 0),
+                  was3Instr("i32.store", 2, 0, 2),
+                  was3Instr("local.get", 5, 0, 0),
+                  was3Instr("local.get", 2, 0, 0),
+                  was3Instr("i32.wrap_i64", 0, 0, 0),
+                  was3Instr("i32.store", 2, 4, 2),
+                  was3Instr("local.get", 5, 0, 0),
+                  was3Instr("local.get", 3, 0, 0),
+                  was3Instr("i32.wrap_i64", 0, 0, 0),
+                  was3Instr("i32.store", 2, 8, 2),
+                  was3Instr("local.get", 5, 0, 0),
+                  was3Instr("local.get", 4, 0, 0),
+                  was3Instr("i32.wrap_i64", 0, 0, 0),
+                  was3Instr("i32.store", 2, 12, 2),
+                  was3Instr("local.get", 0, 0, 0)
+            ], "")
+
+            mut as int64: fn_simd_load_i64x2 = wat30BaseNextFunc(mod)
+            rt["fn_simd_load_i64x2"] = fn_simd_load_i64x2
+            mod = was3AddFunc(mod, "rt_simd_load_i64x2", ty_3i64_to_i64, ["$s", "$lo", "$hi"], [wat30Loc("$p", "i64")], [
+                  was3Instr("i64.const", 65536, 0, 0),
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("i64.const", 16, 0, 0),
+                  was3Instr("i64.mul", 0, 0, 0),
+                  was3Instr("i64.add", 0, 0, 0),
+                  was3Instr("local.tee", 3, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i64.store", 2, 0, 3),
+                  was3Instr("local.get", 3, 0, 0),
+                  was3Instr("local.get", 2, 0, 0),
+                  was3Instr("i64.store", 2, 8, 3),
+                  was3Instr("local.get", 0, 0, 0)
+            ], "")
+
+            mut as int64: fn_simd_load_i16x8 = wat30BaseNextFunc(mod)
+            rt["fn_simd_load_i16x8"] = fn_simd_load_i16x8
+            mut as list of data: b_i16 = [
+                  was3Instr("i64.const", 65536, 0, 0),
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("i64.const", 16, 0, 0),
+                  was3Instr("i64.mul", 0, 0, 0),
+                  was3Instr("i64.add", 0, 0, 0),
+                  was3Instr("local.set", 9, 0, 0)
+            ]
+            mut as int64: k = 0
+            infinite {
+                  route {
+                        k >= 8 ==> { break }
+                        _ ==> {
+                              b_i16 = wat30AppendAll(b_i16, [
+                                    was3Instr("local.get", 9, 0, 0),
+                                    was3Instr("local.get", k + 1, 0, 0),
+                                    was3Instr("i32.wrap_i64", 0, 0, 0),
+                                    was3Instr("i32.store16", 2, k * 2, 1)
+                              ])
+                              k = k + 1
+                        }
+                  }
+            }
+            b_i16 = stdListPushBack(b_i16, was3Instr("local.get", 0, 0, 0))
+            mod = was3AddFunc(mod, "rt_simd_load_i16x8", ty_9i64_to_i64, ["$s", "$0", "$1", "$2", "$3", "$4", "$5", "$6", "$7"], [wat30Loc("$p", "i64")], b_i16, "")
+
+            mut as int64: fn_simd_load_i8_lo = wat30BaseNextFunc(mod)
+            rt["fn_simd_load_i8_lo"] = fn_simd_load_i8_lo
+            mut as list of data: b_i8l = [
+                  was3Instr("i64.const", 65536, 0, 0),
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("i64.const", 16, 0, 0),
+                  was3Instr("i64.mul", 0, 0, 0),
+                  was3Instr("i64.add", 0, 0, 0),
+                  was3Instr("local.set", 9, 0, 0)
+            ]
+            k = 0
+            infinite {
+                  route {
+                        k >= 8 ==> { break }
+                        _ ==> {
+                              b_i8l = wat30AppendAll(b_i8l, [
+                                    was3Instr("local.get", 9, 0, 0),
+                                    was3Instr("local.get", k + 1, 0, 0),
+                                    was3Instr("i32.wrap_i64", 0, 0, 0),
+                                    was3Instr("i32.store8", 2, k, 0)
+                              ])
+                              k = k + 1
+                        }
+                  }
+            }
+            b_i8l = stdListPushBack(b_i8l, was3Instr("local.get", 0, 0, 0))
+            mod = was3AddFunc(mod, "rt_simd_load_i8_lo", ty_9i64_to_i64, ["$s", "$0", "$1", "$2", "$3", "$4", "$5", "$6", "$7"], [wat30Loc("$p", "i64")], b_i8l, "")
+
+            mut as int64: fn_simd_load_i8_hi = wat30BaseNextFunc(mod)
+            rt["fn_simd_load_i8_hi"] = fn_simd_load_i8_hi
+            mut as list of data: b_i8h = [
+                  was3Instr("i64.const", 65536, 0, 0),
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("i64.const", 16, 0, 0),
+                  was3Instr("i64.mul", 0, 0, 0),
+                  was3Instr("i64.add", 0, 0, 0),
+                  was3Instr("local.set", 9, 0, 0)
+            ]
+            k = 0
+            infinite {
+                  route {
+                        k >= 8 ==> { break }
+                        _ ==> {
+                              b_i8h = wat30AppendAll(b_i8h, [
+                                    was3Instr("local.get", 9, 0, 0),
+                                    was3Instr("local.get", k + 1, 0, 0),
+                                    was3Instr("i32.wrap_i64", 0, 0, 0),
+                                    was3Instr("i32.store8", 2, 8 + k, 0)
+                              ])
+                              k = k + 1
+                        }
+                  }
+            }
+            b_i8h = stdListPushBack(b_i8h, was3Instr("local.get", 0, 0, 0))
+            mod = was3AddFunc(mod, "rt_simd_load_i8_hi", ty_9i64_to_i64, ["$s", "$8", "$9", "$a", "$b", "$c", "$d", "$e", "$f"], [wat30Loc("$p", "i64")], b_i8h, "")
+
+            mut as int64: fn_simd_set_i8 = wat30BaseNextFunc(mod)
+            rt["fn_simd_set_i8"] = fn_simd_set_i8
+            mod = was3AddFunc(mod, "rt_simd_set_i8", ty_3i64_to_i64, ["$s", "$ln", "$v"], [], [
+                  was3Instr("i64.const", 65536, 0, 0),
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("i64.const", 16, 0, 0),
+                  was3Instr("i64.mul", 0, 0, 0),
+                  was3Instr("i64.add", 0, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i64.add", 0, 0, 0),
+                  was3Instr("local.get", 2, 0, 0),
+                  was3Instr("i32.wrap_i64", 0, 0, 0),
+                  was3Instr("i32.store8", 2, 0, 0),
+                  was3Instr("local.get", 2, 0, 0)
+            ], "")
+
+            #L Readouts dinamicos (e constantes tambem emitem extract_lane inline em Wat30Lowering!)
+            mut as int64: fn_simd_get_i8_s = wat30BaseNextFunc(mod)
+            rt["fn_simd_get_i8_s"] = fn_simd_get_i8_s
+            mod = was3AddFunc(mod, "rt_simd_get_i8_s", ty_2i64_to_i64, ["$s", "$ln"], [], [
+                  was3Instr("i64.const", 65536, 0, 0),
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("i64.const", 16, 0, 0),
+                  was3Instr("i64.mul", 0, 0, 0),
+                  was3Instr("i64.add", 0, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i64.add", 0, 0, 0),
+                  was3Instr("i32.load8_s", 2, 0, 0),
+                  was3Instr("i64.extend_i32_s", 0, 0, 0)
+            ], "")
+
+            mut as int64: fn_simd_get_i8_u = wat30BaseNextFunc(mod)
+            rt["fn_simd_get_i8_u"] = fn_simd_get_i8_u
+            mod = was3AddFunc(mod, "rt_simd_get_i8_u", ty_2i64_to_i64, ["$s", "$ln"], [], [
+                  was3Instr("i64.const", 65536, 0, 0),
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("i64.const", 16, 0, 0),
+                  was3Instr("i64.mul", 0, 0, 0),
+                  was3Instr("i64.add", 0, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i64.add", 0, 0, 0),
+                  was3Instr("i32.load8_u", 2, 0, 0),
+                  was3Instr("i64.extend_i32_u", 0, 0, 0)
+            ], "")
+
+            mut as int64: fn_simd_get_i16_s = wat30BaseNextFunc(mod)
+            rt["fn_simd_get_i16_s"] = fn_simd_get_i16_s
+            mod = was3AddFunc(mod, "rt_simd_get_i16_s", ty_2i64_to_i64, ["$s", "$ln"], [], [
+                  was3Instr("i64.const", 65536, 0, 0),
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("i64.const", 16, 0, 0),
+                  was3Instr("i64.mul", 0, 0, 0),
+                  was3Instr("i64.add", 0, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i64.const", 2, 0, 0),
+                  was3Instr("i64.mul", 0, 0, 0),
+                  was3Instr("i64.add", 0, 0, 0),
+                  was3Instr("i32.load16_s", 2, 0, 1),
+                  was3Instr("i64.extend_i32_s", 0, 0, 0)
+            ], "")
+
+            mut as int64: fn_simd_get_i16_u = wat30BaseNextFunc(mod)
+            rt["fn_simd_get_i16_u"] = fn_simd_get_i16_u
+            mod = was3AddFunc(mod, "rt_simd_get_i16_u", ty_2i64_to_i64, ["$s", "$ln"], [], [
+                  was3Instr("i64.const", 65536, 0, 0),
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("i64.const", 16, 0, 0),
+                  was3Instr("i64.mul", 0, 0, 0),
+                  was3Instr("i64.add", 0, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i64.const", 2, 0, 0),
+                  was3Instr("i64.mul", 0, 0, 0),
+                  was3Instr("i64.add", 0, 0, 0),
+                  was3Instr("i32.load16_u", 2, 0, 1),
+                  was3Instr("i64.extend_i32_u", 0, 0, 0)
+            ], "")
+
+            mut as int64: fn_simd_get_i32 = wat30BaseNextFunc(mod)
+            rt["fn_simd_get_i32"] = fn_simd_get_i32
+            mod = was3AddFunc(mod, "rt_simd_get_i32", ty_2i64_to_i64, ["$s", "$ln"], [], [
+                  was3Instr("i64.const", 65536, 0, 0),
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("i64.const", 16, 0, 0),
+                  was3Instr("i64.mul", 0, 0, 0),
+                  was3Instr("i64.add", 0, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i64.const", 4, 0, 0),
+                  was3Instr("i64.mul", 0, 0, 0),
+                  was3Instr("i64.add", 0, 0, 0),
+                  was3Instr("i32.load", 2, 0, 2),
+                  was3Instr("i64.extend_i32_s", 0, 0, 0)
+            ], "")
+
+            mut as int64: fn_simd_get_i64 = wat30BaseNextFunc(mod)
+            rt["fn_simd_get_i64"] = fn_simd_get_i64
+            mod = was3AddFunc(mod, "rt_simd_get_i64", ty_2i64_to_i64, ["$s", "$ln"], [], [
+                  was3Instr("i64.const", 65536, 0, 0),
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("i64.const", 16, 0, 0),
+                  was3Instr("i64.mul", 0, 0, 0),
+                  was3Instr("i64.add", 0, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i64.const", 8, 0, 0),
+                  was3Instr("i64.mul", 0, 0, 0),
+                  was3Instr("i64.add", 0, 0, 0),
+                  was3Instr("i64.load", 2, 0, 3)
+            ], "")
+
+            mut as int64: fn_simd_get_f32 = wat30BaseNextFunc(mod)
+            rt["fn_simd_get_f32"] = fn_simd_get_f32
+            mod = was3AddFunc(mod, "rt_simd_get_f32", ty_2i64_to_f64, ["$s", "$ln"], [], [
+                  was3Instr("i64.const", 65536, 0, 0),
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("i64.const", 16, 0, 0),
+                  was3Instr("i64.mul", 0, 0, 0),
+                  was3Instr("i64.add", 0, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i64.const", 4, 0, 0),
+                  was3Instr("i64.mul", 0, 0, 0),
+                  was3Instr("i64.add", 0, 0, 0),
+                  was3Instr("f32.load", 2, 0, 2),
+                  was3Instr("f64.promote_f32", 0, 0, 0)
+            ], "")
+
+            mut as int64: fn_simd_get_f64 = wat30BaseNextFunc(mod)
+            rt["fn_simd_get_f64"] = fn_simd_get_f64
+            mod = was3AddFunc(mod, "rt_simd_get_f64", ty_2i64_to_f64, ["$s", "$ln"], [], [
+                  was3Instr("i64.const", 65536, 0, 0),
+                  was3Instr("local.get", 0, 0, 0),
+                  was3Instr("i64.const", 16, 0, 0),
+                  was3Instr("i64.mul", 0, 0, 0),
+                  was3Instr("i64.add", 0, 0, 0),
+                  was3Instr("local.get", 1, 0, 0),
+                  was3Instr("i64.const", 8, 0, 0),
+                  was3Instr("i64.mul", 0, 0, 0),
+                  was3Instr("i64.add", 0, 0, 0),
+                  was3Instr("f64.load", 2, 0, 3)
+            ], "")
+
+            rt["base_fn_cnt"] = wat30BaseNextFunc(mod)
+            mod["rt"] = rt
+            emit(nice, mod, "ok")
+      }
+}

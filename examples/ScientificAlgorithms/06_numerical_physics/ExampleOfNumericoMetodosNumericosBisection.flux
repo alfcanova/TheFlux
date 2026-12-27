@@ -7,34 +7,34 @@
 use ListStdLib
 
 program (ExampleOfNumericoMetodosNumericosBisection) {
-      println("==================================================")
-      println("  SciAlgo: Bisection Method")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Bisection Method")
+   println("==================================================")
 
-      mut as int64: low = 0
-      mut as int64: high = 10
-      mut as int64: root = 0
-      mut as int64: iter = 0
-      infinite (iter < 20 and low <= high) {
-            mut as int64: mid = (low + high) /i 2
-            mut as int64: fm = mid * mid - 25
-            route {
-                  fm == 0 ==> {
-                        root = mid
-                        low = high + 1
-                  }
-                  fm < 0 ==> {
-                        low = mid + 1
-                        root = mid
-                  }
-                  _ ==> {
-                        high = mid - 1
-                        root = mid
-                  }
-            }
-            iter = iter + 1
+   mut as int64: low = 0
+   mut as int64: high = 10
+   mut as int64: root = 0
+   mut as int64: iter = 0
+   infinite (iter < 20 and low <= high) {
+      mut as int64: mid = (low + high) /i 2
+      mut as int64: fm = mid * mid - 25
+      route {
+         fm == 0 ==> {
+            root = mid
+            low = high + 1
+         }
+         fm < 0 ==> {
+            low = mid + 1
+            root = mid
+         }
+         _ ==> {
+            high = mid - 1
+            root = mid
+         }
       }
+      iter = iter + 1
+   }
 
-      println("1. Raiz encontrada por Bisseccao: " + root)
-      println("2. Bisection Method concluido com sucesso.")
+   println("1. Raiz encontrada por Bisseccao: " + root)
+   println("2. Bisection Method concluido com sucesso.")
 }

@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaAlgebraConjugateGradient) {
-      println("==================================================")
-      println("  SciAlgo: Linear Conjugate Gradient Solver")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Linear Conjugate Gradient Solver")
+   println("==================================================")
 
-      mut as int64: iteracoes = 4
-      mut as int64: residuo_norma = 0
+   mut as int64: iteracoes = 4
+   mut as int64: residuo_norma = 0
 
-      println("1. Direcoes A-ortogonais iteradas: " + iteracoes)
-      println("2. Residuo final: " + residuo_norma)
-      println("3. Conjugate Gradient concluido com sucesso.")
+   println("1. Direcoes A-ortogonais iteradas: " + iteracoes)
+   println("2. Residuo final: " + residuo_norma)
+   println("3. Conjugate Gradient concluido com sucesso.")
 }

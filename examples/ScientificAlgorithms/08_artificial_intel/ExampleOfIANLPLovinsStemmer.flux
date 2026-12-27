@@ -7,10 +7,10 @@
 use ListStdLib
 
 program (ExampleOfIANLPLovinsStemmer) {
-      println("=== Algoritmo: Lovins Stemmer ===")
-      mut as int64: longestSuffixFound = 6
-      mut as int64: conditionCode = 11
-      println("1. Extensao do maior sufixo casado: " + longestSuffixFound)
-      println("2. Codigo de condicao de contexto: " + conditionCode)
-      println("Teste concluido com sucesso.")
+   println("=== Algoritmo: Lovins Stemmer ===")
+   mut as int64: longestSuffixFound = 6
+   mut as int64: conditionCode = 11
+   println("1. Extensao do maior sufixo casado: " + longestSuffixFound)
+   println("2. Codigo de condicao de contexto: " + conditionCode)
+   println("Teste concluido com sucesso.")
 }

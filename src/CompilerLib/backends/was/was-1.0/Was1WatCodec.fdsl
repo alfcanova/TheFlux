@@ -1,0 +1,2252 @@
+#L ==============================================================================
+#L TheFlux WebAssembly 1.0 Pure Engine (Was1)
+#L Modulo: Was1WatCodec.fdsl
+#L Impressor/Desmontador (.wat 1.0) e Montador S-Expression Completo (.wat -> Was1Ast)
+#L Capitulo 6 de docs/WebAssembly-1.0.pdf (pags. 109-128):
+#L   - Sintaxe canonica Wasm 1.0: (table min max? funcref), (memory min max?),
+#L     (elem (i32.const off) ...), (data (i32.const off) "..."), call_indirect (type x)
+#L   - Abreviacoes completas do Cap. 6.6: (module ...) implicito, (import ...) e
+#L     multiplos (export ...) inline, (table funcref (elem ...)), (memory (data "...")),
+#L     instrucoes dobradas (folded), (param i32 i64)/(local i32 f64) combinados,
+#L     hexfloats IEEE-754 (0x1.8p+1, nan:0x..., inf, -inf) e aliases historicos MVP
+#L     (anyfunc, get_local, set_local, tee_local, get_global, set_global, current_memory, etc.)
+#L ==============================================================================
+
+contract (Was1WatCodecContract) {
+      op was1ParseFloatWat (as string: s, as bool: is_f32) as float64
+      op was1FormatFloatWat (as float64: f, as bool: is_f32) as string
+      op was1FormatBlockSigWat (as map: mod, as string: bt) as string
+      op was1FormatInstrListWat (as map: mod, as list of data: instrs, as string: indent) as string
+      op was1PrintWat (as map: mod) as string
+      op was1EmitWat (as map: mod) as string
+      op was1ParseMemargTokens (as list of data: items, as int64: pos, as int64: def_align) as map
+      op was1ParseWatInstrSeq (as list of data: items, as int64: start_idx, as map: ctx) as map
+      op was1ExtractInlineImpExp (as list of data: dit, as int64: start_p) as map
+      op was1HasBadOffsetInSeq (as list of data: instrs) as bool
+      op was1HasBadOffsetInMod (as map: mod) as bool
+      op was1ParseWat (as string: wat_src) as map
+}
+
+agent (CompilerLib) impl Was1WatCodecContract {
+      op was1ParseFloatWat (as string: s, as bool: is_f32) as float64 ==> {
+            mut as int64: bits = was3ParseFloatBits(s, is_f32)
+            route {
+                  is_f32 ==> { emit(nice, was2BitsToF32(bits), "ok") }
+                  _ ==> { emit(nice, was2BitsToF64(bits), "ok") }
+            }
+      }
+
+      op was1FormatFloatWat (as float64: f, as bool: is_f32) as string ==> {
+            route {
+                  not (f == f) ==> { emit(nice, "nan", "ok") }
+                  _ ==> {
+                        mut as int64: bits = was2F64ToBits(f)
+                        mut as int64: exp_mask = 9218868437227405312
+                        mut as int64: mag = bits & 9223372036854775807
+                        route {
+                              mag == exp_mask ==> {
+                                    route { bits < 0 ==> { emit(nice, "-inf", "ok") } _ ==> { emit(nice, "inf", "ok") } }
+                              }
+                              mag == 0 and bits < 0 ==> {
+                                    emit(nice, "-0.0", "ok")
+                              }
+                              is_f32 ==> {
+                                    emit(nice, "" + was2RoundF32(f), "ok")
+                              }
+                              _ ==> {
+                                    emit(nice, "" + f, "ok")
+                              }
+                        }
+                  }
+            }
+      }
+
+      op was1FormatBlockSigWat (as map: mod, as string: bt) as string ==> {
+            route {
+                  bt == "" or bt == "empty" or bt == "void" ==> { emit(nice, "", "ok") }
+                  was1IsValidValType(bt) ==> { emit(nice, " (result " + bt + ")", "ok") }
+                  _ ==> {
+                        mut as int64: blen = stdCollectionLength(bt)
+                        mut as int64: tidx = -1
+                        route {
+                              blen > 5 and bt[1..5] == "type:" ==> { tidx = was3ParseInt(bt[6..blen]) }
+                              _ ==> { tidx = was3ParseInt(bt) }
+                        }
+                        mut as list of data: ts = mod["types"]
+                        route {
+                              tidx >= 0 and (tidx + 1) <= stdCollectionLength(ts) ==> {
+                                    mut as map: td = ts[tidx + 1]
+                                    mut as list of data: ps = td["params"]
+                                    mut as list of data: rs = td["results"]
+                                    mut as list of data: sp = [" (type " + tidx + ")"]
+                                    mut as int64: i = 1
+                                    infinite { route { i > stdCollectionLength(ps) ==> { break } _ ==> { sp = stdListPushBack(sp, " (param " + ("" + ps[i]) + ")"); i = i + 1 } } }
+                                    i = 1
+                                    infinite { route { i > stdCollectionLength(rs) ==> { break } _ ==> { sp = stdListPushBack(sp, " (result " + ("" + rs[i]) + ")"); i = i + 1 } } }
+                                    emit(nice, was3JoinParts(sp), "ok")
+                              }
+                              _ ==> { emit(nice, " (type " + tidx + ")", "ok") }
+                        }
+                  }
+            }
+      }
+
+      op was1FormatInstrListWat (as map: mod, as list of data: instrs, as string: indent) as string ==> {
+            mut as list of data: parts = []
+            mut as int64: n = stdCollectionLength(instrs)
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > n ==> { break }
+                        _ ==> {
+                              mut as map: ins = instrs[i]
+                              mut as string: op_nm = "" + ins["op"]
+                              mut as data: a1 = ins["a1"]
+                              mut as data: a2 = ins["a2"]
+                              mut as data: a3 = ins["a3"]
+                              route {
+                                    op_nm == "block" or op_nm == "loop" ==> {
+                                          parts = stdListPushBack(parts, indent + op_nm + was1FormatBlockSigWat(mod, "" + a1) + "\n" + was1FormatInstrListWat(mod, a2, indent + "  ") + indent + "end\n")
+                                    }
+                                    op_nm == "if" ==> {
+                                          mut as list of data: ebody = a3
+                                          mut as string: bsig = was1FormatBlockSigWat(mod, "" + a1)
+                                          route {
+                                                stdCollectionLength(ebody) > 0 ==> {
+                                                      parts = stdListPushBack(parts, indent + "if" + bsig + "\n" + was1FormatInstrListWat(mod, a2, indent + "  ") + indent + "else\n" + was1FormatInstrListWat(mod, ebody, indent + "  ") + indent + "end\n")
+                                                }
+                                                _ ==> {
+                                                      parts = stdListPushBack(parts, indent + "if" + bsig + "\n" + was1FormatInstrListWat(mod, a2, indent + "  ") + indent + "end\n")
+                                                }
+                                          }
+                                    }
+                                    op_nm == "br_table" ==> {
+                                          mut as list of data: tgts = a1
+                                          mut as list of data: tp = [indent + "br_table"]
+                                          mut as int64: k = 1
+                                          infinite { route { k > stdCollectionLength(tgts) ==> { break } _ ==> { tp = stdListPushBack(tp, " " + (tgts[k] as int64)); k = k + 1 } } }
+                                          tp = stdListPushBack(tp, " " + (a2 as int64) + "\n")
+                                          parts = stdListPushBack(parts, was3JoinParts(tp))
+                                    }
+                                    op_nm == "call_indirect" ==> {
+                                          #L Sintaxe textual canonica Wasm 1.0 (Cap. 6.5.1, pag. 118): call_indirect (type x)
+                                          parts = stdListPushBack(parts, indent + "call_indirect (type " + (a1 as int64) + ")\n")
+                                    }
+                                    op_nm == "memory.size" or op_nm == "memory.grow" ==> {
+                                          parts = stdListPushBack(parts, indent + op_nm + "\n")
+                                    }
+                                    op_nm == "i32.const" or op_nm == "i64.const" ==> {
+                                          parts = stdListPushBack(parts, indent + op_nm + " " + was3ParseInt("" + a1) + "\n")
+                                    }
+                                    op_nm == "local.get" or op_nm == "local.set" or op_nm == "local.tee" or op_nm == "global.get" or op_nm == "global.set" or op_nm == "call" or op_nm == "br" or op_nm == "br_if" ==> {
+                                          parts = stdListPushBack(parts, indent + op_nm + " " + (a1 as int64) + "\n")
+                                    }
+                                    op_nm == "f32.const" ==> {
+                                          route { stdMapContainsKey(ins, "bits") ==> { parts = stdListPushBack(parts, indent + "f32.const " + was3FormatFloatBitsWat(ins["bits"] as int64, true) + "\n") } _ ==> { parts = stdListPushBack(parts, indent + "f32.const " + was3FormatFloatBitsWat(was3F32ToBitsDirect(a1 as float64), true) + "\n") } }
+                                    }
+                                    op_nm == "f64.const" ==> {
+                                          route { stdMapContainsKey(ins, "bits") ==> { parts = stdListPushBack(parts, indent + "f64.const " + was3FormatFloatBitsWat(ins["bits"] as int64, false) + "\n") } _ ==> { parts = stdListPushBack(parts, indent + "f64.const " + was3FormatFloatBitsWat(was3F64ToBitsDirect(a1 as float64), false) + "\n") } }
+                                    }
+                                    was1MemMaxAlignLog2(op_nm) >= 0 ==> {
+                                          mut as int64: moff = a2 as int64
+                                          mut as int64: maln = a3 as int64
+                                          mut as int64: nat = was1MemMaxAlignLog2(op_nm)
+                                          mut as string: mextra = ""
+                                          route { moff > 0 ==> { mextra = mextra + " offset=" + moff } _ ==> {} }
+                                          route { maln >= 0 and maln != nat ==> { mextra = mextra + " align=" + (1 << maln) } _ ==> {} }
+                                          parts = stdListPushBack(parts, indent + op_nm + mextra + "\n")
+                                    }
+                                    _ ==> {
+                                          parts = stdListPushBack(parts, indent + op_nm + "\n")
+                                    }
+                              }
+                              i = i + 1
+                        }
+                  }
+            }
+            emit(nice, was3JoinParts(parts), "ok")
+      }
+
+      op was1PrintWat (as map: mod) as string ==> {
+            mut as list of data: out = []
+            mut as string: mnm = "" + mod["name"]
+            route {
+                  mnm != "" ==> { out = stdListPushBack(out, "(module $" + mnm + "\n") }
+                  _ ==> { out = stdListPushBack(out, "(module\n") }
+            }
+            out = stdListPushBack(out, "  ;; W3C WebAssembly 1.0 (Release 1.0 — 172 Normative Opcodes, Single funcref Table, Single 32-bit Memory)\n")
+
+            mut as list of data: ts = mod["types"]
+            mut as int64: ti = 1
+            infinite {
+                  route {
+                        ti > stdCollectionLength(ts) ==> { break }
+                        _ ==> {
+                              mut as map: ft = ts[ti]
+                              mut as string: tnm = "" + ft["name"]
+                              mut as string: tlbl = ""
+                              route { tnm != "" ==> { tlbl = " $" + tnm } _ ==> {} }
+                              mut as list of data: ps = ft["params"]
+                              mut as list of data: rs = ft["results"]
+                              mut as list of data: sp = []
+                              mut as int64: k = 1
+                              infinite { route { k > stdCollectionLength(ps) ==> { break } _ ==> { sp = stdListPushBack(sp, " (param " + ("" + ps[k]) + ")"); k = k + 1 } } }
+                              k = 1
+                              infinite { route { k > stdCollectionLength(rs) ==> { break } _ ==> { sp = stdListPushBack(sp, " (result " + ("" + rs[k]) + ")"); k = k + 1 } } }
+                              out = stdListPushBack(out, "  (type" + tlbl + " (func" + was3JoinParts(sp) + "))\n")
+                              ti = ti + 1
+                        }
+                  }
+            }
+
+            mut as list of data: imps = mod["imports"]
+            mut as int64: ii = 1
+            infinite {
+                  route {
+                        ii > stdCollectionLength(imps) ==> { break }
+                        _ ==> {
+                              mut as map: im = imps[ii]
+                              mut as string: ik = "" + im["kind"]
+                              mut as map: idesc = im["desc"]
+                              mut as string: hdr = "  (import \"" + was3EscapeWatString("" + im["module"]) + "\" \"" + was3EscapeWatString("" + im["field"]) + "\" "
+                              route {
+                                    ik == "func" ==> {
+                                          mut as string: fn_lbl = ""
+                                          route { stdMapContainsKey(idesc, "name") and ("" + idesc["name"]) != "" ==> { fn_lbl = " $" + ("" + idesc["name"]) } _ ==> {} }
+                                          out = stdListPushBack(out, hdr + "(func" + fn_lbl + " (type " + (idesc["type_idx"] as int64) + ")))\n")
+                                    }
+                                    ik == "table" ==> {
+                                          mut as string: mx = ""
+                                          route { (idesc["max"] as int64) >= 0 ==> { mx = " " + (idesc["max"] as int64) } _ ==> {} }
+                                          out = stdListPushBack(out, hdr + "(table " + (idesc["min"] as int64) + mx + " funcref))\n")
+                                    }
+                                    ik == "memory" ==> {
+                                          mut as string: mx = ""
+                                          route { (idesc["max"] as int64) >= 0 ==> { mx = " " + (idesc["max"] as int64) } _ ==> {} }
+                                          out = stdListPushBack(out, hdr + "(memory " + (idesc["min"] as int64) + mx + "))\n")
+                                    }
+                                    ik == "global" ==> {
+                                          mut as string: gty = "" + idesc["type"]
+                                          route { idesc["mut"] == true ==> { gty = "(mut " + gty + ")" } _ ==> {} }
+                                          out = stdListPushBack(out, hdr + "(global " + gty + "))\n")
+                                    }
+                                    _ ==> {}
+                              }
+                              ii = ii + 1
+                        }
+                  }
+            }
+
+            mut as list of data: tbls = mod["tables"]
+            mut as int64: tbi = 1
+            infinite {
+                  route {
+                        tbi > stdCollectionLength(tbls) ==> { break }
+                        _ ==> {
+                              mut as map: tb = tbls[tbi]
+                              mut as string: tnm = ""
+                              route { ("" + tb["name"]) != "" ==> { tnm = " $" + ("" + tb["name"]) } _ ==> {} }
+                              mut as string: mx = ""
+                              route { (tb["max"] as int64) >= 0 ==> { mx = " " + (tb["max"] as int64) } _ ==> {} }
+                              out = stdListPushBack(out, "  (table" + tnm + " " + (tb["min"] as int64) + mx + " funcref)\n")
+                              tbi = tbi + 1
+                        }
+                  }
+            }
+
+            mut as list of data: mems = mod["memories"]
+            mut as int64: mi = 1
+            infinite {
+                  route {
+                        mi > stdCollectionLength(mems) ==> { break }
+                        _ ==> {
+                              mut as map: mem = mems[mi]
+                              mut as string: mlbl = ""
+                              route { ("" + mem["name"]) != "" ==> { mlbl = " $" + ("" + mem["name"]) } _ ==> {} }
+                              mut as string: mx = ""
+                              route { (mem["max"] as int64) >= 0 ==> { mx = " " + (mem["max"] as int64) } _ ==> {} }
+                              out = stdListPushBack(out, "  (memory" + mlbl + " " + (mem["min"] as int64) + mx + ")\n")
+                              mi = mi + 1
+                        }
+                  }
+            }
+
+            mut as list of data: globs = mod["globals"]
+            mut as int64: gi = 1
+            infinite {
+                  route {
+                        gi > stdCollectionLength(globs) ==> { break }
+                        _ ==> {
+                              mut as map: g = globs[gi]
+                              mut as string: glbl = ""
+                              route { ("" + g["name"]) != "" ==> { glbl = " $" + ("" + g["name"]) } _ ==> {} }
+                              mut as string: gty = "" + g["type"]
+                              route { g["mut"] == true ==> { gty = "(mut " + gty + ")" } _ ==> {} }
+                              out = stdListPushBack(out, "  (global" + glbl + " " + gty + "\n" + was1FormatInstrListWat(mod, g["init_expr"], "    ") + "  )\n")
+                              gi = gi + 1
+                        }
+                  }
+            }
+
+            mut as list of data: exps = mod["exports"]
+            mut as int64: exi = 1
+            infinite {
+                  route {
+                        exi > stdCollectionLength(exps) ==> { break }
+                        _ ==> {
+                              mut as map: ex = exps[exi]
+                              out = stdListPushBack(out, "  (export \"" + was3EscapeWatString("" + ex["name"]) + "\" (" + ("" + ex["kind"]) + " " + (ex["idx"] as int64) + "))\n")
+                              exi = exi + 1
+                        }
+                  }
+            }
+
+            route {
+                  (mod["start_func"] as int64) >= 0 ==> {
+                        out = stdListPushBack(out, "  (start " + (mod["start_func"] as int64) + ")\n")
+                  }
+                  _ ==> {}
+            }
+
+            mut as list of data: els = mod["elems"]
+            mut as int64: eli = 1
+            infinite {
+                  route {
+                        eli > stdCollectionLength(els) ==> { break }
+                        _ ==> {
+                              mut as map: el = els[eli]
+                              mut as list of data: oex = el["offset_expr"]
+                              mut as string: off_wat = "(i32.const 0)"
+                              route {
+                                    stdCollectionLength(oex) >= 1 ==> {
+                                          mut as map: oi = oex[1]
+                                          mut as string: oop = "" + oi["op"]
+                                          route {
+                                                oop == "global.get" ==> { off_wat = "(global.get " + (oi["a1"] as int64) + ")" }
+                                                _ ==> { off_wat = "(i32.const " + was3ParseInt("" + oi["a1"]) + ")" }
+                                          }
+                                    }
+                                    _ ==> {}
+                              }
+                              mut as list of data: fidxs = el["func_indices"]
+                              mut as list of data: fp = []
+                              mut as int64: k = 1
+                              infinite { route { k > stdCollectionLength(fidxs) ==> { break } _ ==> { fp = stdListPushBack(fp, " " + (fidxs[k] as int64)); k = k + 1 } } }
+                              out = stdListPushBack(out, "  (elem " + off_wat + was3JoinParts(fp) + ")\n")
+                              eli = eli + 1
+                        }
+                  }
+            }
+
+            mut as list of data: fns = mod["funcs"]
+            mut as int64: fi = 1
+            infinite {
+                  route {
+                        fi > stdCollectionLength(fns) ==> { break }
+                        _ ==> {
+                              mut as map: fn = fns[fi]
+                              mut as string: fnm = "" + fn["name"]
+                              mut as string: flbl = ""
+                              route { fnm != "" ==> { flbl = " $" + fnm } _ ==> {} }
+                              mut as int64: fti = fn["type_idx"] as int64
+                              mut as list of data: pnames = []
+                              route { stdMapContainsKey(fn, "param_names") ==> { pnames = fn["param_names"] } _ ==> {} }
+                              mut as map: used_lsyms = map{}
+                              mut as list of data: sig_parts = [" (type " + fti + ")"]
+                              route {
+                                    fti >= 0 and (fti + 1) <= stdCollectionLength(ts) ==> {
+                                          mut as map: ftd = ts[fti + 1]
+                                          mut as list of data: fps = ftd["params"]
+                                          mut as list of data: frs = ftd["results"]
+                                          mut as int64: pk = 1
+                                          infinite {
+                                                route {
+                                                      pk > stdCollectionLength(fps) ==> { break }
+                                                      _ ==> {
+                                                            mut as string: pnm = ""
+                                                            route { pk <= stdCollectionLength(pnames) ==> { pnm = "" + pnames[pk] } _ ==> {} }
+                                                            route { pnm != "" and pnm[1] != "$" ==> { pnm = "$" + pnm } _ ==> {} }
+                                                            route {
+                                                                  stdCollectionLength(pnm) > 1 and not stdMapContainsKey(used_lsyms, pnm) ==> {
+                                                                        used_lsyms[pnm] = true
+                                                                        sig_parts = stdListPushBack(sig_parts, " (param " + pnm + " " + ("" + fps[pk]) + ")")
+                                                                  }
+                                                                  _ ==> {
+                                                                        sig_parts = stdListPushBack(sig_parts, " (param " + ("" + fps[pk]) + ")")
+                                                                  }
+                                                            }
+                                                            pk = pk + 1
+                                                      }
+                                                }
+                                          }
+                                          mut as int64: rk = 1
+                                          infinite { route { rk > stdCollectionLength(frs) ==> { break } _ ==> { sig_parts = stdListPushBack(sig_parts, " (result " + ("" + frs[rk]) + ")"); rk = rk + 1 } } }
+                                    }
+                                    _ ==> {}
+                              }
+                              out = stdListPushBack(out, "  (func" + flbl + was3JoinParts(sig_parts) + "\n")
+                              mut as list of data: locs = fn["locals"]
+                              mut as int64: li = 1
+                              infinite {
+                                    route {
+                                          li > stdCollectionLength(locs) ==> { break }
+                                          _ ==> {
+                                                mut as map: ld = locs[li]
+                                                mut as string: lnm = ""
+                                                route { stdMapContainsKey(ld, "name") ==> { lnm = "" + ld["name"] } _ ==> {} }
+                                                route { lnm != "" and lnm[1] != "$" ==> { lnm = "$" + lnm } _ ==> {} }
+                                                route {
+                                                      stdCollectionLength(lnm) > 1 and not stdMapContainsKey(used_lsyms, lnm) ==> {
+                                                            used_lsyms[lnm] = true
+                                                            out = stdListPushBack(out, "    (local " + lnm + " " + ("" + ld["type"]) + ")\n")
+                                                      }
+                                                      _ ==> {
+                                                            out = stdListPushBack(out, "    (local " + ("" + ld["type"]) + ")\n")
+                                                      }
+                                                }
+                                                li = li + 1
+                                          }
+                                    }
+                              }
+                              out = stdListPushBack(out, was1FormatInstrListWat(mod, fn["instrs"], "    ") + "  )\n")
+                              fi = fi + 1
+                        }
+                  }
+            }
+
+            mut as list of data: datas = mod["datas"]
+            mut as int64: di = 1
+            infinite {
+                  route {
+                        di > stdCollectionLength(datas) ==> { break }
+                        _ ==> {
+                              mut as map: d = datas[di]
+                              mut as string: dhex = "" + d["hex"]
+                              mut as int64: nb = stdCollectionLength(dhex) /i 2
+                              mut as list of data: sb = []
+                              mut as int64: bi = 1
+                              infinite {
+                                    route {
+                                          bi > nb ==> { break }
+                                          _ ==> {
+                                                mut as int64: bv = was3HexByteAt(dhex, bi)
+                                                route {
+                                                      bv >= 32 and bv <= 126 and bv != 34 and bv != 92 ==> { sb = stdListPushBack(sb, was3ByteToChar(bv)) }
+                                                      _ ==> { sb = stdListPushBack(sb, "\\" + was3ByteToHex(bv)) }
+                                                }
+                                                bi = bi + 1
+                                          }
+                                    }
+                              }
+                              mut as list of data: oex = d["offset_expr"]
+                              mut as string: off_wat = "(i32.const 0)"
+                              route {
+                                    stdCollectionLength(oex) >= 1 ==> {
+                                          mut as map: oi = oex[1]
+                                          mut as string: oop = "" + oi["op"]
+                                          route {
+                                                oop == "global.get" ==> { off_wat = "(global.get " + (oi["a1"] as int64) + ")" }
+                                                _ ==> { off_wat = "(i32.const " + was3ParseInt("" + oi["a1"]) + ")" }
+                                          }
+                                    }
+                                    _ ==> {}
+                              }
+                              out = stdListPushBack(out, "  (data " + off_wat + " \"" + was3JoinParts(sb) + "\")\n")
+                              di = di + 1
+                        }
+                  }
+            }
+
+            out = stdListPushBack(out, ")\n")
+            emit(nice, was3JoinParts(out), "ok")
+      }
+
+      op was1EmitWat (as map: mod) as string ==> {
+            emit(nice, was1PrintWat(mod), "ok")
+      }
+
+      op was1HasBadOffsetInSeq (as list of data: instrs) as bool ==> {
+            mut as int64: n = stdCollectionLength(instrs)
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > n ==> { emit(nice, false, "ok") }
+                        _ ==> {
+                              mut as map: ins = instrs[i]
+                              mut as string: op_nm = "" + ins["op"]
+                              route {
+                                    op_nm == "block" or op_nm == "loop" ==> {
+                                          route { was1HasBadOffsetInSeq(ins["a2"]) ==> { emit(nice, true, "ok") } _ ==> {} }
+                                    }
+                                    op_nm == "if" ==> {
+                                          route { was1HasBadOffsetInSeq(ins["a2"]) or was1HasBadOffsetInSeq(ins["a3"]) ==> { emit(nice, true, "ok") } _ ==> {} }
+                                    }
+                                    _ ==> {
+                                          route {
+                                                was1MemMaxAlignLog2(op_nm) >= 0 and (ins["a2"] as int64) < 0 ==> { emit(nice, true, "ok") }
+                                                _ ==> {}
+                                          }
+                                    }
+                              }
+                              i = i + 1
+                        }
+                  }
+            }
+      }
+
+      op was1HasBadOffsetInMod (as map: mod) as bool ==> {
+            mut as list of data: fns = mod["funcs"]
+            mut as int64: nf = stdCollectionLength(fns)
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > nf ==> { emit(nice, false, "ok") }
+                        _ ==> {
+                              mut as map: fn = fns[i]
+                              route { was1HasBadOffsetInSeq(fn["instrs"]) ==> { emit(nice, true, "ok") } _ ==> {} }
+                              i = i + 1
+                        }
+                  }
+            }
+      }
+
+      op was1ParseMemargTokens (as list of data: items, as int64: pos, as int64: def_align) as map ==> {
+            mut as int64: p = pos
+            mut as int64: n = stdCollectionLength(items)
+            mut as int64: off_v = 0
+            mut as int64: aln_v = def_align
+            infinite {
+                  route {
+                        p > n or was3NodeIsList(items[p]) ==> { break }
+                        _ ==> {
+                              mut as string: tk = was3NodeAtom(items[p])
+                              mut as int64: tl = stdCollectionLength(tk)
+                              route {
+                                    tl > 7 and tk[1..7] == "offset=" ==> {
+                                          off_v = was3ParseInt(tk[8..tl])
+                                          route {
+                                                off_v < 0 or off_v >= 4294967296 ==> { off_v = -1 }
+                                                _ ==> {}
+                                          }
+                                          p = p + 1
+                                    }
+                                    tl > 6 and tk[1..6] == "align=" ==> {
+                                          mut as int64: lg_a = was3CheckAlignPower2(tk[7..tl])
+                                          route {
+                                                lg_a < 0 ==> { aln_v = -2 }
+                                                _ ==> { aln_v = lg_a }
+                                          }
+                                          p = p + 1
+                                    }
+                                    _ ==> { break }
+                              }
+                        }
+                  }
+            }
+            mut as map: r = map{}
+            r["offset"] = off_v
+            r["align"] = aln_v
+            r["next"] = p
+            emit(nice, r, "ok")
+      }
+
+      op was1ParseWatInstrSeq (as list of data: items, as int64: start_idx, as map: ctx) as map ==> {
+            mut as map: c = ctx
+            mut as map: mod = c["module"]
+            mut as list of data: out = []
+            mut as int64: n = stdCollectionLength(items)
+            mut as int64: i = start_idx
+
+            infinite {
+                  route {
+                        i > n ==> { break }
+                        _ ==> {}
+                  }
+                  mut as data: nd = items[i]
+                  route {
+                        was3NodeIsList(nd) ==> {
+                              mut as list of data: sub_it = was3NodeItems(nd)
+                              mut as int64: nsub = stdCollectionLength(sub_it)
+                              route {
+                                    nsub > 0 ==> {
+                                          mut as string: hd = was1NormalizeWatMnemonic(was3NodeAtom(sub_it[1]))
+                                          route {
+                                                hd == "block" or hd == "loop" ==> {
+                                                      mut as int64: p = 2
+                                                      mut as string: lbl_sym = ""
+                                                      route { p <= nsub and not was3NodeIsList(sub_it[p]) and was3IsDollarSym(was3NodeAtom(sub_it[p])) ==> { lbl_sym = was3NodeAtom(sub_it[p]); p = p + 1 } _ ==> {} }
+                                                      mut as list of data: bps = []
+                                                      mut as list of data: brs = []
+                                                      mut as int64: exp_tidx = -1
+                                                      infinite {
+                                                            route {
+                                                                  p > nsub or not was3NodeIsList(sub_it[p]) ==> { break }
+                                                                  _ ==> {
+                                                                        mut as string: sh = was3NodeHeadAtom(sub_it[p])
+                                                                        mut as list of data: sit = was3NodeItems(sub_it[p])
+                                                                        route {
+                                                                              sh == "type" and stdCollectionLength(sit) >= 2 ==> {
+                                                                                    exp_tidx = was3ResolveSymOrInt(c["type_syms"], was3NodeAtom(sit[2]))
+                                                                                    p = p + 1
+                                                                              }
+                                                                              sh == "param" ==> {
+                                                                                    mut as int64: k = 2
+                                                                                    infinite { route { k > stdCollectionLength(sit) ==> { break } _ ==> { bps = stdListPushBack(bps, was3NodeAtom(sit[k])); k = k + 1 } } }
+                                                                                    p = p + 1
+                                                                              }
+                                                                              sh == "result" ==> {
+                                                                                    mut as int64: k = 2
+                                                                                    infinite { route { k > stdCollectionLength(sit) ==> { break } _ ==> { brs = stdListPushBack(brs, was3NodeAtom(sit[k])); k = k + 1 } } }
+                                                                                    p = p + 1
+                                                                              }
+                                                                              _ ==> { break }
+                                                                        }
+                                                                  }
+                                                            }
+                                                      }
+                                                      mut as string: btype = "empty"
+                                                      route {
+                                                            exp_tidx >= 0 ==> { btype = "type:" + exp_tidx }
+                                                            stdCollectionLength(bps) == 0 and stdCollectionLength(brs) == 1 ==> { btype = "" + brs[1] }
+                                                            stdCollectionLength(bps) > 0 or stdCollectionLength(brs) > 1 ==> {
+                                                                  mut as map: tr = was1FindOrAddFuncType(mod, "", bps, brs)
+                                                                  mod = tr["module"]; c["module"] = mod
+                                                                  btype = "type:" + (tr["type_idx"] as int64)
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                      mut as list of data: old_lbls = c["labels"]
+                                                      mut as list of data: new_lbls = [lbl_sym]
+                                                      new_lbls = wat30AppendAll(new_lbls, old_lbls)
+                                                      c["labels"] = new_lbls
+                                                      mut as map: br_res = was1ParseWatInstrSeq(sub_it, p, c)
+                                                      c = br_res["ctx"]; mod = c["module"]
+                                                      c["labels"] = old_lbls
+                                                      out = stdListPushBack(out, was1Instr(hd, btype, br_res["instrs"], 0))
+                                                }
+                                                hd == "if" ==> {
+                                                      mut as int64: p = 2
+                                                      mut as string: lbl_sym = ""
+                                                      route { p <= nsub and not was3NodeIsList(sub_it[p]) and was3IsDollarSym(was3NodeAtom(sub_it[p])) ==> { lbl_sym = was3NodeAtom(sub_it[p]); p = p + 1 } _ ==> {} }
+                                                      mut as list of data: bps = []
+                                                      mut as list of data: brs = []
+                                                      mut as int64: exp_tidx = -1
+                                                      infinite {
+                                                            route {
+                                                                  p > nsub or not was3NodeIsList(sub_it[p]) ==> { break }
+                                                                  _ ==> {
+                                                                        mut as string: sh = was3NodeHeadAtom(sub_it[p])
+                                                                        mut as list of data: sit = was3NodeItems(sub_it[p])
+                                                                        route {
+                                                                              sh == "type" and stdCollectionLength(sit) >= 2 ==> { exp_tidx = was3ResolveSymOrInt(c["type_syms"], was3NodeAtom(sit[2])); p = p + 1 }
+                                                                              sh == "param" ==> {
+                                                                                    mut as int64: k = 2
+                                                                                    infinite { route { k > stdCollectionLength(sit) ==> { break } _ ==> { bps = stdListPushBack(bps, was3NodeAtom(sit[k])); k = k + 1 } } }
+                                                                                    p = p + 1
+                                                                              }
+                                                                              sh == "result" ==> {
+                                                                                    mut as int64: k = 2
+                                                                                    infinite { route { k > stdCollectionLength(sit) ==> { break } _ ==> { brs = stdListPushBack(brs, was3NodeAtom(sit[k])); k = k + 1 } } }
+                                                                                    p = p + 1
+                                                                              }
+                                                                              _ ==> { break }
+                                                                        }
+                                                                  }
+                                                            }
+                                                      }
+                                                      mut as string: btype = "empty"
+                                                      route {
+                                                            exp_tidx >= 0 ==> { btype = "type:" + exp_tidx }
+                                                            stdCollectionLength(bps) == 0 and stdCollectionLength(brs) == 1 ==> { btype = "" + brs[1] }
+                                                            stdCollectionLength(bps) > 0 or stdCollectionLength(brs) > 1 ==> {
+                                                                  mut as map: tr = was1FindOrAddFuncType(mod, "", bps, brs)
+                                                                  mod = tr["module"]; c["module"] = mod
+                                                                  btype = "type:" + (tr["type_idx"] as int64)
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                      mut as list of data: cond_nodes = []
+                                                      infinite {
+                                                            route {
+                                                                  p > nsub ==> { break }
+                                                                  was3NodeIsList(sub_it[p]) and (was3NodeHeadAtom(sub_it[p]) == "then" or was3NodeHeadAtom(sub_it[p]) == "else") ==> { break }
+                                                                  _ ==> { cond_nodes = stdListPushBack(cond_nodes, sub_it[p]); p = p + 1 }
+                                                            }
+                                                      }
+                                                      route {
+                                                            stdCollectionLength(cond_nodes) > 0 ==> {
+                                                                  mut as map: cr = was1ParseWatInstrSeq(cond_nodes, 1, c)
+                                                                  c = cr["ctx"]; mod = c["module"]
+                                                                  out = wat30AppendAll(out, cr["instrs"])
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                      mut as list of data: old_lbls = c["labels"]
+                                                      mut as list of data: new_lbls = [lbl_sym]
+                                                      new_lbls = wat30AppendAll(new_lbls, old_lbls)
+                                                      c["labels"] = new_lbls
+                                                      mut as list of data: then_ins = []
+                                                      mut as list of data: else_ins = []
+                                                      route {
+                                                            p <= nsub and was3NodeHeadAtom(sub_it[p]) == "then" ==> {
+                                                                  mut as map: tr1 = was1ParseWatInstrSeq(was3NodeItems(sub_it[p]), 2, c)
+                                                                  c = tr1["ctx"]; then_ins = tr1["instrs"]; p = p + 1
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                      route {
+                                                            p <= nsub and was3NodeHeadAtom(sub_it[p]) == "else" ==> {
+                                                                  mut as map: tr2 = was1ParseWatInstrSeq(was3NodeItems(sub_it[p]), 2, c)
+                                                                  c = tr2["ctx"]; else_ins = tr2["instrs"]
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                      c["labels"] = old_lbls
+                                                      mod = c["module"]
+                                                      out = stdListPushBack(out, was1Instr("if", btype, then_ins, else_ins))
+                                                }
+                                                _ ==> {
+                                                      mut as list of data: flat_head = [sub_it[1]]
+                                                      mut as list of data: arg_sublists = []
+                                                      mut as int64: k = 2
+                                                      infinite {
+                                                            route {
+                                                                  k > nsub ==> { break }
+                                                                  was3NodeIsList(sub_it[k]) and (was3NodeHeadAtom(sub_it[k]) == "type" or was3NodeHeadAtom(sub_it[k]) == "param" or was3NodeHeadAtom(sub_it[k]) == "result") ==> {
+                                                                        flat_head = stdListPushBack(flat_head, sub_it[k])
+                                                                        k = k + 1
+                                                                  }
+                                                                  was3NodeIsList(sub_it[k]) ==> {
+                                                                        arg_sublists = stdListPushBack(arg_sublists, sub_it[k])
+                                                                        k = k + 1
+                                                                  }
+                                                                  _ ==> {
+                                                                        flat_head = stdListPushBack(flat_head, sub_it[k])
+                                                                        k = k + 1
+                                                                  }
+                                                            }
+                                                      }
+                                                      route {
+                                                            stdCollectionLength(arg_sublists) > 0 ==> {
+                                                                  mut as map: ar = was1ParseWatInstrSeq(arg_sublists, 1, c)
+                                                                  c = ar["ctx"]; mod = c["module"]
+                                                                  out = wat30AppendAll(out, ar["instrs"])
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                      mut as map: hr = was1ParseWatInstrSeq(flat_head, 1, c)
+                                                      c = hr["ctx"]; mod = c["module"]
+                                                      out = wat30AppendAll(out, hr["instrs"])
+                                                }
+                                          }
+                                    }
+                                    _ ==> {}
+                              }
+                              i = i + 1
+                        }
+                        _ ==> {
+                              mut as string: op_nm = was1NormalizeWatMnemonic(was3NodeAtom(nd))
+                              i = i + 1
+                              route {
+                                    op_nm == "end" or op_nm == "else" ==> {
+                                          c["last_delim"] = op_nm
+                                          route {
+                                                i <= n and not was3NodeIsList(items[i]) and was3IsDollarSym(was3NodeAtom(items[i])) ==> {
+                                                      mut as list of data: cur_ls_e = c["labels"]
+                                                      mut as string: end_lbl_e = was3NodeAtom(items[i])
+                                                      route {
+                                                            stdCollectionLength(cur_ls_e) == 0 or ("" + cur_ls_e[1]) != end_lbl_e ==> {
+                                                                  mod["parse_err"] = "mismatching label"
+                                                                  c["module"] = mod
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                      i = i + 1
+                                                }
+                                                _ ==> {}
+                                          }
+                                          break
+                                    }
+                                    op_nm == "block" or op_nm == "loop" or op_nm == "if" ==> {
+                                          mut as string: lbl_sym = ""
+                                          route { i <= n and not was3NodeIsList(items[i]) and was3IsDollarSym(was3NodeAtom(items[i])) ==> { lbl_sym = was3NodeAtom(items[i]); i = i + 1 } _ ==> {} }
+                                          mut as list of data: bps = []
+                                          mut as list of data: brs = []
+                                          mut as int64: exp_tidx = -1
+                                          infinite {
+                                                route {
+                                                      i > n or not was3NodeIsList(items[i]) ==> { break }
+                                                      _ ==> {
+                                                            mut as string: sh = was3NodeHeadAtom(items[i])
+                                                            mut as list of data: sit = was3NodeItems(items[i])
+                                                            route {
+                                                                  sh == "type" and stdCollectionLength(sit) >= 2 ==> { exp_tidx = was3ResolveSymOrInt(c["type_syms"], was3NodeAtom(sit[2])); i = i + 1 }
+                                                                  sh == "param" ==> {
+                                                                        mut as int64: k = 2
+                                                                        infinite { route { k > stdCollectionLength(sit) ==> { break } _ ==> { bps = stdListPushBack(bps, was3NodeAtom(sit[k])); k = k + 1 } } }
+                                                                        i = i + 1
+                                                                  }
+                                                                  sh == "result" ==> {
+                                                                        mut as int64: k = 2
+                                                                        infinite { route { k > stdCollectionLength(sit) ==> { break } _ ==> { brs = stdListPushBack(brs, was3NodeAtom(sit[k])); k = k + 1 } } }
+                                                                        i = i + 1
+                                                                  }
+                                                                  _ ==> { break }
+                                                            }
+                                                      }
+                                                }
+                                          }
+                                          mut as string: btype = "empty"
+                                          route {
+                                                exp_tidx >= 0 ==> { btype = "type:" + exp_tidx }
+                                                stdCollectionLength(bps) == 0 and stdCollectionLength(brs) == 1 ==> { btype = "" + brs[1] }
+                                                stdCollectionLength(bps) > 0 or stdCollectionLength(brs) > 1 ==> {
+                                                      mut as map: tr = was1FindOrAddFuncType(mod, "", bps, brs)
+                                                      mod = tr["module"]; c["module"] = mod
+                                                      btype = "type:" + (tr["type_idx"] as int64)
+                                                }
+                                                _ ==> {}
+                                          }
+                                          mut as list of data: old_lbls = c["labels"]
+                                          mut as list of data: new_lbls = [lbl_sym]
+                                          new_lbls = wat30AppendAll(new_lbls, old_lbls)
+                                          c["labels"] = new_lbls
+                                          c["last_delim"] = "end"
+                                          mut as map: sub1 = was1ParseWatInstrSeq(items, i, c)
+                                          c = sub1["ctx"]
+                                          i = sub1["next"] as int64
+                                          mut as list of data: else_ins = []
+                                          route {
+                                                op_nm == "if" and ("" + c["last_delim"]) == "else" ==> {
+                                                      c["last_delim"] = "end"
+                                                      mut as map: sub2 = was1ParseWatInstrSeq(items, i, c)
+                                                      c = sub2["ctx"]
+                                                      i = sub2["next"] as int64
+                                                      else_ins = sub2["instrs"]
+                                                }
+                                                _ ==> {}
+                                          }
+                                          c["labels"] = old_lbls
+                                          mod = c["module"]
+                                          route {
+                                                op_nm == "if" ==> { out = stdListPushBack(out, was1Instr("if", btype, sub1["instrs"], else_ins)) }
+                                                _ ==> { out = stdListPushBack(out, was1Instr(op_nm, btype, sub1["instrs"], 0)) }
+                                          }
+                                    }
+                                    op_nm == "br" or op_nm == "br_if" ==> {
+                                          mut as string: ltok = was3NodeAtom(items[i])
+                                          i = i + 1
+                                          mut as int64: d = 0
+                                          route {
+                                                was3IsDollarSym(ltok) ==> {
+                                                      mut as list of data: lbls = c["labels"]
+                                                      mut as int64: lk = 1
+                                                      d = 999999
+                                                      infinite {
+                                                            route {
+                                                                  lk > stdCollectionLength(lbls) ==> { break }
+                                                                  ("" + lbls[lk]) == ltok ==> { d = lk - 1; break }
+                                                                  _ ==> { lk = lk + 1 }
+                                                            }
+                                                      }
+                                                }
+                                                _ ==> {
+                                                      route { was3ValidateIntLit(ltok, 32) != "" ==> { mod["parse_err"] = "unknown operator"; c["module"] = mod } _ ==> {} }
+                                                      d = was3ParseInt(ltok)
+                                                }
+                                          }
+                                          out = stdListPushBack(out, was1Instr(op_nm, d, 0, 0))
+                                    }
+                                    op_nm == "br_table" ==> {
+                                          mut as list of data: all_d = []
+                                          infinite {
+                                                route {
+                                                      i > n or was3NodeIsList(items[i]) ==> { break }
+                                                      _ ==> {
+                                                            mut as string: tk = was3NodeAtom(items[i])
+                                                            mut as string: c1 = tk[1]
+                                                            route {
+                                                                  c1 == "$" or (c1 >= "0" and c1 <= "9") ==> {
+                                                                        mut as int64: dv = 0
+                                                                        route {
+                                                                              was3IsDollarSym(tk) ==> {
+                                                                                    mut as list of data: lbls = c["labels"]
+                                                                                    mut as int64: lk = 1
+                                                                                    dv = 999999
+                                                                                    infinite { route { lk > stdCollectionLength(lbls) ==> { break } ("" + lbls[lk]) == tk ==> { dv = lk - 1; break } _ ==> { lk = lk + 1 } } }
+                                                                              }
+                                                                              _ ==> { dv = was3ParseInt(tk) }
+                                                                        }
+                                                                        all_d = stdListPushBack(all_d, dv)
+                                                                        i = i + 1
+                                                                  }
+                                                                  _ ==> { break }
+                                                            }
+                                                      }
+                                                }
+                                          }
+                                          mut as int64: nds = stdCollectionLength(all_d)
+                                          mut as list of data: tgts = []
+                                          mut as int64: k = 1
+                                          infinite { route { k >= nds ==> { break } _ ==> { tgts = stdListPushBack(tgts, all_d[k]); k = k + 1 } } }
+                                          mut as int64: def_d = 0
+                                          route { nds >= 1 ==> { def_d = all_d[nds] as int64 } _ ==> {} }
+                                          out = stdListPushBack(out, was1Instr("br_table", tgts, def_d, 0))
+                                    }
+                                    op_nm == "call" ==> {
+                                          mut as int64: fidx = was3ResolveSymOrInt(c["func_syms"], was3NodeAtom(items[i]))
+                                          i = i + 1
+                                          out = stdListPushBack(out, was1Instr("call", fidx, 0, 0))
+                                    }
+                                    op_nm == "call_indirect" ==> {
+                                          mut as int64: tbl_idx = 0
+                                          route {
+                                                i <= n and not was3NodeIsList(items[i]) ==> {
+                                                      mut as string: cand_t = was3NodeAtom(items[i])
+                                                      route {
+                                                            was3IsDollarSym(cand_t) or (cand_t[1] >= "0" and cand_t[1] <= "9") ==> {
+                                                                  tbl_idx = was3ResolveSymOrInt(c["table_syms"], cand_t)
+                                                                  mod = was1AddRejectedPost10(mod, "Explicit table index in WAT call_indirect is a WebAssembly 2.0 feature and is invalid in WebAssembly 1.0")
+                                                                  c["module"] = mod
+                                                                  i = i + 1
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                }
+                                                _ ==> {}
+                                          }
+                                          mut as int64: tidx = -1
+                                          mut as int64: ci_phase = 0
+                                          mut as bool: ci_has_type = false
+                                          mut as bool: ci_has_sig = false
+                                          mut as list of data: cps = []
+                                          mut as list of data: crs = []
+                                          infinite {
+                                                route {
+                                                      i > n or not was3NodeIsList(items[i]) ==> { break }
+                                                      _ ==> {
+                                                            mut as string: sh = was3NodeHeadAtom(items[i])
+                                                            mut as list of data: sit = was3NodeItems(items[i])
+                                                            route {
+                                                                  sh == "type" and stdCollectionLength(sit) >= 2 ==> {
+                                                                        route { ci_has_type or ci_phase > 0 ==> { mod["parse_err"] = "unexpected token"; c["module"] = mod } _ ==> {} }
+                                                                        ci_has_type = true
+                                                                        tidx = was3ResolveSymOrInt(c["type_syms"], was3NodeAtom(sit[2])); i = i + 1
+                                                                  }
+                                                                  sh == "param" ==> {
+                                                                        route { ci_phase > 1 ==> { mod["parse_err"] = "unexpected token"; c["module"] = mod } _ ==> {} }
+                                                                        ci_phase = 1; ci_has_sig = true
+                                                                        mut as int64: k = 2
+                                                                        infinite {
+                                                                              route {
+                                                                                    k > stdCollectionLength(sit) ==> { break }
+                                                                                    _ ==> {
+                                                                                          mut as string: ptok_ci = was3NodeAtom(sit[k])
+                                                                                          route { was3IsDollarSym(ptok_ci) ==> { mod["parse_err"] = "unexpected token"; c["module"] = mod } _ ==> {} }
+                                                                                          cps = stdListPushBack(cps, ptok_ci); k = k + 1
+                                                                                    }
+                                                                              }
+                                                                        }
+                                                                        i = i + 1
+                                                                  }
+                                                                  sh == "result" ==> {
+                                                                        ci_phase = 2; ci_has_sig = true
+                                                                        mut as int64: k = 2
+                                                                        infinite { route { k > stdCollectionLength(sit) ==> { break } _ ==> { crs = stdListPushBack(crs, was3NodeAtom(sit[k])); k = k + 1 } } }
+                                                                        i = i + 1
+                                                                  }
+                                                                  _ ==> { break }
+                                                            }
+                                                      }
+                                                }
+                                          }
+                                          route {
+                                                tidx >= 0 and ci_has_sig ==> {
+                                                      mut as list of data: ts_ci = mod["types"]
+                                                      route {
+                                                            (tidx + 1) <= stdCollectionLength(ts_ci) ==> {
+                                                                  mut as map: tci = ts_ci[tidx + 1]
+                                                                  mut as list of data: tps_ci = tci["params"]
+                                                                  mut as list of data: trs_ci = tci["results"]
+                                                                  mut as bool: ok_ci = (stdCollectionLength(tps_ci) == stdCollectionLength(cps) and stdCollectionLength(trs_ci) == stdCollectionLength(crs))
+                                                                  mut as int64: kci = 1
+                                                                  infinite { route { not ok_ci or kci > stdCollectionLength(cps) ==> { break } ("" + tps_ci[kci]) != ("" + cps[kci]) ==> { ok_ci = false; break } _ ==> { kci = kci + 1 } } }
+                                                                  kci = 1
+                                                                  infinite { route { not ok_ci or kci > stdCollectionLength(crs) ==> { break } ("" + trs_ci[kci]) != ("" + crs[kci]) ==> { ok_ci = false; break } _ ==> { kci = kci + 1 } } }
+                                                                  route { not ok_ci ==> { mod["parse_err"] = "inline function type"; c["module"] = mod } _ ==> {} }
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                }
+                                                tidx < 0 ==> {
+                                                      mut as map: tr = was1FindOrAddFuncType(mod, "", cps, crs)
+                                                      mod = tr["module"]; c["module"] = mod
+                                                      tidx = tr["type_idx"] as int64
+                                                }
+                                                _ ==> {}
+                                          }
+                                          out = stdListPushBack(out, was1Instr("call_indirect", tidx, tbl_idx, 0))
+                                    }
+                                    op_nm == "select" ==> {
+                                          route {
+                                                i <= n and was3NodeIsList(items[i]) and was3NodeHeadAtom(items[i]) == "result" ==> {
+                                                      i = i + 1
+                                                      mod = was1AddRejectedPost10(mod, "Typed select (result t) is a WebAssembly 2.0 feature and is invalid in WebAssembly 1.0")
+                                                      c["module"] = mod
+                                                }
+                                                _ ==> {}
+                                          }
+                                          out = stdListPushBack(out, was1Instr("select", 0, 0, 0))
+                                    }
+                                    op_nm == "local.get" or op_nm == "local.set" or op_nm == "local.tee" ==> {
+                                          mut as int64: lidx = was3ResolveSymOrInt(c["local_syms"], was3NodeAtom(items[i]))
+                                          i = i + 1
+                                          out = stdListPushBack(out, was1Instr(op_nm, lidx, 0, 0))
+                                    }
+                                    op_nm == "global.get" or op_nm == "global.set" ==> {
+                                          mut as int64: gidx = was3ResolveSymOrInt(c["global_syms"], was3NodeAtom(items[i]))
+                                          i = i + 1
+                                          out = stdListPushBack(out, was1Instr(op_nm, gidx, 0, 0))
+                                    }
+                                    op_nm == "memory.size" or op_nm == "memory.grow" ==> {
+                                          out = stdListPushBack(out, was1Instr(op_nm, 0, 0, 0))
+                                    }
+                                    op_nm == "i32.const" ==> {
+                                          route {
+                                                i > n or was3NodeIsList(items[i]) ==> {
+                                                      mod["parse_err"] = "unexpected token"; c["module"] = mod
+                                                }
+                                                _ ==> {
+                                                      mut as string: arg_s = was3NodeAtom(items[i])
+                                                      i = i + 1
+                                                      mut as string: lerr = was3ValidateIntLit(arg_s, 32)
+                                                      route { lerr != "" ==> { mod["parse_err"] = lerr; c["module"] = mod } _ ==> {} }
+                                                      out = stdListPushBack(out, was1Instr("i32.const", "" + was2WrapI32(was3ParseInt(arg_s)), 0, 0))
+                                                }
+                                          }
+                                    }
+                                    op_nm == "i64.const" ==> {
+                                          route {
+                                                i > n or was3NodeIsList(items[i]) ==> {
+                                                      mod["parse_err"] = "unexpected token"; c["module"] = mod
+                                                }
+                                                _ ==> {
+                                                      mut as string: arg_s = was3NodeAtom(items[i])
+                                                      i = i + 1
+                                                      mut as string: lerr = was3ValidateIntLit(arg_s, 64)
+                                                      route { lerr != "" ==> { mod["parse_err"] = lerr; c["module"] = mod } _ ==> {} }
+                                                      out = stdListPushBack(out, was1Instr("i64.const", "" + was3ParseInt(arg_s), 0, 0))
+                                                }
+                                          }
+                                    }
+                                    op_nm == "f32.const" ==> {
+                                          route {
+                                                i > n or was3NodeIsList(items[i]) ==> {
+                                                      mod["parse_err"] = "unexpected token"; c["module"] = mod
+                                                }
+                                                _ ==> {
+                                                      mut as string: arg_s = was3NodeAtom(items[i])
+                                                      i = i + 1
+                                                      mut as string: lerr = was3ValidateFloatLit(arg_s, true)
+                                                      route { lerr != "" ==> { mod["parse_err"] = lerr; c["module"] = mod } _ ==> {} }
+                                                      mut as int64: fb32 = was3ParseFloatBits(arg_s, true)
+                                                      mut as map: fins32 = was1Instr("f32.const", was2BitsToF32(fb32), 0, 0)
+                                                      fins32["bits"] = fb32
+                                                      out = stdListPushBack(out, fins32)
+                                                }
+                                          }
+                                    }
+                                    op_nm == "f64.const" ==> {
+                                          route {
+                                                i > n or was3NodeIsList(items[i]) ==> {
+                                                      mod["parse_err"] = "unexpected token"; c["module"] = mod
+                                                }
+                                                _ ==> {
+                                                      mut as string: arg_s = was3NodeAtom(items[i])
+                                                      i = i + 1
+                                                      mut as string: lerr = was3ValidateFloatLit(arg_s, false)
+                                                      route { lerr != "" ==> { mod["parse_err"] = lerr; c["module"] = mod } _ ==> {} }
+                                                      mut as int64: fb64 = was3ParseFloatBits(arg_s, false)
+                                                      mut as map: fins64 = was1Instr("f64.const", was2BitsToF64(fb64), 0, 0)
+                                                      fins64["bits"] = fb64
+                                                      out = stdListPushBack(out, fins64)
+                                                }
+                                          }
+                                    }
+                                    was1MemMaxAlignLog2(op_nm) >= 0 ==> {
+                                          mut as int64: def_a = was1MemMaxAlignLog2(op_nm)
+                                          mut as map: mr = was1ParseMemargTokens(items, i, def_a)
+                                          i = mr["next"] as int64
+                                          out = stdListPushBack(out, was1Instr(op_nm, 0, mr["offset"] as int64, mr["align"] as int64))
+                                    }
+                                    was1MnemonicToOpcode(op_nm) >= 0 ==> {
+                                          out = stdListPushBack(out, was1Instr(op_nm, 0, 0, 0))
+                                    }
+                                    _ ==> {
+                                          mod["parse_err"] = "unknown operator"
+                                          c["module"] = mod
+                                          #L Consome possiveis operandos atomicos imediatos da instrucao rejeitada
+                                          infinite {
+                                                route {
+                                                      i > n or was3NodeIsList(items[i]) ==> { break }
+                                                      _ ==> {
+                                                            mut as string: nx = was3NodeAtom(items[i])
+                                                            route {
+                                                                  nx == "end" or nx == "else" or was1MnemonicToOpcode(was1NormalizeWatMnemonic(nx)) >= 0 ==> { break }
+                                                                  _ ==> { i = i + 1 }
+                                                            }
+                                                      }
+                                                }
+                                          }
+                                    }
+                              }
+                        }
+                  }
+            }
+
+            mut as map: r = map{}
+            r["instrs"] = out
+            r["next"] = i
+            r["ctx"] = c
+            emit(nice, r, "ok")
+      }
+
+      #L Extrai abreviacoes inline repetiveis (export "...")* e opcional (import "m" "f") (Cap. 6.6.3 & 6.6.4, pag. 123)
+      op was1ExtractInlineImpExp (as list of data: dit, as int64: start_p) as map ==> {
+            mut as int64: p = start_p
+            mut as int64: ndit = stdCollectionLength(dit)
+            mut as list of data: exps = []
+            mut as bool: has_imp = false
+            mut as string: imp_mod = ""
+            mut as string: imp_fld = ""
+            infinite {
+                  route {
+                        p > ndit or not was3NodeIsList(dit[p]) ==> { break }
+                        _ ==> {
+                              mut as string: sh = was3NodeHeadAtom(dit[p])
+                              mut as list of data: sit = was3NodeItems(dit[p])
+                              route {
+                                    sh == "export" and stdCollectionLength(sit) >= 2 ==> {
+                                          exps = stdListPushBack(exps, was3StrHexToText(was3NodeAtom(sit[2])))
+                                          p = p + 1
+                                    }
+                                    sh == "import" and stdCollectionLength(sit) >= 3 ==> {
+                                          has_imp = true
+                                          imp_mod = was3StrHexToText(was3NodeAtom(sit[2]))
+                                          imp_fld = was3StrHexToText(was3NodeAtom(sit[3]))
+                                          p = p + 1
+                                          break
+                                    }
+                                    _ ==> { break }
+                              }
+                        }
+                  }
+            }
+            mut as map: r = map{}
+            r["exports"] = exps
+            r["has_import"] = has_imp
+            r["imp_mod"] = imp_mod
+            r["imp_field"] = imp_fld
+            r["next"] = p
+            emit(nice, r, "ok")
+      }
+
+      op was1ParseWat (as string: wat_src) as map ==> {
+            mut as list of data: toks = was3TokenizeWat(wat_src)
+            mut as map: res = map{}
+            route {
+                  stdCollectionLength(toks) == 0 ==> {
+                        #L Modulo vazio implicito (Secao 6.6.1, pag. 122) -> modulo valido vazio!
+                        res["success"] = true
+                        res["module"] = was1NewModule("")
+                        emit(nice, res, "ok")
+                  }
+                  ("" + toks[1]) != "(" ==> {
+                        res["success"] = false
+                        res["error"] = "Malformed WAT 1.0 input (expected '(')"
+                        emit(nice, res, "ok")
+                  }
+                  _ ==> {}
+            }
+
+            mut as list of data: parse_toks = toks
+            route {
+                  stdCollectionLength(toks) >= 2 and ("" + toks[2]) != "module" ==> {
+                        #L Abreviacao de topo (Secao 6.6.1, pag. 122): modulefield* sem (module ...) externo
+                        mut as list of data: wrapped = ["(", "module"]
+                        wrapped = wat30AppendAll(wrapped, toks)
+                        wrapped = stdListPushBack(wrapped, ")")
+                        parse_toks = wrapped
+                  }
+                  _ ==> {}
+            }
+
+            mut as map: sr = was3ParseSExprList(parse_toks, 2)
+            mut as list of data: m_items = sr["items"]
+            route {
+                  stdCollectionLength(m_items) == 0 or was3NodeAtom(m_items[1]) != "module" ==> {
+                        res["success"] = false
+                        res["error"] = "Expected top-level (module ...) in WAT 1.0"
+                        emit(nice, res, "ok")
+                  }
+                  _ ==> {}
+            }
+
+            mut as int64: nm = stdCollectionLength(m_items)
+            mut as int64: idx = 2
+            mut as string: mod_nm = ""
+            route {
+                  idx <= nm and not was3NodeIsList(m_items[idx]) and was3IsDollarSym(was3NodeAtom(m_items[idx])) ==> {
+                        mut as string: raw_m = was3NodeAtom(m_items[idx])
+                        mod_nm = raw_m[2..stdCollectionLength(raw_m)]
+                        idx = idx + 1
+                  }
+                  _ ==> {}
+            }
+
+            mut as map: mod = was1NewModule(mod_nm)
+            mut as map: type_syms = map{}
+            mut as map: func_syms = map{}
+            mut as map: table_syms = map{}
+            mut as map: mem_syms = map{}
+            mut as map: global_syms = map{}
+
+            #L Passo 0: Registra todos os (type ...) explicitos primeiro
+            mut as int64: mi = idx
+            infinite {
+                  route {
+                        mi > nm ==> { break }
+                        _ ==> {
+                              mut as data: decl = m_items[mi]
+                              mut as string: hd = was3NodeHeadAtom(decl)
+                              mut as list of data: dit = was3NodeItems(decl)
+                              mut as int64: ndit = stdCollectionLength(dit)
+                              route {
+                                    hd == "rec" or hd == "tag" ==> {
+                                          mod = was1AddRejectedPost10(mod, "(" + hd + " ...) is a WebAssembly 3.0 construct and is invalid in WebAssembly 1.0")
+                                    }
+                                    hd == "type" ==> {
+                                          mut as int64: p = 2
+                                          mut as string: tsym = ""
+                                          mut as string: tclean = ""
+                                          route {
+                                                p <= ndit and not was3NodeIsList(dit[p]) and was3IsDollarSym(was3NodeAtom(dit[p])) ==> {
+                                                      tsym = was3NodeAtom(dit[p])
+                                                      tclean = tsym[2..stdCollectionLength(tsym)]
+                                                      p = p + 1
+                                                }
+                                                _ ==> {}
+                                          }
+                                          route {
+                                                p <= ndit and was3NodeIsList(dit[p]) ==> {
+                                                      mut as string: chd = was3NodeHeadAtom(dit[p])
+                                                      route {
+                                                            chd != "func" ==> {
+                                                                  mod = was1AddRejectedPost10(mod, "(type ... (" + chd + " ...)) is a post-1.0 GC construct")
+                                                            }
+                                                            _ ==> {
+                                                                  mut as list of data: fit = was3NodeItems(dit[p])
+                                                                  mut as list of data: ps = []
+                                                                  mut as list of data: rs = []
+                                                                  mut as int64: fk = 2
+                                                                  mut as bool: ty_saw_res1 = false
+                                                                  infinite {
+                                                                        route {
+                                                                              fk > stdCollectionLength(fit) ==> { break }
+                                                                              _ ==> {
+                                                                                    mut as string: fsh = was3NodeHeadAtom(fit[fk])
+                                                                                    mut as list of data: fsit = was3NodeItems(fit[fk])
+                                                                                    route {
+                                                                                          fsh == "param" ==> {
+                                                                                                route { ty_saw_res1 ==> { mod["parse_err"] = "result before parameter" } _ ==> {} }
+                                                                                                mut as int64: pk = 2
+                                                                                                infinite {
+                                                                                                      route {
+                                                                                                            pk > stdCollectionLength(fsit) ==> { break }
+                                                                                                            was3IsDollarSym(was3NodeAtom(fsit[pk])) ==> { pk = pk + 1 }
+                                                                                                            _ ==> { ps = stdListPushBack(ps, was3NodeAtom(fsit[pk])); pk = pk + 1 }
+                                                                                                      }
+                                                                                                }
+                                                                                          }
+                                                                                          fsh == "result" ==> {
+                                                                                                ty_saw_res1 = true
+                                                                                                mut as int64: rk = 2
+                                                                                                infinite {
+                                                                                                      route {
+                                                                                                            rk > stdCollectionLength(fsit) ==> { break }
+                                                                                                            _ ==> {
+                                                                                                                  mut as string: rtok_t1 = was3NodeAtom(fsit[rk])
+                                                                                                                  route { was3IsDollarSym(rtok_t1) ==> { mod["parse_err"] = "unexpected token" } _ ==> {} }
+                                                                                                                  rs = stdListPushBack(rs, rtok_t1); rk = rk + 1
+                                                                                                            }
+                                                                                                      }
+                                                                                                }
+                                                                                          }
+                                                                                          _ ==> {}
+                                                                                    }
+                                                                                    fk = fk + 1
+                                                                              }
+                                                                        }
+                                                                  }
+                                                                  mut as list of data: cur_ts = mod["types"]
+                                                                  mut as int64: tidx = stdCollectionLength(cur_ts)
+                                                                  route { tsym != "" ==> { type_syms[tsym] = tidx } _ ==> {} }
+                                                                  mod = was1AddType(mod, was1MakeFuncType(tclean, ps, rs))
+                                                            }
+                                                      }
+                                                }
+                                                _ ==> {}
+                                          }
+                                    }
+                                    _ ==> {}
+                              }
+                              mi = mi + 1
+                        }
+                  }
+            }
+
+            #L Passo 0.5: Verifica ordem de imports ("import after ...") e simbolos duplicados ("duplicate ...")
+            mut as string: seen_non_imp1 = ""
+            mut as map: dup_t1 = map{}
+            mut as map: dup_f1 = map{}
+            mut as map: dup_tb1 = map{}
+            mut as map: dup_m1 = map{}
+            mut as map: dup_g1 = map{}
+            mut as int64: chk_i1 = idx
+            infinite {
+                  route {
+                        chk_i1 > nm ==> { break }
+                        _ ==> {
+                              mut as data: cdecl1 = m_items[chk_i1]
+                              mut as string: chd1 = was3NodeHeadAtom(cdecl1)
+                              mut as list of data: cdit1 = was3NodeItems(cdecl1)
+                              mut as int64: cnd1 = stdCollectionLength(cdit1)
+                              route {
+                                    chd1 == "type" and cnd1 >= 2 and not was3NodeIsList(cdit1[2]) and was3IsDollarSym(was3NodeAtom(cdit1[2])) ==> {
+                                          mut as string: csym1 = was3NodeAtom(cdit1[2])
+                                          route { stdMapContainsKey(dup_t1, csym1) ==> { mod["parse_err"] = "duplicate type" } _ ==> { dup_t1[csym1] = 1 } }
+                                    }
+                                    chd1 == "import" ==> {
+                                          route { seen_non_imp1 != "" ==> { mod["parse_err"] = "import after " + seen_non_imp1 } _ ==> {} }
+                                          route {
+                                                cnd1 >= 4 and was3NodeIsList(cdit1[4]) ==> {
+                                                      mut as list of data: ciit1 = was3NodeItems(cdit1[4])
+                                                      mut as string: cik1 = was3NodeAtom(ciit1[1])
+                                                      route {
+                                                            stdCollectionLength(ciit1) >= 2 and not was3NodeIsList(ciit1[2]) and was3IsDollarSym(was3NodeAtom(ciit1[2])) ==> {
+                                                                  mut as string: cisym1 = was3NodeAtom(ciit1[2])
+                                                                  route {
+                                                                        cik1 == "func" ==> { route { stdMapContainsKey(dup_f1, cisym1) ==> { mod["parse_err"] = "duplicate func" } _ ==> { dup_f1[cisym1] = 1 } } }
+                                                                        cik1 == "table" ==> { route { stdMapContainsKey(dup_tb1, cisym1) ==> { mod["parse_err"] = "duplicate table" } _ ==> { dup_tb1[cisym1] = 1 } } }
+                                                                        cik1 == "memory" ==> { route { stdMapContainsKey(dup_m1, cisym1) ==> { mod["parse_err"] = "duplicate memory" } _ ==> { dup_m1[cisym1] = 1 } } }
+                                                                        cik1 == "global" ==> { route { stdMapContainsKey(dup_g1, cisym1) ==> { mod["parse_err"] = "duplicate global" } _ ==> { dup_g1[cisym1] = 1 } } }
+                                                                        _ ==> {}
+                                                                  }
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                }
+                                                _ ==> {}
+                                          }
+                                    }
+                                    chd1 == "func" or chd1 == "table" or chd1 == "memory" or chd1 == "global" ==> {
+                                          mut as int64: cp1 = 2
+                                          mut as string: cdsym1 = ""
+                                          route {
+                                                cp1 <= cnd1 and not was3NodeIsList(cdit1[cp1]) and was3IsDollarSym(was3NodeAtom(cdit1[cp1])) ==> {
+                                                      cdsym1 = was3NodeAtom(cdit1[cp1])
+                                                      cp1 = cp1 + 1
+                                                }
+                                                _ ==> {}
+                                          }
+                                          route {
+                                                cdsym1 != "" ==> {
+                                                      route {
+                                                            chd1 == "func" ==> { route { stdMapContainsKey(dup_f1, cdsym1) ==> { mod["parse_err"] = "duplicate func" } _ ==> { dup_f1[cdsym1] = 1 } } }
+                                                            chd1 == "table" ==> { route { stdMapContainsKey(dup_tb1, cdsym1) ==> { mod["parse_err"] = "duplicate table" } _ ==> { dup_tb1[cdsym1] = 1 } } }
+                                                            chd1 == "memory" ==> { route { stdMapContainsKey(dup_m1, cdsym1) ==> { mod["parse_err"] = "duplicate memory" } _ ==> { dup_m1[cdsym1] = 1 } } }
+                                                            chd1 == "global" ==> { route { stdMapContainsKey(dup_g1, cdsym1) ==> { mod["parse_err"] = "duplicate global" } _ ==> { dup_g1[cdsym1] = 1 } } }
+                                                            _ ==> {}
+                                                      }
+                                                }
+                                                _ ==> {}
+                                          }
+                                          mut as map: cie1 = was1ExtractInlineImpExp(cdit1, cp1)
+                                          route {
+                                                cie1["has_import"] == true ==> {
+                                                      route { seen_non_imp1 != "" ==> { mod["parse_err"] = "import after " + seen_non_imp1 } _ ==> {} }
+                                                }
+                                                seen_non_imp1 == "" ==> {
+                                                      route { chd1 == "func" ==> { seen_non_imp1 = "function" } _ ==> { seen_non_imp1 = chd1 } }
+                                                }
+                                                _ ==> {}
+                                          }
+                                    }
+                                    _ ==> {}
+                              }
+                              chk_i1 = chk_i1 + 1
+                        }
+                  }
+            }
+
+            #L Passo 1: Processa todos os imports (explicitos e inline) primeiro para fixar os espacos de indices
+            mut as int64: next_fn_idx = 0
+            mut as int64: next_tbl_idx = 0
+            mut as int64: next_mem_idx = 0
+            mut as int64: next_glob_idx = 0
+            mut as list of data: deferred_inline_exports = []
+
+            mi = idx
+            infinite {
+                  route {
+                        mi > nm ==> { break }
+                        _ ==> {
+                              mut as data: decl = m_items[mi]
+                              mut as string: hd = was3NodeHeadAtom(decl)
+                              mut as list of data: dit = was3NodeItems(decl)
+                              mut as int64: ndit = stdCollectionLength(dit)
+                              route {
+                                    hd == "import" and ndit >= 4 ==> {
+                                          mut as string: m_str = was3StrHexToText(was3NodeAtom(dit[2]))
+                                          mut as string: f_str = was3StrHexToText(was3NodeAtom(dit[3]))
+                                          mut as data: idnode = dit[4]
+                                          mut as string: ikd = was3NodeHeadAtom(idnode)
+                                          mut as list of data: iit = was3NodeItems(idnode)
+                                          mut as map: desc = map{}
+                                          route {
+                                                ikd == "func" ==> {
+                                                      mut as int64: p = 2
+                                                      route {
+                                                            p <= stdCollectionLength(iit) and not was3NodeIsList(iit[p]) and was3IsDollarSym(was3NodeAtom(iit[p])) ==> {
+                                                                  mut as string: fs = was3NodeAtom(iit[p])
+                                                                  func_syms[fs] = next_fn_idx
+                                                                  desc["name"] = fs[2..stdCollectionLength(fs)]
+                                                                  p = p + 1
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                      mut as int64: tidx = -1
+                                                      mut as list of data: ps = []
+                                                      mut as list of data: rs = []
+                                                      infinite {
+                                                            route {
+                                                                  p > stdCollectionLength(iit) ==> { break }
+                                                                  was3NodeIsList(iit[p]) ==> {
+                                                                        mut as string: sh = was3NodeHeadAtom(iit[p])
+                                                                        mut as list of data: sit = was3NodeItems(iit[p])
+                                                                        route {
+                                                                              sh == "type" ==> { tidx = was3ResolveSymOrInt(type_syms, was3NodeAtom(sit[2])) }
+                                                                              sh == "param" ==> {
+                                                                                    mut as int64: k = 2
+                                                                                    infinite { route { k > stdCollectionLength(sit) ==> { break } was3IsDollarSym(was3NodeAtom(sit[k])) ==> { k = k + 1 } _ ==> { ps = stdListPushBack(ps, was3NodeAtom(sit[k])); k = k + 1 } } }
+                                                                              }
+                                                                              sh == "result" ==> {
+                                                                                    mut as int64: k = 2
+                                                                                    infinite { route { k > stdCollectionLength(sit) ==> { break } _ ==> { rs = stdListPushBack(rs, was3NodeAtom(sit[k])); k = k + 1 } } }
+                                                                              }
+                                                                              _ ==> {}
+                                                                        }
+                                                                        p = p + 1
+                                                                  }
+                                                                  _ ==> { p = p + 1 }
+                                                            }
+                                                      }
+                                                      route {
+                                                            tidx < 0 ==> {
+                                                                  mut as map: tr = was1FindOrAddFuncType(mod, "", ps, rs)
+                                                                  mod = tr["module"]; tidx = tr["type_idx"] as int64
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                      desc["type_idx"] = tidx
+                                                      mod = was1AddImport(mod, m_str, f_str, "func", desc)
+                                                      next_fn_idx = next_fn_idx + 1
+                                                }
+                                                ikd == "table" ==> {
+                                                      mut as int64: p = 2
+                                                      route { p <= stdCollectionLength(iit) and was3IsDollarSym(was3NodeAtom(iit[p])) ==> { table_syms[was3NodeAtom(iit[p])] = next_tbl_idx; p = p + 1 } _ ==> {} }
+                                                      desc["min"] = was3ParseInt(was3NodeAtom(iit[p])); p = p + 1
+                                                      desc["max"] = -1
+                                                      route { p < stdCollectionLength(iit) ==> { desc["max"] = was3ParseInt(was3NodeAtom(iit[p])); p = p + 1 } _ ==> {} }
+                                                      mut as string: et = was3NodeAtom(iit[p])
+                                                      route { et == "anyfunc" ==> { et = "funcref" } _ ==> {} }
+                                                      desc["elem_type"] = et
+                                                      mod = was1AddImport(mod, m_str, f_str, "table", desc)
+                                                      next_tbl_idx = next_tbl_idx + 1
+                                                }
+                                                ikd == "memory" ==> {
+                                                      mut as int64: p = 2
+                                                      route { p <= stdCollectionLength(iit) and was3IsDollarSym(was3NodeAtom(iit[p])) ==> { mem_syms[was3NodeAtom(iit[p])] = next_mem_idx; p = p + 1 } _ ==> {} }
+                                                      desc["min"] = was3ParseInt(was3NodeAtom(iit[p])); p = p + 1
+                                                      desc["max"] = -1
+                                                      route { p <= stdCollectionLength(iit) ==> { desc["max"] = was3ParseInt(was3NodeAtom(iit[p])) } _ ==> {} }
+                                                      mod = was1AddImport(mod, m_str, f_str, "memory", desc)
+                                                      next_mem_idx = next_mem_idx + 1
+                                                }
+                                                ikd == "global" ==> {
+                                                      mut as int64: p = 2
+                                                      route { p <= stdCollectionLength(iit) and not was3NodeIsList(iit[p]) and was3IsDollarSym(was3NodeAtom(iit[p])) ==> { global_syms[was3NodeAtom(iit[p])] = next_glob_idx; p = p + 1 } _ ==> {} }
+                                                      route {
+                                                            was3NodeIsList(iit[p]) and was3NodeHeadAtom(iit[p]) == "mut" ==> {
+                                                                  mut as list of data: git = was3NodeItems(iit[p])
+                                                                  desc["mut"] = true
+                                                                  desc["type"] = was3NodeAtom(git[2])
+                                                            }
+                                                            _ ==> {
+                                                                  desc["mut"] = false
+                                                                  desc["type"] = was3NodeAtom(iit[p])
+                                                            }
+                                                      }
+                                                      mod = was1AddImport(mod, m_str, f_str, "global", desc)
+                                                      next_glob_idx = next_glob_idx + 1
+                                                }
+                                                _ ==> {
+                                                      mod = was1AddRejectedPost10(mod, "Import kind '" + ikd + "' is post-1.0")
+                                                }
+                                          }
+                                    }
+                                    hd == "func" or hd == "table" or hd == "memory" or hd == "global" ==> {
+                                          mut as int64: p = 2
+                                          mut as string: sym = ""
+                                          route { p <= ndit and not was3NodeIsList(dit[p]) and was3IsDollarSym(was3NodeAtom(dit[p])) ==> { sym = was3NodeAtom(dit[p]); p = p + 1 } _ ==> {} }
+                                          mut as map: ie = was1ExtractInlineImpExp(dit, p)
+                                          route {
+                                                ie["has_import"] == true ==> {
+                                                      p = ie["next"] as int64
+                                                      mut as list of data: iexps = ie["exports"]
+                                                      mut as map: desc = map{}
+                                                      mut as int64: assigned_idx = 0
+                                                      route {
+                                                            hd == "func" ==> {
+                                                                  assigned_idx = next_fn_idx
+                                                                  route { sym != "" ==> { func_syms[sym] = assigned_idx; desc["name"] = sym[2..stdCollectionLength(sym)] } _ ==> {} }
+                                                                  mut as int64: tidx = -1
+                                                                  mut as list of data: ps = []
+                                                                  mut as list of data: rs = []
+                                                                  infinite {
+                                                                        route {
+                                                                              p > ndit or not was3NodeIsList(dit[p]) ==> { break }
+                                                                              _ ==> {
+                                                                                    mut as string: sh = was3NodeHeadAtom(dit[p])
+                                                                                    mut as list of data: sit = was3NodeItems(dit[p])
+                                                                                    route {
+                                                                                          sh == "type" ==> { tidx = was3ResolveSymOrInt(type_syms, was3NodeAtom(sit[2])) }
+                                                                                          sh == "param" ==> {
+                                                                                                mut as int64: k = 2
+                                                                                                infinite { route { k > stdCollectionLength(sit) ==> { break } was3IsDollarSym(was3NodeAtom(sit[k])) ==> { k = k + 1 } _ ==> { ps = stdListPushBack(ps, was3NodeAtom(sit[k])); k = k + 1 } } }
+                                                                                          }
+                                                                                          sh == "result" ==> {
+                                                                                                mut as int64: k = 2
+                                                                                                infinite { route { k > stdCollectionLength(sit) ==> { break } _ ==> { rs = stdListPushBack(rs, was3NodeAtom(sit[k])); k = k + 1 } } }
+                                                                                          }
+                                                                                          _ ==> {}
+                                                                                    }
+                                                                                    p = p + 1
+                                                                              }
+                                                                        }
+                                                                  }
+                                                                  route {
+                                                                        tidx < 0 ==> {
+                                                                              mut as map: tr = was1FindOrAddFuncType(mod, "", ps, rs)
+                                                                              mod = tr["module"]; tidx = tr["type_idx"] as int64
+                                                                        }
+                                                                        _ ==> {}
+                                                                  }
+                                                                  desc["type_idx"] = tidx
+                                                                  mod = was1AddImport(mod, "" + ie["imp_mod"], "" + ie["imp_field"], "func", desc)
+                                                                  next_fn_idx = next_fn_idx + 1
+                                                            }
+                                                            hd == "table" ==> {
+                                                                  assigned_idx = next_tbl_idx
+                                                                  route { sym != "" ==> { table_syms[sym] = assigned_idx } _ ==> {} }
+                                                                  desc["min"] = was3ParseInt(was3NodeAtom(dit[p])); p = p + 1
+                                                                  desc["max"] = -1
+                                                                  route { p < ndit ==> { desc["max"] = was3ParseInt(was3NodeAtom(dit[p])); p = p + 1 } _ ==> {} }
+                                                                  mut as string: et = was3NodeAtom(dit[p])
+                                                                  route { et == "anyfunc" ==> { et = "funcref" } _ ==> {} }
+                                                                  desc["elem_type"] = et
+                                                                  mod = was1AddImport(mod, "" + ie["imp_mod"], "" + ie["imp_field"], "table", desc)
+                                                                  next_tbl_idx = next_tbl_idx + 1
+                                                            }
+                                                            hd == "memory" ==> {
+                                                                  assigned_idx = next_mem_idx
+                                                                  route { sym != "" ==> { mem_syms[sym] = assigned_idx } _ ==> {} }
+                                                                  desc["min"] = was3ParseInt(was3NodeAtom(dit[p])); p = p + 1
+                                                                  desc["max"] = -1
+                                                                  route { p <= ndit ==> { desc["max"] = was3ParseInt(was3NodeAtom(dit[p])) } _ ==> {} }
+                                                                  mod = was1AddImport(mod, "" + ie["imp_mod"], "" + ie["imp_field"], "memory", desc)
+                                                                  next_mem_idx = next_mem_idx + 1
+                                                            }
+                                                            _ ==> {
+                                                                  assigned_idx = next_glob_idx
+                                                                  route { sym != "" ==> { global_syms[sym] = assigned_idx } _ ==> {} }
+                                                                  route {
+                                                                        was3NodeIsList(dit[p]) and was3NodeHeadAtom(dit[p]) == "mut" ==> {
+                                                                              mut as list of data: git = was3NodeItems(dit[p])
+                                                                              desc["mut"] = true
+                                                                              desc["type"] = was3NodeAtom(git[2])
+                                                                        }
+                                                                        _ ==> {
+                                                                              desc["mut"] = false
+                                                                              desc["type"] = was3NodeAtom(dit[p])
+                                                                        }
+                                                                  }
+                                                                  mod = was1AddImport(mod, "" + ie["imp_mod"], "" + ie["imp_field"], "global", desc)
+                                                                  next_glob_idx = next_glob_idx + 1
+                                                            }
+                                                      }
+                                                      mut as int64: ek = 1
+                                                      infinite {
+                                                            route {
+                                                                  ek > stdCollectionLength(iexps) ==> { break }
+                                                                  _ ==> {
+                                                                        mod = was1AddExport(mod, "" + iexps[ek], hd, assigned_idx)
+                                                                        ek = ek + 1
+                                                                  }
+                                                            }
+                                                      }
+                                                }
+                                                _ ==> {}
+                                          }
+                                    }
+                                    _ ==> {}
+                              }
+                              mi = mi + 1
+                        }
+                  }
+            }
+
+            #L Passo 2: Definicoes locais (table, memory, indices de func/global, exports, start, inline elem/data)
+            mut as list of data: pending_funcs = []
+            mut as list of data: pending_globals = []
+            mut as list of data: pending_elems = []
+            mut as list of data: pending_datas = []
+            mut as list of data: inline_table_elems = []
+            mut as list of data: explicit_exports = []
+            mut as string: pending_start = ""
+
+            mi = idx
+            infinite {
+                  route {
+                        mi > nm ==> { break }
+                        _ ==> {
+                              mut as data: decl = m_items[mi]
+                              mut as string: hd = was3NodeHeadAtom(decl)
+                              mut as list of data: dit = was3NodeItems(decl)
+                              mut as int64: ndit = stdCollectionLength(dit)
+                              route {
+                                    hd == "func" or hd == "table" or hd == "memory" or hd == "global" ==> {
+                                          mut as int64: p = 2
+                                          mut as string: sym = ""
+                                          mut as string: clean_nm = ""
+                                          route {
+                                                p <= ndit and not was3NodeIsList(dit[p]) and was3IsDollarSym(was3NodeAtom(dit[p])) ==> {
+                                                      sym = was3NodeAtom(dit[p])
+                                                      clean_nm = sym[2..stdCollectionLength(sym)]
+                                                      p = p + 1
+                                                }
+                                                _ ==> {}
+                                          }
+                                          mut as map: ie = was1ExtractInlineImpExp(dit, p)
+                                          route {
+                                                ie["has_import"] == true ==> {
+                                                      #L Ja processado no Passo 1
+                                                }
+                                                hd == "func" ==> {
+                                                      mut as int64: my_idx = next_fn_idx
+                                                      route { sym != "" ==> { func_syms[sym] = my_idx } _ ==> {} }
+                                                      mut as list of data: iexps = ie["exports"]
+                                                      mut as int64: ek = 1
+                                                      infinite { route { ek > stdCollectionLength(iexps) ==> { break } _ ==> { mod = was1AddExport(mod, "" + iexps[ek], "func", my_idx); ek = ek + 1 } } }
+                                                      pending_funcs = stdListPushBack(pending_funcs, decl)
+                                                      next_fn_idx = next_fn_idx + 1
+                                                }
+                                                hd == "table" ==> {
+                                                      mut as int64: my_idx = next_tbl_idx
+                                                      route { sym != "" ==> { table_syms[sym] = my_idx } _ ==> {} }
+                                                      p = ie["next"] as int64
+                                                      mut as list of data: iexps = ie["exports"]
+                                                      mut as int64: ek = 1
+                                                      infinite { route { ek > stdCollectionLength(iexps) ==> { break } _ ==> { mod = was1AddExport(mod, "" + iexps[ek], "table", my_idx); ek = ek + 1 } } }
+                                                      route {
+                                                            p <= ndit and not was3NodeIsList(dit[p]) and was3NodeAtom(dit[p]) == "i64" ==> {
+                                                                  mod = was1AddRejectedPost10(mod, "Table64 (i64) is a WebAssembly 3.0 feature")
+                                                                  p = p + 1
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                      #L Checa abreviacao inline (table funcref (elem $f0 ...)) (Secao 6.6.6, pag. 124)
+                                                      route {
+                                                            p < ndit and not was3NodeIsList(dit[p]) and (was3NodeAtom(dit[p]) == "funcref" or was3NodeAtom(dit[p]) == "anyfunc" or was3NodeAtom(dit[p]) == "externref") and was3NodeIsList(dit[p + 1]) and was3NodeHeadAtom(dit[p + 1]) == "elem" ==> {
+                                                                  mut as string: et = was3NodeAtom(dit[p])
+                                                                  route { et == "anyfunc" ==> { et = "funcref" } _ ==> {} }
+                                                                  mut as list of data: elit = was3NodeItems(dit[p + 1])
+                                                                  mut as int64: n_el_fns = stdCollectionLength(elit) - 1
+                                                                  mod = was1AddTable(mod, clean_nm, et, n_el_fns, n_el_fns, "")
+                                                                  inline_table_elems = stdListPushBack(inline_table_elems, elit)
+                                                            }
+                                                            _ ==> {
+                                                                  mut as int64: min_v = was3ParseInt(was3NodeAtom(dit[p])); p = p + 1
+                                                                  mut as int64: max_v = -1
+                                                                  route {
+                                                                        p < ndit and not was3NodeIsList(dit[p]) ==> {
+                                                                              max_v = was3ParseInt(was3NodeAtom(dit[p]))
+                                                                              p = p + 1
+                                                                        }
+                                                                        _ ==> {}
+                                                                  }
+                                                                  mut as string: et = was3NodeAtom(dit[p])
+                                                                  route { et == "anyfunc" ==> { et = "funcref" } _ ==> {} }
+                                                                  mod = was1AddTable(mod, clean_nm, et, min_v, max_v, "")
+                                                            }
+                                                      }
+                                                      next_tbl_idx = next_tbl_idx + 1
+                                                }
+                                                hd == "memory" ==> {
+                                                      mut as int64: my_idx = next_mem_idx
+                                                      route { sym != "" ==> { mem_syms[sym] = my_idx } _ ==> {} }
+                                                      p = ie["next"] as int64
+                                                      mut as list of data: iexps = ie["exports"]
+                                                      mut as int64: ek = 1
+                                                      infinite { route { ek > stdCollectionLength(iexps) ==> { break } _ ==> { mod = was1AddExport(mod, "" + iexps[ek], "memory", my_idx); ek = ek + 1 } } }
+                                                      route {
+                                                            p <= ndit and not was3NodeIsList(dit[p]) and was3NodeAtom(dit[p]) == "i64" ==> {
+                                                                  mod = was1AddRejectedPost10(mod, "Memory64 (i64) is a WebAssembly 3.0 feature")
+                                                                  p = p + 1
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                      #L Checa abreviacao inline (memory (data "...")) (Secao 6.6.7, pag. 125)
+                                                      route {
+                                                            p <= ndit and was3NodeIsList(dit[p]) and was3NodeHeadAtom(dit[p]) == "data" ==> {
+                                                                  mut as list of data: dlit = was3NodeItems(dit[p])
+                                                                  mut as list of data: hchunks = []
+                                                                  mut as int64: dk = 2
+                                                                  infinite {
+                                                                        route {
+                                                                              dk > stdCollectionLength(dlit) ==> { break }
+                                                                              _ ==> {
+                                                                                    mut as string: rtok = was3NodeAtom(dlit[dk])
+                                                                                    route { stdCollectionLength(rtok) > 7 ==> { hchunks = stdListPushBack(hchunks, rtok[8..stdCollectionLength(rtok)]) } _ ==> {} }
+                                                                                    dk = dk + 1
+                                                                              }
+                                                                        }
+                                                                  }
+                                                                  mut as string: joined_hex = was3JoinParts(hchunks)
+                                                                  mut as int64: m_bytes = stdCollectionLength(joined_hex) /i 2
+                                                                  mut as int64: pages = (m_bytes + 65535) /i 65536
+                                                                  mod = was1AddMemory(mod, clean_nm, pages, pages, "")
+                                                                  mod = was1AddDataActive(mod, 0, [was1Instr("i32.const", 0, 0, 0)], joined_hex)
+                                                            }
+                                                            _ ==> {
+                                                                  mut as int64: min_v = was3ParseInt(was3NodeAtom(dit[p])); p = p + 1
+                                                                  mut as int64: max_v = -1
+                                                                  route { p <= ndit and not was3NodeIsList(dit[p]) ==> { max_v = was3ParseInt(was3NodeAtom(dit[p])) } _ ==> {} }
+                                                                  mod = was1AddMemory(mod, clean_nm, min_v, max_v, "")
+                                                            }
+                                                      }
+                                                      next_mem_idx = next_mem_idx + 1
+                                                }
+                                                _ ==> {
+                                                      mut as int64: my_idx = next_glob_idx
+                                                      route { sym != "" ==> { global_syms[sym] = my_idx } _ ==> {} }
+                                                      mut as list of data: iexps = ie["exports"]
+                                                      mut as int64: ek = 1
+                                                      infinite { route { ek > stdCollectionLength(iexps) ==> { break } _ ==> { mod = was1AddExport(mod, "" + iexps[ek], "global", my_idx); ek = ek + 1 } } }
+                                                      pending_globals = stdListPushBack(pending_globals, decl)
+                                                      next_glob_idx = next_glob_idx + 1
+                                                }
+                                          }
+                                    }
+                                    hd == "elem" ==> { pending_elems = stdListPushBack(pending_elems, decl) }
+                                    hd == "data" ==> { pending_datas = stdListPushBack(pending_datas, decl) }
+                                    hd == "export" and ndit >= 3 ==> { explicit_exports = stdListPushBack(explicit_exports, decl) }
+                                    hd == "start" and ndit >= 2 ==> { pending_start = was3NodeAtom(dit[2]) }
+                                    _ ==> {}
+                              }
+                              mi = mi + 1
+                        }
+                  }
+            }
+
+            #L Resolve exports explicitos agora que todos os simbolos ($func, $table, $mem, $global) estao registrados
+            mut as int64: xk_i = 1
+            infinite {
+                  route {
+                        xk_i > stdCollectionLength(explicit_exports) ==> { break }
+                        _ ==> {
+                              mut as list of data: dit = was3NodeItems(explicit_exports[xk_i])
+                              mut as string: ex_nm = was3StrHexToText(was3NodeAtom(dit[2]))
+                              mut as list of data: xit = was3NodeItems(dit[3])
+                              mut as string: xk = was3NodeAtom(xit[1])
+                              mut as string: xtok = was3NodeAtom(xit[2])
+                              mut as int64: xidx = 0
+                              route {
+                                    xk == "func" ==> { xidx = was3ResolveSymOrInt(func_syms, xtok) }
+                                    xk == "table" ==> { xidx = was3ResolveSymOrInt(table_syms, xtok) }
+                                    xk == "memory" ==> { xidx = was3ResolveSymOrInt(mem_syms, xtok) }
+                                    xk == "global" ==> { xidx = was3ResolveSymOrInt(global_syms, xtok) }
+                                    _ ==> {
+                                          mod = was1AddRejectedPost10(mod, "Export kind '" + xk + "' is post-1.0")
+                                          xidx = 0
+                                    }
+                              }
+                              mod = was1AddExport(mod, ex_nm, xk, xidx)
+                              xk_i = xk_i + 1
+                        }
+                  }
+            }
+
+            route {
+                  pending_start != "" ==> {
+                        mod = was1SetStart(mod, was3ResolveSymOrInt(func_syms, pending_start))
+                  }
+                  _ ==> {}
+            }
+
+            #L Materializa inline (table funcref (elem $f0 ...))
+            mut as int64: iti = 1
+            infinite {
+                  route {
+                        iti > stdCollectionLength(inline_table_elems) ==> { break }
+                        _ ==> {
+                              mut as list of data: elit = inline_table_elems[iti]
+                              mut as list of data: fidxs = []
+                              mut as int64: k = 2
+                              infinite {
+                                    route {
+                                          k > stdCollectionLength(elit) ==> { break }
+                                          _ ==> {
+                                                fidxs = stdListPushBack(fidxs, was3ResolveSymOrInt(func_syms, was3NodeAtom(elit[k])))
+                                                k = k + 1
+                                          }
+                                    }
+                              }
+                              mod = was1AddElemActive(mod, 0, [was1Instr("i32.const", 0, 0, 0)], fidxs)
+                              iti = iti + 1
+                        }
+                  }
+            }
+
+            mut as map: base_ctx = map{}
+            base_ctx["module"] = mod
+            base_ctx["type_syms"] = type_syms
+            base_ctx["func_syms"] = func_syms
+            base_ctx["table_syms"] = table_syms
+            base_ctx["mem_syms"] = mem_syms
+            base_ctx["global_syms"] = global_syms
+            base_ctx["local_syms"] = map{}
+            base_ctx["labels"] = []
+            base_ctx["last_delim"] = "end"
+
+            #L Passo 3: Globais locais
+            mut as int64: gi = 1
+            infinite {
+                  route {
+                        gi > stdCollectionLength(pending_globals) ==> { break }
+                        _ ==> {
+                              mut as list of data: git = was3NodeItems(pending_globals[gi])
+                              mut as int64: ng = stdCollectionLength(git)
+                              mut as int64: p = 2
+                              mut as string: gnm = ""
+                              route { p <= ng and not was3NodeIsList(git[p]) and was3IsDollarSym(was3NodeAtom(git[p])) ==> { mut as string: gs = was3NodeAtom(git[p]); gnm = gs[2..stdCollectionLength(gs)]; p = p + 1 } _ ==> {} }
+                              mut as map: ie = was1ExtractInlineImpExp(git, p)
+                              p = ie["next"] as int64
+                              mut as bool: is_m = false
+                              mut as string: gty = "i32"
+                              route {
+                                    was3NodeIsList(git[p]) and was3NodeHeadAtom(git[p]) == "mut" ==> {
+                                          mut as list of data: mit = was3NodeItems(git[p])
+                                          is_m = true
+                                          gty = was3NodeAtom(mit[2])
+                                          p = p + 1
+                                    }
+                                    _ ==> {
+                                          gty = was3NodeAtom(git[p])
+                                          p = p + 1
+                                    }
+                              }
+                              base_ctx["module"] = mod
+                              mut as map: ir = was1ParseWatInstrSeq(git, p, base_ctx)
+                              base_ctx = ir["ctx"]; mod = base_ctx["module"]
+                              mod = was1AddGlobal(mod, gnm, gty, is_m, ir["instrs"], "")
+                              gi = gi + 1
+                        }
+                  }
+            }
+
+            #L Passo 4: Element Segments (Cap. 6.4.8, pag. 117: (elem x? (offset e)|e func? y*))
+            mut as int64: eli = 1
+            infinite {
+                  route {
+                        eli > stdCollectionLength(pending_elems) ==> { break }
+                        _ ==> {
+                              mut as list of data: eit = was3NodeItems(pending_elems[eli])
+                              mut as int64: ne = stdCollectionLength(eit)
+                              mut as int64: p = 2
+                              mut as int64: tbl_idx = 0
+                              route {
+                                    p <= ne and not was3NodeIsList(eit[p]) and was3NodeAtom(eit[p]) == "declare" ==> {
+                                          mod = was1AddRejectedPost10(mod, "Declarative elem segment (elem declare ...) is a WebAssembly 2.0 feature")
+                                          p = ne + 1
+                                    }
+                                    _ ==> {}
+                              }
+                              route {
+                                    p <= ne and not was3NodeIsList(eit[p]) ==> {
+                                          mut as string: tk0 = was3NodeAtom(eit[p])
+                                          route {
+                                                tk0 == "func" or tk0 == "funcref" or tk0 == "externref" ==> {
+                                                      mod = was1AddRejectedPost10(mod, "Passive elem segment without offset is a WebAssembly 2.0 feature")
+                                                      p = ne + 1
+                                                }
+                                                was3IsDollarSym(tk0) or (tk0[1] >= "0" and tk0[1] <= "9") ==> {
+                                                      #L Indice opcional de tabela (deve ser 0 em Wasm 1.0) seguido de offset S-expr
+                                                      route {
+                                                            (p + 1) <= ne and was3NodeIsList(eit[p + 1]) ==> {
+                                                                  tbl_idx = was3ResolveSymOrInt(table_syms, tk0)
+                                                                  p = p + 1
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                }
+                                                _ ==> {}
+                                          }
+                                    }
+                                    p <= ne and was3NodeIsList(eit[p]) and was3NodeHeadAtom(eit[p]) == "table" ==> {
+                                          mut as list of data: tit = was3NodeItems(eit[p])
+                                          tbl_idx = was3ResolveSymOrInt(table_syms, was3NodeAtom(tit[2]))
+                                          p = p + 1
+                                    }
+                                    _ ==> {}
+                              }
+                              route {
+                                    p <= ne ==> {
+                                          mut as list of data: off_ex = []
+                                          route {
+                                                was3NodeIsList(eit[p]) and was3NodeHeadAtom(eit[p]) == "offset" ==> {
+                                                      base_ctx["module"] = mod
+                                                      mut as map: or_res = was1ParseWatInstrSeq(was3NodeItems(eit[p]), 2, base_ctx)
+                                                      base_ctx = or_res["ctx"]; mod = base_ctx["module"]
+                                                      off_ex = or_res["instrs"]
+                                                      p = p + 1
+                                                }
+                                                was3NodeIsList(eit[p]) ==> {
+                                                      base_ctx["module"] = mod
+                                                      mut as map: or_res = was1ParseWatInstrSeq([eit[p]], 1, base_ctx)
+                                                      base_ctx = or_res["ctx"]; mod = base_ctx["module"]
+                                                      off_ex = or_res["instrs"]
+                                                      p = p + 1
+                                                }
+                                                _ ==> {
+                                                      mod = was1AddRejectedPost10(mod, "Passive elem segment is a WebAssembly 2.0 feature")
+                                                }
+                              }
+                                          route {
+                                                p <= ne and not was3NodeIsList(eit[p]) and was3NodeAtom(eit[p]) == "func" ==> { p = p + 1 }
+                                                _ ==> {}
+                                          }
+                                          mut as list of data: fidxs = []
+                                          infinite {
+                                                route {
+                                                      p > ne ==> { break }
+                                                      not was3NodeIsList(eit[p]) ==> {
+                                                            fidxs = stdListPushBack(fidxs, was3ResolveSymOrInt(func_syms, was3NodeAtom(eit[p])))
+                                                            p = p + 1
+                                                      }
+                                                      _ ==> {
+                                                            mod = was1AddRejectedPost10(mod, "Element expression items (item ...) are a WebAssembly 2.0 feature")
+                                                            p = p + 1
+                                                      }
+                                                }
+                                          }
+                                          mod = was1AddElemActive(mod, tbl_idx, off_ex, fidxs)
+                                    }
+                                    _ ==> {}
+                              }
+                              eli = eli + 1
+                        }
+                  }
+            }
+
+            #L Passo 5: Data Segments (Cap. 6.4.9, pag. 117: (data x? (offset e)|e b*...))
+            mut as int64: di = 1
+            infinite {
+                  route {
+                        di > stdCollectionLength(pending_datas) ==> { break }
+                        _ ==> {
+                              mut as list of data: dit2 = was3NodeItems(pending_datas[di])
+                              mut as int64: nd2 = stdCollectionLength(dit2)
+                              mut as int64: p = 2
+                              mut as int64: midx = 0
+                              route {
+                                    p <= nd2 and not was3NodeIsList(dit2[p]) ==> {
+                                          mut as string: tk0 = was3NodeAtom(dit2[p])
+                                          route {
+                                                stdCollectionLength(tk0) >= 7 and tk0[1..7] == "__STR__:" ==> {
+                                                      mod = was1AddRejectedPost10(mod, "Passive data segment without memory offset is a WebAssembly 2.0 Bulk Memory feature")
+                                                      p = nd2 + 1
+                                                }
+                                                (p + 1) <= nd2 and was3NodeIsList(dit2[p + 1]) ==> {
+                                                      midx = was3ResolveSymOrInt(mem_syms, tk0)
+                                                      p = p + 1
+                                                }
+                                                _ ==> {}
+                                          }
+                                    }
+                                    p <= nd2 and was3NodeIsList(dit2[p]) and was3NodeHeadAtom(dit2[p]) == "memory" ==> {
+                                          mut as list of data: mit = was3NodeItems(dit2[p])
+                                          midx = was3ResolveSymOrInt(mem_syms, was3NodeAtom(mit[2]))
+                                          p = p + 1
+                                    }
+                                    _ ==> {}
+                              }
+                              route {
+                                    p <= nd2 ==> {
+                                          mut as list of data: off_ex = []
+                                          route {
+                                                was3NodeIsList(dit2[p]) and was3NodeHeadAtom(dit2[p]) == "offset" ==> {
+                                                      base_ctx["module"] = mod
+                                                      mut as map: or_res = was1ParseWatInstrSeq(was3NodeItems(dit2[p]), 2, base_ctx)
+                                                      base_ctx = or_res["ctx"]; mod = base_ctx["module"]
+                                                      off_ex = or_res["instrs"]
+                                                      p = p + 1
+                                                }
+                                                was3NodeIsList(dit2[p]) ==> {
+                                                      base_ctx["module"] = mod
+                                                      mut as map: or_res = was1ParseWatInstrSeq([dit2[p]], 1, base_ctx)
+                                                      base_ctx = or_res["ctx"]; mod = base_ctx["module"]
+                                                      off_ex = or_res["instrs"]
+                                                      p = p + 1
+                                                }
+                                                _ ==> {
+                                                      mod = was1AddRejectedPost10(mod, "Passive data segment is a WebAssembly 2.0 feature")
+                                                }
+                                          }
+                                          mut as list of data: hex_chunks = []
+                                          infinite {
+                                                route {
+                                                      p > nd2 ==> { break }
+                                                      _ ==> {
+                                                            mut as string: rtok = was3NodeAtom(dit2[p])
+                                                            route {
+                                                                  stdCollectionLength(rtok) > 7 ==> {
+                                                                        hex_chunks = stdListPushBack(hex_chunks, rtok[8..stdCollectionLength(rtok)])
+                                                                  }
+                                                                  _ ==> {}
+                                                            }
+                                                            p = p + 1
+                                                      }
+                                                }
+                                          }
+                                          mod = was1AddDataActive(mod, midx, off_ex, was3JoinParts(hex_chunks))
+                                    }
+                                    _ ==> {}
+                              }
+                              di = di + 1
+                        }
+                  }
+            }
+
+            #L Passo 6: Corpos das Funcoes Locais
+            mut as int64: fi = 1
+            infinite {
+                  route {
+                        fi > stdCollectionLength(pending_funcs) ==> { break }
+                        _ ==> {
+                              mut as list of data: fit = was3NodeItems(pending_funcs[fi])
+                              mut as int64: nf = stdCollectionLength(fit)
+                              mut as int64: p = 2
+                              mut as string: fnm = ""
+                              route {
+                                    p <= nf and not was3NodeIsList(fit[p]) and was3IsDollarSym(was3NodeAtom(fit[p])) ==> {
+                                          mut as string: fs = was3NodeAtom(fit[p])
+                                          fnm = fs[2..stdCollectionLength(fs)]
+                                          p = p + 1
+                                    }
+                                    _ ==> {}
+                              }
+                              mut as map: ie = was1ExtractInlineImpExp(fit, p)
+                              p = ie["next"] as int64
+
+                              mut as int64: exp_tidx = -1
+                              mut as int64: fn_phase1 = 0
+                              mut as bool: fn_has_type1 = false
+                              mut as bool: fn_has_sig1 = false
+                              mut as list of data: ps = []
+                              mut as list of data: pnames = []
+                              mut as list of data: rs = []
+                              mut as list of data: locs = []
+                              mut as map: lsyms = map{}
+                              mut as int64: next_loc_i = 0
+
+                              infinite {
+                                    route {
+                                          p > nf or not was3NodeIsList(fit[p]) ==> { break }
+                                          _ ==> {
+                                                mut as string: sh = was3NodeHeadAtom(fit[p])
+                                                mut as list of data: sit = was3NodeItems(fit[p])
+                                                mut as int64: nsit = stdCollectionLength(sit)
+                                                route {
+                                                      sh == "type" and nsit >= 2 ==> {
+                                                            route { fn_has_type1 or fn_phase1 > 0 ==> { mod["parse_err"] = "unexpected token" } _ ==> {} }
+                                                            fn_has_type1 = true
+                                                            exp_tidx = was3ResolveSymOrInt(type_syms, was3NodeAtom(sit[2]))
+                                                            p = p + 1
+                                                      }
+                                                      sh == "param" ==> {
+                                                            route { fn_phase1 > 1 ==> { mod["parse_err"] = "unexpected token" } _ ==> {} }
+                                                            fn_phase1 = 1; fn_has_sig1 = true
+                                                            route {
+                                                                  nsit >= 3 and was3IsDollarSym(was3NodeAtom(sit[2])) ==> {
+                                                                        mut as string: psym = was3NodeAtom(sit[2])
+                                                                        route { stdMapContainsKey(lsyms, psym) ==> { mod["parse_err"] = "duplicate local" } _ ==> {} }
+                                                                        lsyms[psym] = next_loc_i
+                                                                        pnames = stdListPushBack(pnames, psym)
+                                                                        ps = stdListPushBack(ps, was3NodeAtom(sit[3]))
+                                                                        next_loc_i = next_loc_i + 1
+                                                                  }
+                                                                  _ ==> {
+                                                                        mut as int64: k = 2
+                                                                        infinite {
+                                                                              route {
+                                                                                    k > nsit ==> { break }
+                                                                                    _ ==> {
+                                                                                          pnames = stdListPushBack(pnames, "")
+                                                                                          ps = stdListPushBack(ps, was3NodeAtom(sit[k]))
+                                                                                          next_loc_i = next_loc_i + 1
+                                                                                          k = k + 1
+                                                                                    }
+                                                                              }
+                                                                        }
+                                                                  }
+                                                            }
+                                                            p = p + 1
+                                                      }
+                                                      sh == "result" ==> {
+                                                            fn_phase1 = 2; fn_has_sig1 = true
+                                                            mut as int64: k = 2
+                                                            infinite { route { k > nsit ==> { break } _ ==> { rs = stdListPushBack(rs, was3NodeAtom(sit[k])); k = k + 1 } } }
+                                                            p = p + 1
+                                                      }
+                                                      _ ==> { break }
+                                                }
+                                          }
+                                    }
+                              }
+
+                              route {
+                                    exp_tidx >= 0 and fn_has_sig1 ==> {
+                                          mut as list of data: cur_ts_chk = mod["types"]
+                                          route {
+                                                (exp_tidx + 1) <= stdCollectionLength(cur_ts_chk) ==> {
+                                                      mut as map: td_chk = cur_ts_chk[exp_tidx + 1]
+                                                      mut as list of data: tps_chk = td_chk["params"]
+                                                      mut as list of data: trs_chk = td_chk["results"]
+                                                      mut as bool: ok_fn1 = (stdCollectionLength(tps_chk) == stdCollectionLength(ps) and stdCollectionLength(trs_chk) == stdCollectionLength(rs))
+                                                      mut as int64: kfn1 = 1
+                                                      infinite { route { not ok_fn1 or kfn1 > stdCollectionLength(ps) ==> { break } ("" + tps_chk[kfn1]) != ("" + ps[kfn1]) ==> { ok_fn1 = false; break } _ ==> { kfn1 = kfn1 + 1 } } }
+                                                      kfn1 = 1
+                                                      infinite { route { not ok_fn1 or kfn1 > stdCollectionLength(rs) ==> { break } ("" + trs_chk[kfn1]) != ("" + rs[kfn1]) ==> { ok_fn1 = false; break } _ ==> { kfn1 = kfn1 + 1 } } }
+                                                      route { not ok_fn1 ==> { mod["parse_err"] = "inline function type" } _ ==> {} }
+                                                }
+                                                _ ==> {}
+                                          }
+                                    }
+                                    _ ==> {}
+                              }
+
+                              route {
+                                    exp_tidx >= 0 and stdCollectionLength(ps) == 0 ==> {
+                                          mut as list of data: cur_ts = mod["types"]
+                                          route {
+                                                (exp_tidx + 1) <= stdCollectionLength(cur_ts) ==> {
+                                                      mut as map: td = cur_ts[exp_tidx + 1]
+                                                      mut as list of data: tdps = td["params"]
+                                                      next_loc_i = stdCollectionLength(tdps)
+                                                }
+                                                _ ==> {}
+                                          }
+                                    }
+                                    exp_tidx < 0 ==> {
+                                          mut as map: tr = was1FindOrAddFuncType(mod, "", ps, rs)
+                                          mod = tr["module"]
+                                          exp_tidx = tr["type_idx"] as int64
+                                    }
+                                    _ ==> {}
+                              }
+
+                              infinite {
+                                    route {
+                                          p > nf or not was3NodeIsList(fit[p]) or was3NodeHeadAtom(fit[p]) != "local" ==> { break }
+                                          _ ==> {
+                                                mut as list of data: sit = was3NodeItems(fit[p])
+                                                mut as int64: nsit = stdCollectionLength(sit)
+                                                route {
+                                                      nsit >= 3 and was3IsDollarSym(was3NodeAtom(sit[2])) ==> {
+                                                            mut as string: lsym = was3NodeAtom(sit[2])
+                                                            route { stdMapContainsKey(lsyms, lsym) ==> { mod["parse_err"] = "duplicate local" } _ ==> {} }
+                                                            lsyms[lsym] = next_loc_i
+                                                            locs = stdListPushBack(locs, was1Loc(lsym, was3NodeAtom(sit[3])))
+                                                            next_loc_i = next_loc_i + 1
+                                                      }
+                                                      _ ==> {
+                                                            mut as int64: k = 2
+                                                            infinite {
+                                                                  route {
+                                                                        k > nsit ==> { break }
+                                                                        _ ==> {
+                                                                              locs = stdListPushBack(locs, was1Loc("", was3NodeAtom(sit[k])))
+                                                                              next_loc_i = next_loc_i + 1
+                                                                              k = k + 1
+                                                                        }
+                                                                  }
+                                                            }
+                                                      }
+                                                }
+                                                p = p + 1
+                                          }
+                                    }
+                              }
+
+                              base_ctx["module"] = mod
+                              base_ctx["local_syms"] = lsyms
+                              base_ctx["labels"] = [""]
+                              base_ctx["last_delim"] = "end"
+                              mut as map: br_res = was1ParseWatInstrSeq(fit, p, base_ctx)
+                              base_ctx = br_res["ctx"]
+                              mod = base_ctx["module"]
+                              mod = was1AddFunc(mod, fnm, exp_tidx, pnames, locs, br_res["instrs"], "")
+                              fi = fi + 1
+                        }
+                  }
+            }
+
+            route {
+                  stdMapContainsKey(mod, "parse_err") and ("" + mod["parse_err"]) != "" ==> {
+                        res["success"] = false
+                        res["error"] = "" + mod["parse_err"]
+                        emit(nice, res, "ok")
+                  }
+                  was3HasBadAlignInMod(mod) ==> {
+                        res["success"] = false
+                        res["error"] = "alignment must be a power of two"
+                        emit(nice, res, "ok")
+                  }
+                  was1HasBadOffsetInMod(mod) ==> {
+                        res["success"] = false
+                        res["error"] = "i32 constant"
+                        emit(nice, res, "ok")
+                  }
+                  was3HasBadUtf8NamesInMod(mod) ==> {
+                        res["success"] = false
+                        res["error"] = "invalid UTF-8 encoding"
+                        emit(nice, res, "ok")
+                  }
+                  _ ==> {}
+            }
+            res["success"] = true
+            res["module"] = mod
+            emit(nice, res, "ok")
+      }
+}

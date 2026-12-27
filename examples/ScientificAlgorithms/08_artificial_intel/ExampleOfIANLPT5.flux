@@ -7,10 +7,10 @@
 use ListStdLib
 
 program (ExampleOfIANLPT5) {
-      println("=== Algoritmo: T5 Text-to-Text ===")
-      mut as int64: sentinelId = 100
-      mut as int64: corruptedSpanLen = 3
-      println("1. Token sentinela injetado: <extra_id_" + (sentinelId - 100) + ">")
-      println("2. Extensao do span corrompido para previsao: " + corruptedSpanLen)
-      println("Teste concluido com sucesso.")
+   println("=== Algoritmo: T5 Text-to-Text ===")
+   mut as int64: sentinelId = 100
+   mut as int64: corruptedSpanLen = 3
+   println("1. Token sentinela injetado: <extra_id_" + (sentinelId - 100) + ">")
+   println("2. Extensao do span corrompido para previsao: " + corruptedSpanLen)
+   println("Teste concluido com sucesso.")
 }

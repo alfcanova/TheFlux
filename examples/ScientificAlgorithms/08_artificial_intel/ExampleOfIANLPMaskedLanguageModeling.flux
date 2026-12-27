@@ -7,10 +7,10 @@
 use ListStdLib
 
 program (ExampleOfIANLPMaskedLanguageModeling) {
-      println("=== Algoritmo: Masked Language Modeling ===")
-      mut as int64: maskedLogitTrueToken = 92
-      mut as int64: crossEntropyLoss = 100 - maskedLogitTrueToken
-      println("1. Logit predito para o token [MASK]: " + maskedLogitTrueToken)
-      println("2. Perda de entropia cruzada no token mascarado: " + crossEntropyLoss)
-      println("Teste concluido com sucesso.")
+   println("=== Algoritmo: Masked Language Modeling ===")
+   mut as int64: maskedLogitTrueToken = 92
+   mut as int64: crossEntropyLoss = 100 - maskedLogitTrueToken
+   println("1. Logit predito para o token [MASK]: " + maskedLogitTrueToken)
+   println("2. Perda de entropia cruzada no token mascarado: " + crossEntropyLoss)
+   println("Teste concluido com sucesso.")
 }

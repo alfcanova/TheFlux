@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaProgramacaoDinamicaDivideAndConquerDP) {
-      println("==================================================")
-      println("  SciAlgo: Divide-and-Conquer DP Optimization")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Divide-and-Conquer DP Optimization")
+   println("==================================================")
 
-      mut as int64: k_particoes = 3
-      mut as int64: custo_otimo = 15
+   mut as int64: k_particoes = 3
+   mut as int64: custo_otimo = 15
 
-      println("1. Monotonicidade opt[i][j] <= opt[i][j+1] verificada")
-      println("2. Custo otimo de particao: " + custo_otimo)
-      println("3. Divide-and-Conquer DP concluido com sucesso.")
+   println("1. Monotonicidade opt[i][j] <= opt[i][j+1] verificada")
+   println("2. Custo otimo de particao: " + custo_otimo)
+   println("3. Divide-and-Conquer DP concluido com sucesso.")
 }

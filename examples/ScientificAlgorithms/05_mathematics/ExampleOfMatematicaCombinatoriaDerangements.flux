@@ -8,15 +8,15 @@
 use ListStdLib
 
 program (ExampleOfMatematicaCombinatoriaDerangements) {
-      println("==================================================")
-      println("  SciAlgo: Derangements (Subfactorial !n)")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Derangements (Subfactorial !n)")
+   println("==================================================")
 
-      #L !1 = 0, !2 = 1, !3 = 2, !4 = 9, !5 = 44
-      mut as int64: n = 5
-      mut as int64: subfatorial = 44
+   #L !1 = 0, !2 = 1, !3 = 2, !4 = 9, !5 = 44
+   mut as int64: n = 5
+   mut as int64: subfatorial = 44
 
-      println("1. Calculando desarranjos para conjunto de tamanho " + n)
-      println("2. Subfatorial !" + n + " = " + subfatorial)
-      println("3. Derangements concluido com sucesso.")
+   println("1. Calculando desarranjos para conjunto de tamanho " + n)
+   println("2. Subfatorial !" + n + " = " + subfatorial)
+   println("3. Derangements concluido com sucesso.")
 }

@@ -4,6 +4,7 @@
  * ============================================================================== */
 
 #include "flux/collections.h"
+#include "flux/errors.h"
 #include "flux/memory.h"
 #include "flux/string.h"
 #include "flux/types.h"
@@ -29,26 +30,61 @@ typedef struct {
  *   2. Flux immortal TLS arena chunks (registered via flux_register_immortal_region)
  * Arbitrary MEM_PRIVATE heap regions are NEVER cached here, so free()/realloc()
  * can never leave stale entries or cause access violations. */
-#define FLUX_IMMORTAL_CACHE_SIZE 512
-static _Thread_local FluxReadableRegion g_immortal_cache[FLUX_IMMORTAL_CACHE_SIZE];
+#define FLUX_IMMORTAL_CACHE_INIT 512
+static _Thread_local FluxReadableRegion g_immortal_cache_static[FLUX_IMMORTAL_CACHE_INIT];
+static _Thread_local FluxReadableRegion *g_immortal_cache = NULL;
+static _Thread_local unsigned int g_immortal_cache_cap = FLUX_IMMORTAL_CACHE_INIT;
 static _Thread_local unsigned int g_immortal_cache_count = 0;
+static _Thread_local uintptr_t g_immortal_last_base = 0;
+static _Thread_local uintptr_t g_immortal_last_end = 0;
 
 void flux_register_immortal_region(const void *base, size_t size) {
     if (!base || size == 0) return;
+    if (!g_immortal_cache) {
+        g_immortal_cache = g_immortal_cache_static;
+        g_immortal_cache_cap = FLUX_IMMORTAL_CACHE_INIT;
+    }
     uintptr_t b = (uintptr_t)base;
     uintptr_t e = b + size;
     if (e <= b) return;
+    if (b >= g_immortal_last_base && e <= g_immortal_last_end) return;
     unsigned int n = g_immortal_cache_count;
     for (unsigned int i = 0; i < n; i++) {
-        if (b >= g_immortal_cache[i].base && e <= g_immortal_cache[i].end) {
+        uintptr_t cb = g_immortal_cache[i].base;
+        uintptr_t ce = g_immortal_cache[i].end;
+        if (b >= cb && e <= ce) {
+            g_immortal_last_base = cb;
+            g_immortal_last_end = ce;
+            return;
+        }
+        /* Coalesce overlapping or adjacent immortal regions */
+        if (b <= ce && e >= cb) {
+            if (b < cb) cb = b;
+            if (e > ce) ce = e;
+            g_immortal_cache[i].base = cb;
+            g_immortal_cache[i].end = ce;
+            g_immortal_last_base = cb;
+            g_immortal_last_end = ce;
             return;
         }
     }
-    if (n < FLUX_IMMORTAL_CACHE_SIZE) {
-        g_immortal_cache[n].base = b;
-        g_immortal_cache[n].end = e;
-        g_immortal_cache_count = n + 1;
+    if (n >= g_immortal_cache_cap) {
+        unsigned int new_cap = g_immortal_cache_cap * 2;
+        if (new_cap <= g_immortal_cache_cap || new_cap > 65536u) return;
+        FluxReadableRegion *nb = (FluxReadableRegion *)malloc((size_t)new_cap * sizeof(FluxReadableRegion));
+        if (!nb) return;
+        memcpy(nb, g_immortal_cache, (size_t)n * sizeof(FluxReadableRegion));
+        if (g_immortal_cache != g_immortal_cache_static) {
+            free(g_immortal_cache);
+        }
+        g_immortal_cache = nb;
+        g_immortal_cache_cap = new_cap;
     }
+    g_immortal_cache[n].base = b;
+    g_immortal_cache[n].end = e;
+    g_immortal_cache_count = n + 1;
+    g_immortal_last_base = b;
+    g_immortal_last_end = e;
 }
 
 bool flux_is_readable_ptr(const void *p, size_t size) {
@@ -58,10 +94,19 @@ bool flux_is_readable_ptr(const void *p, size_t size) {
     if (u + size < u || u + size - 1 > 0x00007fffffffffffULL) return false;
     uintptr_t end = u + size;
 
+    /* Ultra-fast scalar MRU slot */
+    if (u >= g_immortal_last_base && end <= g_immortal_last_end) {
+        return true;
+    }
+
     /* Fast path: check TLS cache of immortal regions (MRU swap-to-front). */
     unsigned int in = g_immortal_cache_count;
     for (unsigned int i = 0; i < in; i++) {
-        if (u >= g_immortal_cache[i].base && end <= g_immortal_cache[i].end) {
+        uintptr_t cb = g_immortal_cache[i].base;
+        uintptr_t ce = g_immortal_cache[i].end;
+        if (u >= cb && end <= ce) {
+            g_immortal_last_base = cb;
+            g_immortal_last_end = ce;
             if (i > 0) {
                 FluxReadableRegion tmp = g_immortal_cache[i];
                 g_immortal_cache[i] = g_immortal_cache[0];
@@ -106,11 +151,36 @@ bool flux_is_readable_ptr(const void *p, size_t size) {
 }
 #endif
 
-#define FLUX_MAX_COLLECTION_CAP 1000000LL
+#define FLUX_MAX_COLLECTION_CAP 16777216LL
+
+bool flux_is_immortal_ptr(const void *p, size_t size) {
+    if (!p || size == 0) return false;
+    uintptr_t u = (uintptr_t)p;
+    if (u < 0x10000 || u > 0x00007fffffffffffULL) return false;
+    if (u + size < u || u + size - 1 > 0x00007fffffffffffULL) return false;
+    uintptr_t end = u + size;
+#ifdef _WIN32
+    if (u >= g_immortal_last_base && end <= g_immortal_last_end) return true;
+    unsigned int in = g_immortal_cache_count;
+    for (unsigned int i = 0; i < in; i++) {
+        uintptr_t cb = g_immortal_cache[i].base;
+        uintptr_t ce = g_immortal_cache[i].end;
+        if (u >= cb && end <= ce) {
+            g_immortal_last_base = cb;
+            g_immortal_last_end = ce;
+            return true;
+        }
+    }
+    return false;
+#else
+    return true;
+#endif
+}
 
 bool flux_is_collection_ptr(const void *p, int64_t expected_kind) {
-    if (((uintptr_t)p & 7) != 0) return false;
-    if (!flux_is_readable_ptr(p, sizeof(flux_simd_list_t))) return false;
+    if (!p || (((uintptr_t)p & 7) != 0)) return false;
+    bool has_magic_span = flux_is_readable_ptr(p, sizeof(flux_simd_list_t) + sizeof(uint64_t));
+    if (!has_magic_span && !flux_is_readable_ptr(p, sizeof(flux_simd_list_t))) return false;
     const flux_simd_list_t *list = (const flux_simd_list_t *)p;
     if (expected_kind >= 0) {
         if (list->kind != expected_kind) return false;
@@ -119,7 +189,7 @@ bool flux_is_collection_ptr(const void *p, int64_t expected_kind) {
     }
     if (list->len < 0 || list->len > FLUX_MAX_COLLECTION_CAP) return false;
     if (list->cap <= 0 || list->cap < list->len || list->cap > FLUX_MAX_COLLECTION_CAP) return false;
-    if (list->data_ptr != 0 && flux_is_readable_ptr(p, sizeof(flux_simd_list_t) + sizeof(uint64_t))) {
+    if (list->data_ptr != 0 && has_magic_span) {
         uint64_t magic;
         memcpy(&magic, (const char *)p + sizeof(flux_simd_list_t), sizeof(uint64_t));
         if ((list->kind != 2 && magic == FLUX_LIST_OBJ_MAGIC) ||
@@ -156,17 +226,67 @@ static _Thread_local int64_t g_flux_float_ring[FLUX_FLOAT_RING_SIZE];
 static _Thread_local unsigned int g_flux_float_head = 0;
 static _Thread_local unsigned int g_flux_float_count = 0;
 
+static _Thread_local int64_t g_flux_int_ring[FLUX_FLOAT_RING_SIZE];
+static _Thread_local unsigned int g_flux_int_head = 0;
+static _Thread_local unsigned int g_flux_int_count = 0;
+
+static void flux_tag_ring_remove(int64_t *ring, unsigned int *head, unsigned int *count, int64_t val) {
+    unsigned int n = *count;
+    if (n == 0) return;
+    unsigned int start = (*head - n) & (FLUX_FLOAT_RING_SIZE - 1);
+    for (unsigned int i = 0; i < n; i++) {
+        unsigned int cur = (start + i) & (FLUX_FLOAT_RING_SIZE - 1);
+        if (ring[cur] == val) {
+            for (unsigned int j = i; j + 1 < n; j++) {
+                unsigned int dst = (start + j) & (FLUX_FLOAT_RING_SIZE - 1);
+                unsigned int src = (start + j + 1) & (FLUX_FLOAT_RING_SIZE - 1);
+                ring[dst] = ring[src];
+            }
+            *head = (*head - 1) & (FLUX_FLOAT_RING_SIZE - 1);
+            *count = n - 1;
+            return;
+        }
+    }
+}
+
+static void flux_tag_ring_push(int64_t *ring, unsigned int *head, unsigned int *count, int64_t val) {
+    if (*count > 0 && ring[(*head - 1) & (FLUX_FLOAT_RING_SIZE - 1)] == val) {
+        return;
+    }
+    flux_tag_ring_remove(ring, head, count, val);
+    ring[*head] = val;
+    *head = (*head + 1) & (FLUX_FLOAT_RING_SIZE - 1);
+    if (*count < FLUX_FLOAT_RING_SIZE) {
+        (*count)++;
+    }
+}
+
+static bool flux_tag_ring_contains(const int64_t *ring, unsigned int head, unsigned int count, int64_t val) {
+    unsigned int idx = head;
+    for (unsigned int i = 0; i < count; i++) {
+        idx = (idx - 1) & (FLUX_FLOAT_RING_SIZE - 1);
+        if (ring[idx] == val) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void flux_set_last_tag(int64_t tag, int64_t val) {
+    if (g_flux_last_tag == tag && g_flux_last_val == val) return;
     g_flux_last_tag = tag;
     g_flux_last_val = val;
+    /* Skip ring updates for explicit non-ambiguous tags (None/str/list/map/set/complex) */
+    if (tag == 0 || tag >= 4) return;
+    uint32_t exp = (uint32_t)(((uint64_t)val >> 52) & 0x7FF);
+    if (exp == 0 || exp == 0x7FF) return;
     if (tag == 3) {
-        uint32_t exp = (uint32_t)(((uint64_t)val >> 52) & 0x7FF);
-        if (exp >= 0x001 && exp <= 0x7FE) {
-            g_flux_float_ring[g_flux_float_head] = val;
-            g_flux_float_head = (g_flux_float_head + 1) & (FLUX_FLOAT_RING_SIZE - 1);
-            if (g_flux_float_count < FLUX_FLOAT_RING_SIZE) {
-                g_flux_float_count++;
-            }
+        flux_tag_ring_remove(g_flux_int_ring, &g_flux_int_head, &g_flux_int_count, val);
+        flux_tag_ring_push(g_flux_float_ring, &g_flux_float_head, &g_flux_float_count, val);
+    } else if (tag == 2 || tag == 1) {
+        flux_tag_ring_remove(g_flux_float_ring, &g_flux_float_head, &g_flux_float_count, val);
+        if (exp >= 0x380 && exp <= 0x47F) {
+            flux_tag_ring_push(g_flux_int_ring, &g_flux_int_head, &g_flux_int_count, val);
         }
     }
 }
@@ -177,13 +297,13 @@ int64_t flux_get_last_tag(int64_t val) {
     }
     uint32_t exp = (uint32_t)(((uint64_t)val >> 52) & 0x7FF);
     if (exp >= 0x001 && exp <= 0x7FE) {
-        unsigned int n = g_flux_float_count;
-        unsigned int idx = g_flux_float_head;
-        for (unsigned int i = 0; i < n; i++) {
-            idx = (idx - 1) & (FLUX_FLOAT_RING_SIZE - 1);
-            if (g_flux_float_ring[idx] == val) {
-                return 3;
-            }
+        if (flux_tag_ring_contains(g_flux_float_ring, g_flux_float_head, g_flux_float_count, val)) {
+            return 3;
+        }
+    }
+    if (exp >= 0x380 && exp <= 0x47F) {
+        if (flux_tag_ring_contains(g_flux_int_ring, g_flux_int_head, g_flux_int_count, val)) {
+            return 2;
         }
     }
     return -1;
@@ -191,6 +311,10 @@ int64_t flux_get_last_tag(int64_t val) {
 
 int64_t flux_infer_tag(int64_t tag, int64_t val) {
     if (tag != 0) return tag;
+    if (val >= -0x10000 && val < 0x10000) {
+        if (g_flux_last_tag > 0 && g_flux_last_val == val) return g_flux_last_tag;
+        return 2;
+    }
     const void *vp = (const void *)(uintptr_t)val;
     if (flux_is_readable_ptr(vp, 1)) {
         if (flux_is_collection_ptr(vp, -1)) {
@@ -231,13 +355,22 @@ bool flux_is_list(void *p) {
 }
 
 void *flux_list_build(int64_t n, int64_t tag) {
-    if (n < 0 || n > FLUX_MAX_COLLECTION_CAP) return NULL;
+    if (n < 0 || n > FLUX_MAX_COLLECTION_CAP) {
+        char msg[160];
+        snprintf(msg, sizeof(msg), "flux_list_build: invalid size %lld (max=%lld)", (long long)n, (long long)FLUX_MAX_COLLECTION_CAP);
+        flux_panic(msg);
+    }
     FluxListObj *obj = (FluxListObj *)flux_tls_obj_alloc(sizeof(FluxListObj));
-    if (!obj) return NULL;
+    if (!obj) {
+        flux_panic("flux_list_build: failed to allocate FluxListObj");
+    }
     int64_t cap = (n + 1 > 1) ? (n + 1) : 1;
-    flux_simd_row_t *d = (flux_simd_row_t *)malloc((size_t)cap * sizeof(flux_simd_row_t));
+    size_t alloc_bytes = (size_t)cap * sizeof(flux_simd_row_t);
+    flux_simd_row_t *d = (flux_simd_row_t *)malloc(alloc_bytes);
     if (!d) {
-        return NULL;
+        char msg[160];
+        snprintf(msg, sizeof(msg), "flux_list_build: out of memory allocating %zu bytes (cap=%lld)", alloc_bytes, (long long)cap);
+        flux_panic(msg);
     }
     obj->hdr.len = n;
     obj->hdr.cap = cap;
@@ -251,20 +384,28 @@ void *flux_list_build(int64_t n, int64_t tag) {
 
 static void list_grow(flux_simd_list_t *lst, int64_t min_cap) {
     if (!lst) return;
-    if (min_cap <= 0 || min_cap > FLUX_MAX_COLLECTION_CAP) return;
+    if (min_cap <= 0) return;
+    if (min_cap > FLUX_MAX_COLLECTION_CAP) {
+        char msg[160];
+        snprintf(msg, sizeof(msg), "flux_list: capacity exceeded (requested=%lld, max=%lld)", (long long)min_cap, (long long)FLUX_MAX_COLLECTION_CAP);
+        flux_panic(msg);
+    }
     if (lst->cap >= min_cap) return;
     int64_t new_cap = lst->cap * 2;
     if (new_cap < min_cap) new_cap = min_cap;
     if (new_cap > FLUX_MAX_COLLECTION_CAP) new_cap = FLUX_MAX_COLLECTION_CAP;
-    if (new_cap < min_cap) return;
+    size_t alloc_bytes = (size_t)new_cap * sizeof(flux_simd_row_t);
     flux_simd_row_t *new_rows = (flux_simd_row_t *)realloc(
         (void *)(uintptr_t)lst->data_ptr,
-        (size_t)new_cap * sizeof(flux_simd_row_t)
+        alloc_bytes
     );
-    if (new_rows) {
-        lst->data_ptr = (int64_t)(uintptr_t)new_rows;
-        lst->cap = new_cap;
+    if (!new_rows) {
+        char msg[160];
+        snprintf(msg, sizeof(msg), "flux_list: out of memory growing to %zu bytes (cap=%lld)", alloc_bytes, (long long)new_cap);
+        flux_panic(msg);
     }
+    lst->data_ptr = (int64_t)(uintptr_t)new_rows;
+    lst->cap = new_cap;
 }
 
 void *flux_list_create(size_t initial_cap) {
@@ -284,14 +425,18 @@ void *flux_set_new(int64_t initial_cap) {
 void *flux_list_push(void *list, int64_t tag, int64_t ival, const char *sval) {
     if (!list) return NULL;
     flux_simd_list_t *l = (flux_simd_list_t *)list;
-    if (l->len >= FLUX_MAX_COLLECTION_CAP) return list;
+    if (l->len >= FLUX_MAX_COLLECTION_CAP) {
+        char msg[160];
+        snprintf(msg, sizeof(msg), "flux_list_push: capacity exceeded (requested=%lld, max=%lld)", (long long)(l->len + 1), (long long)FLUX_MAX_COLLECTION_CAP);
+        flux_panic(msg);
+    }
     list_grow(l, l->len + 1);
     if (l->cap < l->len + 1) return list;
     flux_simd_row_t *rows = (flux_simd_row_t *)(uintptr_t)l->data_ptr;
     if (!rows) return list;
     int64_t n = l->len;
     int64_t actual_val = (tag == 4 && sval) ? (int64_t)(uintptr_t)sval : ival;
-    rows[n].tag = flux_infer_tag(tag, actual_val);
+    rows[n].tag = (tag != 0) ? tag : flux_infer_tag(0, actual_val);
     rows[n].val = actual_val;
     rows[n].sval = (int64_t)(uintptr_t)sval;
     l->len = n + 1;
@@ -316,7 +461,11 @@ void *flux_list_push_back_copy(void *src, int64_t tag, int64_t val) {
         src_tag = l->tag;
         src_rows = (flux_simd_row_t *)(uintptr_t)l->data_ptr;
     }
-    if (n >= FLUX_MAX_COLLECTION_CAP) n = FLUX_MAX_COLLECTION_CAP - 1;
+    if (n >= FLUX_MAX_COLLECTION_CAP) {
+        char msg[160];
+        snprintf(msg, sizeof(msg), "flux_list_push_back_copy: capacity exceeded (requested=%lld, max=%lld)", (long long)(n + 1), (long long)FLUX_MAX_COLLECTION_CAP);
+        flux_panic(msg);
+    }
     flux_simd_list_t *res = (flux_simd_list_t *)flux_list_build(n + 1, src_tag);
     if (!res) return NULL;
     flux_simd_row_t *dst_rows = (flux_simd_row_t *)(uintptr_t)res->data_ptr;
@@ -324,7 +473,7 @@ void *flux_list_push_back_copy(void *src, int64_t tag, int64_t val) {
         if (n > 0 && src_rows) {
             memcpy(dst_rows, src_rows, (size_t)n * sizeof(flux_simd_row_t));
         }
-        int64_t actual_tag = flux_infer_tag(tag, val);
+        int64_t actual_tag = (tag != 0) ? tag : flux_infer_tag(0, val);
         dst_rows[n].tag = actual_tag;
         dst_rows[n].val = val;
         dst_rows[n].sval = (actual_tag == 4) ? val : 0;
@@ -332,48 +481,41 @@ void *flux_list_push_back_copy(void *src, int64_t tag, int64_t val) {
     return res;
 }
 
-int64_t flux_list_get_val(void *list, int64_t index) {
-    if (!list || !flux_is_readable_ptr(list, sizeof(flux_simd_list_t))) {
+static inline int64_t flux_list_get_val_impl(void *list, int64_t index) {
+    if (!list || (uintptr_t)list < 0x10000) {
+        flux_set_last_tag(0, 0);
+        return 0;
+    }
+    bool has_magic_span = flux_is_readable_ptr(list, sizeof(flux_simd_list_t) + sizeof(uint64_t));
+    if (!has_magic_span && !flux_is_readable_ptr(list, sizeof(flux_simd_list_t))) {
         flux_set_last_tag(0, 0);
         return 0;
     }
     flux_simd_list_t *l = (flux_simd_list_t *)list;
-    if (l->kind != 0 && l->kind != 1) {
-        flux_set_last_tag(0, 0);
-        return 0;
-    }
-    if (l->len <= 0 || l->len > FLUX_MAX_COLLECTION_CAP) {
+    if ((l->kind != 0 && l->kind != 1) || l->len <= 0 || l->len > FLUX_MAX_COLLECTION_CAP) {
         flux_set_last_tag(0, 0);
         return 0;
     }
     bool trusted_list = false;
-    if (flux_is_readable_ptr(list, sizeof(flux_simd_list_t) + sizeof(uint64_t))) {
+    if (has_magic_span) {
         uint64_t magic;
         memcpy(&magic, (const char *)list + sizeof(flux_simd_list_t), sizeof(uint64_t));
         trusted_list = (magic == FLUX_LIST_OBJ_MAGIC);
     }
     /* TheFlux uses 1-based indexing for collections */
     if (index >= 1 && index <= l->len) {
-        if (!trusted_list && !flux_is_readable_ptr((const void *)(uintptr_t)l->data_ptr, (size_t)index * sizeof(flux_simd_row_t))) {
-            flux_set_last_tag(0, 0);
-            return 0;
-        }
         flux_simd_row_t *rows = (flux_simd_row_t *)(uintptr_t)l->data_ptr;
-        if (!rows) {
+        if (!rows || (!trusted_list && !flux_is_readable_ptr(rows, (size_t)index * sizeof(flux_simd_row_t)))) {
             flux_set_last_tag(0, 0);
             return 0;
         }
         flux_set_last_tag(rows[index - 1].tag, rows[index - 1].val);
         return rows[index - 1].val;
     }
-    /* 0-based fallback if index == 0 */
+    /* 0-based fallback if index == 0 (preserved during transition) */
     if (index == 0 && l->len > 0) {
-        if (!trusted_list && !flux_is_readable_ptr((const void *)(uintptr_t)l->data_ptr, sizeof(flux_simd_row_t))) {
-            flux_set_last_tag(0, 0);
-            return 0;
-        }
         flux_simd_row_t *rows = (flux_simd_row_t *)(uintptr_t)l->data_ptr;
-        if (!rows) {
+        if (!rows || (!trusted_list && !flux_is_readable_ptr(rows, sizeof(flux_simd_row_t)))) {
             flux_set_last_tag(0, 0);
             return 0;
         }
@@ -384,9 +526,46 @@ int64_t flux_list_get_val(void *list, int64_t index) {
     return 0;
 }
 
+int64_t flux_list_get_val(void *list, int64_t index) {
+    return flux_list_get_val_impl(list, index);
+}
+
+int64_t flux_list_get_i64_trusted(void *list, int64_t index) {
+    if (!list) return 0;
+    flux_simd_list_t *l = (flux_simd_list_t *)list;
+    if (index >= 1 && index <= l->len) {
+        flux_simd_row_t *rows = (flux_simd_row_t *)(uintptr_t)l->data_ptr;
+        return rows ? rows[index - 1].val : 0;
+    }
+    return 0;
+}
+
+void flux_list_set_i64_trusted(void *list, int64_t index, int64_t val) {
+    if (!list || index < 1) return;
+    if (index > FLUX_MAX_COLLECTION_CAP) {
+        char msg[160];
+        snprintf(msg, sizeof(msg), "flux_list_set_i64_trusted: index %lld exceeds max %lld", (long long)index, (long long)FLUX_MAX_COLLECTION_CAP);
+        flux_panic(msg);
+    }
+    flux_simd_list_t *l = (flux_simd_list_t *)list;
+    if (index > l->len) {
+        flux_list_set(list, index, val);
+        return;
+    }
+    flux_simd_row_t *rows = (flux_simd_row_t *)(uintptr_t)l->data_ptr;
+    if (rows) {
+        rows[index - 1].val = val;
+    }
+}
+
 void flux_list_set(void *list, int64_t index, int64_t val) {
     if (!list) return;
-    if (index < 0 || index > FLUX_MAX_COLLECTION_CAP) return;
+    if (index < 0) return;
+    if (index > FLUX_MAX_COLLECTION_CAP) {
+        char msg[160];
+        snprintf(msg, sizeof(msg), "flux_list_set: index %lld exceeds max %lld", (long long)index, (long long)FLUX_MAX_COLLECTION_CAP);
+        flux_panic(msg);
+    }
     flux_simd_list_t *l = (flux_simd_list_t *)list;
     if (index >= 1 && index <= l->len) {
         flux_simd_row_t *rows = (flux_simd_row_t *)(uintptr_t)l->data_ptr;
@@ -420,9 +599,14 @@ void flux_list_set(void *list, int64_t index, int64_t val) {
 
 void flux_list_set_tagged(void *list, int64_t index, int64_t tag, int64_t val) {
     if (!list) return;
-    if (index < 0 || index > FLUX_MAX_COLLECTION_CAP) return;
+    if (index < 0) return;
+    if (index > FLUX_MAX_COLLECTION_CAP) {
+        char msg[160];
+        snprintf(msg, sizeof(msg), "flux_list_set_tagged: index %lld exceeds max %lld", (long long)index, (long long)FLUX_MAX_COLLECTION_CAP);
+        flux_panic(msg);
+    }
     flux_simd_list_t *l = (flux_simd_list_t *)list;
-    int64_t actual_tag = flux_infer_tag(tag, val);
+    int64_t actual_tag = (tag != 0) ? tag : flux_infer_tag(0, val);
     if (index >= 1 && index <= l->len) {
         flux_simd_row_t *rows = (flux_simd_row_t *)(uintptr_t)l->data_ptr;
         if (rows) {
@@ -685,7 +869,11 @@ void *flux_list_extend(void *dst, void *src) {
     flux_simd_list_t *d = (flux_simd_list_t *)dst;
     flux_simd_list_t *s = (flux_simd_list_t *)src;
     if (s->len == 0) return dst;
-    if (d->len + s->len > FLUX_MAX_COLLECTION_CAP) return dst;
+    if (d->len + s->len > FLUX_MAX_COLLECTION_CAP) {
+        char msg[160];
+        snprintf(msg, sizeof(msg), "flux_list_extend: capacity exceeded (requested=%lld, max=%lld)", (long long)(d->len + s->len), (long long)FLUX_MAX_COLLECTION_CAP);
+        flux_panic(msg);
+    }
     list_grow(d, d->len + s->len);
     if (d->cap < d->len + s->len) return dst;
     flux_simd_row_t *d_rows = (flux_simd_row_t *)(uintptr_t)d->data_ptr;
@@ -785,53 +973,7 @@ static bool flux_set_index_rehash(FluxListObj *obj, uint32_t new_bcap) {
 }
 
 int64_t flux_list_get_val_fast(void *list, int64_t index) {
-    if (!list || (uintptr_t)list < 0x10000 || !flux_is_readable_ptr(list, sizeof(flux_simd_list_t))) {
-        flux_set_last_tag(0, 0);
-        return 0;
-    }
-    flux_simd_list_t *l = (flux_simd_list_t *)list;
-    if (l->kind != 0 && l->kind != 1) {
-        flux_set_last_tag(0, 0);
-        return 0;
-    }
-    if (l->len <= 0 || l->len > FLUX_MAX_COLLECTION_CAP) {
-        flux_set_last_tag(0, 0);
-        return 0;
-    }
-    bool trusted_list = false;
-    if (flux_is_readable_ptr(list, sizeof(flux_simd_list_t) + sizeof(uint64_t))) {
-        uint64_t magic;
-        memcpy(&magic, (const char *)list + sizeof(flux_simd_list_t), sizeof(uint64_t));
-        trusted_list = (magic == FLUX_LIST_OBJ_MAGIC);
-    }
-    if (index >= 1 && index <= l->len) {
-        if (!trusted_list && !flux_is_readable_ptr((const void *)(uintptr_t)l->data_ptr, (size_t)index * sizeof(flux_simd_row_t))) {
-            flux_set_last_tag(0, 0);
-            return 0;
-        }
-        flux_simd_row_t *rows = (flux_simd_row_t *)(uintptr_t)l->data_ptr;
-        if (!rows) {
-            flux_set_last_tag(0, 0);
-            return 0;
-        }
-        flux_set_last_tag(rows[index - 1].tag, rows[index - 1].val);
-        return rows[index - 1].val;
-    }
-    if (index == 0 && l->len > 0) {
-        if (!trusted_list && !flux_is_readable_ptr((const void *)(uintptr_t)l->data_ptr, sizeof(flux_simd_row_t))) {
-            flux_set_last_tag(0, 0);
-            return 0;
-        }
-        flux_simd_row_t *rows = (flux_simd_row_t *)(uintptr_t)l->data_ptr;
-        if (!rows) {
-            flux_set_last_tag(0, 0);
-            return 0;
-        }
-        flux_set_last_tag(rows[0].tag, rows[0].val);
-        return rows[0].val;
-    }
-    flux_set_last_tag(0, 0);
-    return 0;
+    return flux_list_get_val_impl(list, index);
 }
 
 int64_t flux_list_len_fast(void *list) {
@@ -844,20 +986,26 @@ int64_t flux_list_len_fast(void *list) {
 
 int64_t flux_collection_len(const void *p) {
     if (!p) return 0;
-    if (flux_is_collection_ptr(p, 0) || flux_is_collection_ptr(p, 1)) {
-        return flux_list_len_fast((void *)p);
-    }
-    if (flux_is_collection_ptr(p, 2)) {
-        return (int64_t)flux_map_len((void *)p);
+    if ((((uintptr_t)p) & 7) == 0 && flux_is_readable_ptr(p, sizeof(flux_simd_list_t))) {
+        const flux_simd_list_t *l = (const flux_simd_list_t *)p;
+        if (l->kind >= 0 && l->kind <= 2 &&
+            l->len >= 0 && l->len <= FLUX_MAX_COLLECTION_CAP &&
+            l->cap > 0 && l->cap >= l->len && l->cap <= FLUX_MAX_COLLECTION_CAP) {
+            return l->len;
+        }
     }
     return flux_str_len((const char *)p);
 }
 
 void flux_set_add_tagged(void *set, int64_t tag, int64_t val) {
     if (!set) return;
-    tag = flux_infer_tag(tag, val);
+    if (tag == 0) tag = flux_infer_tag(0, val);
     flux_simd_list_t *l = (flux_simd_list_t *)set;
-    if (l->len >= FLUX_MAX_COLLECTION_CAP) return;
+    if (l->len >= FLUX_MAX_COLLECTION_CAP) {
+        char msg[160];
+        snprintf(msg, sizeof(msg), "flux_set_add_tagged: capacity exceeded (requested=%lld, max=%lld)", (long long)(l->len + 1), (long long)FLUX_MAX_COLLECTION_CAP);
+        flux_panic(msg);
+    }
     flux_simd_row_t *rows = (flux_simd_row_t *)(uintptr_t)l->data_ptr;
     FluxListObj *obj = as_list_obj(l);
 

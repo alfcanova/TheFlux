@@ -7,14 +7,14 @@
 use ListStdLib
 
 program (ExampleOfNumericoFisicaWangLandau) {
-      println("==================================================")
-      println("  SciAlgo: Wang-Landau Sampling")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Wang-Landau Sampling")
+   println("==================================================")
 
-      mut as int64: ln_g = 1000
-      mut as int64: ln_f = 100
-      mut as int64: new_ln_g = ln_g + ln_f
+   mut as int64: ln_g = 1000
+   mut as int64: ln_f = 100
+   mut as int64: new_ln_g = ln_g + ln_f
 
-      println("1. Densidade de estados g(E) atualizada por Wang-Landau: " + new_ln_g)
-      println("2. Wang-Landau Sampling concluido com sucesso.")
+   println("1. Densidade de estados g(E) atualizada por Wang-Landau: " + new_ln_g)
+   println("2. Wang-Landau Sampling concluido com sucesso.")
 }

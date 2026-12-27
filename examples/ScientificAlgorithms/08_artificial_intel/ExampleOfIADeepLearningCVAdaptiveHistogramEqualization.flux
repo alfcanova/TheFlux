@@ -7,14 +7,14 @@
 use ListStdLib
 
 program (ExampleOfIADeepLearningCVAdaptiveHistogramEqualization) {
-      println("=== Algoritmo: Adaptive Histogram Equalization ===")
-      mut as int64: localBinCount = 45
-      mut as int64: clipLimit = 30
-      mut as int64: clippedBin = localBinCount
-      route {
-            localBinCount > clipLimit ==> { clippedBin = clipLimit }
-            _ ==> {}
-      }
-      println("1. Contagem do bin truncada pelo clip limit: " + clippedBin)
-      println("Teste concluido com sucesso.")
+   println("=== Algoritmo: Adaptive Histogram Equalization ===")
+   mut as int64: localBinCount = 45
+   mut as int64: clipLimit = 30
+   mut as int64: clippedBin = localBinCount
+   route {
+      localBinCount > clipLimit ==> { clippedBin = clipLimit }
+      _ ==> {}
+   }
+   println("1. Contagem do bin truncada pelo clip limit: " + clippedBin)
+   println("Teste concluido com sucesso.")
 }

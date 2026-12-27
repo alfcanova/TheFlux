@@ -7,19 +7,19 @@
 use ListStdLib
 
 program (ExampleOfNumericoFisicaGillespieAlgorithm) {
-      println("==================================================")
-      println("  SciAlgo: Gillespie Stochastic Simulation")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Gillespie Stochastic Simulation")
+   println("==================================================")
 
-      mut as list of int64: propensities = [25, 40, 15, 20]
-      mut as int64: n = listLength(propensities)
-      mut as int64: a0 = 0
-      mut as int64: i = 1
-      infinite (i <= n) {
-            a0 = a0 + propensities[i]
-            i = i + 1
-      }
+   mut as list of int64: propensities = [25, 40, 15, 20]
+   mut as int64: n = listLength(propensities)
+   mut as int64: a0 = 0
+   mut as int64: i = 1
+   infinite (i <= n) {
+      a0 = a0 + propensities[i]
+      i = i + 1
+   }
 
-      println("1. Propensao total a0 de reacoes quimicas estocasticas: " + a0)
-      println("2. Gillespie Stochastic Simulation concluido com sucesso.")
+   println("1. Propensao total a0 de reacoes quimicas estocasticas: " + a0)
+   println("2. Gillespie Stochastic Simulation concluido com sucesso.")
 }

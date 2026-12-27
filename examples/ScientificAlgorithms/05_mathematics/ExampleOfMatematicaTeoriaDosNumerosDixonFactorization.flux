@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaTeoriaDosNumerosDixonFactorization) {
-      println("==================================================")
-      println("  SciAlgo: Dixon's Factor Base Method")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Dixon's Factor Base Method")
+   println("==================================================")
 
-      mut as int64: relacoes_lineares = 4
-      mut as int64: fator_encontrado = 7
+   mut as int64: relacoes_lineares = 4
+   mut as int64: fator_encontrado = 7
 
-      println("1. Relacoes multiplicativas de congruencia suave: " + relacoes_lineares)
-      println("2. Fator extraido por algebra linear GF(2): " + fator_encontrado)
-      println("3. Dixon Factorization concluido com sucesso.")
+   println("1. Relacoes multiplicativas de congruencia suave: " + relacoes_lineares)
+   println("2. Fator extraido por algebra linear GF(2): " + fator_encontrado)
+   println("3. Dixon Factorization concluido com sucesso.")
 }

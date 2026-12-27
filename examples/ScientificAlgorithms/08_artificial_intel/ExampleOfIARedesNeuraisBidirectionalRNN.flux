@@ -7,10 +7,10 @@
 use ListStdLib
 
 program (ExampleOfIARedesNeuraisBidirectionalRNN) {
-      println("=== Algoritmo: Bidirectional RNN ===")
-      mut as int64: hForward = 25
-      mut as int64: hBackward = 35
-      mut as int64: hConcat = hForward * 100 + hBackward
-      println("1. Representacao bidirecional concatenada: " + hConcat)
-      println("Teste concluido com sucesso.")
+   println("=== Algoritmo: Bidirectional RNN ===")
+   mut as int64: hForward = 25
+   mut as int64: hBackward = 35
+   mut as int64: hConcat = hForward * 100 + hBackward
+   println("1. Representacao bidirecional concatenada: " + hConcat)
+   println("Teste concluido com sucesso.")
 }

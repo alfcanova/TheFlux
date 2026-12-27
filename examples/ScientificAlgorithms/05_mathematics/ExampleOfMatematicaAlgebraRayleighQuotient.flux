@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaAlgebraRayleighQuotient) {
-      println("==================================================")
-      println("  SciAlgo: Rayleigh Quotient Iteration")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Rayleigh Quotient Iteration")
+   println("==================================================")
 
-      mut as int64: iter = 3
-      mut as int64: quociente = 9
+   mut as int64: iter = 3
+   mut as int64: quociente = 9
 
-      println("1. Iteracoes ate convergencia cubica: " + iter)
-      println("2. Quociente de Rayleigh final: " + quociente)
-      println("3. Rayleigh Quotient concluido com sucesso.")
+   println("1. Iteracoes ate convergencia cubica: " + iter)
+   println("2. Quociente de Rayleigh final: " + quociente)
+   println("3. Rayleigh Quotient concluido com sucesso.")
 }

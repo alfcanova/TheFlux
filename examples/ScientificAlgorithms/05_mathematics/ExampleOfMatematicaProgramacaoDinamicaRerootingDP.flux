@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaProgramacaoDinamicaRerootingDP) {
-      println("==================================================")
-      println("  SciAlgo: Tree Rerooting DP Technique")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Tree Rerooting DP Technique")
+   println("==================================================")
 
-      mut as int64: total_nos = 5
-      mut as int64: soma_distancias_minima = 6
+   mut as int64: total_nos = 5
+   mut as int64: soma_distancias_minima = 6
 
-      println("1. No central otimizado avaliado com " + total_nos + " vertices")
-      println("2. Minima soma de distancias de todos para todos: " + soma_distancias_minima)
-      println("3. Rerooting DP concluido com sucesso.")
+   println("1. No central otimizado avaliado com " + total_nos + " vertices")
+   println("2. Minima soma de distancias de todos para todos: " + soma_distancias_minima)
+   println("3. Rerooting DP concluido com sucesso.")
 }

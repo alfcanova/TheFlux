@@ -8,13 +8,13 @@
 use ListStdLib
 
 program (ExampleOfMatematicaAlgebraArnoldi) {
-      println("==================================================")
-      println("  SciAlgo: Arnoldi Iteration (Upper Hessenberg)")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Arnoldi Iteration (Upper Hessenberg)")
+   println("==================================================")
 
-      mut as int64: m = 4
-      mut as int64: hessenberg_diag = 7
+   mut as int64: m = 4
+   mut as int64: hessenberg_diag = 7
 
-      println("1. Reducao de Arnoldi a matriz Hessenberg de ordem " + m)
-      println("2. Arnoldi Iteration concluido com sucesso.")
+   println("1. Reducao de Arnoldi a matriz Hessenberg de ordem " + m)
+   println("2. Arnoldi Iteration concluido com sucesso.")
 }

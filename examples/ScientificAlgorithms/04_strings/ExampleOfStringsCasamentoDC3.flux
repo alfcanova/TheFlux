@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfStringsCasamentoDC3) {
-      println("==================================================")
-      println("  SciAlgo: DC3 (Karkkainen-Sanders) Linear Suffix Array")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: DC3 (Karkkainen-Sanders) Linear Suffix Array")
+   println("==================================================")
 
-      mut as int64: n = 12
-      mut as int64: amostras_b0 = 4
-      mut as int64: amostras_b12 = 8
+   mut as int64: n = 12
+   mut as int64: amostras_b0 = 4
+   mut as int64: amostras_b12 = 8
 
-      println("1. Divisao do texto em posicoes mod 3: B12=" + amostras_b12 + ", B0=" + amostras_b0)
-      println("2. DC3 concluido com sucesso.")
+   println("1. Divisao do texto em posicoes mod 3: B12=" + amostras_b12 + ", B0=" + amostras_b0)
+   println("2. DC3 concluido com sucesso.")
 }

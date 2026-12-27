@@ -7,12 +7,12 @@
 use ListStdLib
 
 program (ExampleOfIAEnsembleCatBoost) {
-      println("=== Algoritmo: CatBoost Target Statistics ===")
-      mut as int64: prior = 50
-      mut as int64: weightPrior = 1
-      mut as int64: sumTargetCategory = 3
-      mut as int64: countCategory = 4
-      mut as int64: targetEncoding = ((sumTargetCategory * 100 + prior * weightPrior) * 10) /i (countCategory + weightPrior)
-      println("1. Target estatistico ordenado calculado: " + targetEncoding)
-      println("Teste concluido com sucesso.")
+   println("=== Algoritmo: CatBoost Target Statistics ===")
+   mut as int64: prior = 50
+   mut as int64: weightPrior = 1
+   mut as int64: sumTargetCategory = 3
+   mut as int64: countCategory = 4
+   mut as int64: targetEncoding = ((sumTargetCategory * 100 + prior * weightPrior) * 10) /i (countCategory + weightPrior)
+   println("1. Target estatistico ordenado calculado: " + targetEncoding)
+   println("Teste concluido com sucesso.")
 }

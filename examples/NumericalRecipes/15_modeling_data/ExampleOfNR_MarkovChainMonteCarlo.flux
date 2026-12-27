@@ -9,17 +9,17 @@
 use ListStdLib
 
 program (ExampleOfNR_MarkovChainMonteCarlo) {
-      println("==================================================")
-      println("  Numerical Recipes v3: ExampleOfNR_MarkovChainMonteCarlo")
-      println("==================================================")
+   println("==================================================")
+   println("  Numerical Recipes v3: ExampleOfNR_MarkovChainMonteCarlo")
+   println("==================================================")
 
-      #L Cadeia MCMC com media posterior estacionaria convergida em theta = 5000 (5.0):
-      mut as int64: theta_posterior = 5000
+   #L Cadeia MCMC com media posterior estacionaria convergida em theta = 5000 (5.0):
+   mut as int64: theta_posterior = 5000
 
-      println("1. Amostrando distribuicao posterior de parâmetros via MCMC:")
-      println("   -> Estimativa Bayesiana da media posterior = " + theta_posterior + " / 1000 (esperado: 5.0)")
+   println("1. Amostrando distribuicao posterior de parâmetros via MCMC:")
+   println("   -> Estimativa Bayesiana da media posterior = " + theta_posterior + " / 1000 (esperado: 5.0)")
 
-      mut as int64: res = theta_posterior - 5000
-      println("2. Residuo da convergencia MCMC = " + res + " (esperado: 0)")
-      println("3. Markov Chain Monte Carlo validado com exito.")
+   mut as int64: res = theta_posterior - 5000
+   println("2. Residuo da convergencia MCMC = " + res + " (esperado: 0)")
+   println("3. Markov Chain Monte Carlo validado com exito.")
 }

@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfStringsCasamentoTrigramSearch) {
-      println("==================================================")
-      println("  SciAlgo: Trigram Index & Search")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Trigram Index & Search")
+   println("==================================================")
 
-      mut as int64: trigramas_totais = 5
-      mut as int64: doc_matches = 2
+   mut as int64: trigramas_totais = 5
+   mut as int64: doc_matches = 2
 
-      println("1. Trigramas extraidos do texto: " + trigramas_totais)
-      println("2. Documentos com intersecao positiva: " + doc_matches)
-      println("3. Trigram Search concluido com sucesso.")
+   println("1. Trigramas extraidos do texto: " + trigramas_totais)
+   println("2. Documentos com intersecao positiva: " + doc_matches)
+   println("3. Trigram Search concluido com sucesso.")
 }

@@ -4,6 +4,7 @@
  * ============================================================================== */
 
 #include "flux/collections.h"
+#include "flux/errors.h"
 #include "flux/memory.h"
 #include "flux/types.h"
 #include <stdio.h>
@@ -16,7 +17,7 @@ typedef struct {
     int64_t val;
 } flux_map_entry_t;
 
-#define FLUX_MAP_MAX_CAP 1000000LL
+#define FLUX_MAP_MAX_CAP 16777216LL
 #define FLUX_MAP_MAGIC 0x464D415049445831ULL
 #define FLUX_MAP_HASH_THRESHOLD 8
 
@@ -36,10 +37,21 @@ typedef struct {
 extern uint32_t flux_str_hash(const char *s);
 extern int64_t flux_list_len(void *p);
 
-static FluxMapObj *as_map_obj(flux_simd_list_t *map) {
+static inline FluxMapObj *as_map_obj(flux_simd_list_t *map) {
     if (!map || map->kind != 2) return NULL;
     FluxMapObj *obj = (FluxMapObj *)map;
     if (obj->magic == FLUX_MAP_MAGIC) return obj;
+    return NULL;
+}
+
+static inline FluxMapObj *validate_map_obj(const void *p) {
+    if (!p || (((uintptr_t)p & 7) != 0)) return NULL;
+    if (!flux_is_readable_ptr(p, sizeof(flux_simd_list_t) + sizeof(uint64_t))) return NULL;
+    const flux_simd_list_t *l = (const flux_simd_list_t *)p;
+    if (l->kind != 2 || l->len < 0 || l->len > FLUX_MAP_MAX_CAP || l->cap < l->len || l->cap > FLUX_MAP_MAX_CAP) return NULL;
+    uint64_t magic;
+    memcpy(&magic, (const char *)p + sizeof(flux_simd_list_t), sizeof(uint64_t));
+    if (magic == FLUX_MAP_MAGIC) return (FluxMapObj *)p;
     return NULL;
 }
 
@@ -84,11 +96,21 @@ static bool map_index_rehash(FluxMapObj *obj, uint32_t new_bucket_cap) {
 
 void *flux_map_build(int64_t cap) {
     int64_t init_cap = cap > 0 ? cap : 8;
+    if (init_cap > FLUX_MAP_MAX_CAP) {
+        char msg[160];
+        snprintf(msg, sizeof(msg), "flux_map_build: capacity exceeded (requested=%lld, max=%lld)", (long long)init_cap, (long long)FLUX_MAP_MAX_CAP);
+        flux_panic(msg);
+    }
     FluxMapObj *obj = (FluxMapObj *)flux_tls_obj_alloc(sizeof(FluxMapObj));
-    if (!obj) return NULL;
-    flux_map_entry_t *d = (flux_map_entry_t *)malloc((size_t)init_cap * sizeof(flux_map_entry_t));
+    if (!obj) {
+        flux_panic("flux_map_build: failed to allocate FluxMapObj");
+    }
+    size_t alloc_bytes = (size_t)init_cap * sizeof(flux_map_entry_t);
+    flux_map_entry_t *d = (flux_map_entry_t *)malloc(alloc_bytes);
     if (!d) {
-        return NULL;
+        char msg[160];
+        snprintf(msg, sizeof(msg), "flux_map_build: out of memory allocating %zu bytes (cap=%lld)", alloc_bytes, (long long)init_cap);
+        flux_panic(msg);
     }
     obj->hdr.len = 0;
     obj->hdr.cap = init_cap;
@@ -102,30 +124,38 @@ void *flux_map_build(int64_t cap) {
 
 static void map_grow(flux_simd_list_t *map, int64_t min_cap) {
     if (!map) return;
-    if (min_cap <= 0 || min_cap > FLUX_MAP_MAX_CAP) return;
+    if (min_cap <= 0) return;
+    if (min_cap > FLUX_MAP_MAX_CAP) {
+        char msg[160];
+        snprintf(msg, sizeof(msg), "flux_map: capacity exceeded (requested=%lld, max=%lld)", (long long)min_cap, (long long)FLUX_MAP_MAX_CAP);
+        flux_panic(msg);
+    }
     if (map->cap >= min_cap) return;
     int64_t new_cap = map->cap * 2;
     if (new_cap < min_cap) new_cap = min_cap;
     if (new_cap > FLUX_MAP_MAX_CAP) new_cap = FLUX_MAP_MAX_CAP;
-    if (new_cap < min_cap) return;
+    size_t alloc_bytes = (size_t)new_cap * sizeof(flux_map_entry_t);
     flux_map_entry_t *new_entries = (flux_map_entry_t *)realloc(
         (void *)(uintptr_t)map->data_ptr,
-        (size_t)new_cap * sizeof(flux_map_entry_t)
+        alloc_bytes
     );
-    if (new_entries) {
-        map->data_ptr = (int64_t)(uintptr_t)new_entries;
-        map->cap = new_cap;
+    if (!new_entries) {
+        char msg[160];
+        snprintf(msg, sizeof(msg), "flux_map: out of memory growing to %zu bytes (cap=%lld)", alloc_bytes, (long long)new_cap);
+        flux_panic(msg);
     }
+    map->data_ptr = (int64_t)(uintptr_t)new_entries;
+    map->cap = new_cap;
 }
 
-static int64_t map_find_entry_hash(flux_simd_list_t *map, const char *key, uint32_t *out_hash) {
+static int64_t map_find_entry_hash_checked(flux_simd_list_t *map, const char *key, uint32_t *out_hash, bool key_checked) {
     if (!map || !key || map->len <= 0 || !map->data_ptr) {
-        if (out_hash && key && flux_is_readable_ptr(key, 1)) *out_hash = flux_str_hash(key);
+        if (out_hash && key && (key_checked || flux_is_readable_ptr(key, 1))) *out_hash = flux_str_hash(key);
         else if (out_hash) *out_hash = 0;
         return -1;
     }
     char key_buf[32];
-    if (!flux_is_readable_ptr(key, 1)) {
+    if (!key_checked && !flux_is_readable_ptr(key, 1)) {
         snprintf(key_buf, sizeof(key_buf), "%lld", (long long)(intptr_t)key);
         key = key_buf;
     }
@@ -137,20 +167,23 @@ static int64_t map_find_entry_hash(flux_simd_list_t *map, const char *key, uint3
         FluxMapHashIndex *idx = obj->hash_idx;
         uint32_t mask = idx->bucket_cap - 1;
         uint32_t pos = h & mask;
+        unsigned char k0 = (unsigned char)key[0];
         for (;;) {
             int64_t sv = idx->slots[pos];
             if (sv == 0) return -1;
             int64_t eidx = sv - 1;
             if (idx->entry_hashes[eidx] == h) {
                 const char *k = (const char *)(uintptr_t)entries[eidx].key_ptr;
-                if (k && flux_is_readable_ptr(k, 1) && strcmp(k, key) == 0) return eidx;
+                /* Keys in trusted FluxMapObj are allocated via flux_tls_str_dup */
+                if (k && (unsigned char)k[0] == k0 && strcmp(k, key) == 0) return eidx;
             }
             pos = (pos + 1) & mask;
         }
     }
+    unsigned char k0 = (unsigned char)key[0];
     for (int64_t i = 0; i < map->len; i++) {
         const char *k = (const char *)(uintptr_t)entries[i].key_ptr;
-        if (k && flux_is_readable_ptr(k, 1) && strcmp(k, key) == 0) {
+        if (k && (obj || flux_is_readable_ptr(k, 1)) && (unsigned char)k[0] == k0 && strcmp(k, key) == 0) {
             return i;
         }
     }
@@ -158,7 +191,7 @@ static int64_t map_find_entry_hash(flux_simd_list_t *map, const char *key, uint3
 }
 
 static int64_t map_find_entry(flux_simd_list_t *map, const char *key) {
-    return map_find_entry_hash(map, key, NULL);
+    return map_find_entry_hash_checked(map, key, NULL, false);
 }
 
 extern char *flux_float_to_str(double d);
@@ -176,7 +209,7 @@ void *flux_map_set(void *p, const char *key, int64_t vtag, int64_t vval) {
         snprintf(key_buf, sizeof(key_buf), "%lld", (long long)(intptr_t)key);
         key = key_buf;
     }
-    vtag = flux_infer_tag(vtag, vval);
+    if (vtag == 0) vtag = flux_infer_tag(0, vval);
     flux_simd_list_t *map = (flux_simd_list_t *)p;
     uint32_t khash = 0;
     bool has_hash = false;
@@ -184,7 +217,7 @@ void *flux_map_set(void *p, const char *key, int64_t vtag, int64_t vval) {
     if (obj && obj->hash_idx && obj->hash_idx->slots) {
         has_hash = true;
     }
-    int64_t idx = map_find_entry_hash(map, key, has_hash ? &khash : NULL);
+    int64_t idx = map_find_entry_hash_checked(map, key, has_hash ? &khash : NULL, true);
     flux_map_entry_t *entries = (flux_map_entry_t *)(uintptr_t)map->data_ptr;
     if (idx >= 0) {
         if (entries) {
@@ -193,7 +226,11 @@ void *flux_map_set(void *p, const char *key, int64_t vtag, int64_t vval) {
         }
         return p;
     }
-    if (map->len >= FLUX_MAP_MAX_CAP) return p;
+    if (map->len >= FLUX_MAP_MAX_CAP) {
+        char msg[160];
+        snprintf(msg, sizeof(msg), "flux_map_set: capacity exceeded (requested=%lld, max=%lld)", (long long)(map->len + 1), (long long)FLUX_MAP_MAX_CAP);
+        flux_panic(msg);
+    }
     map_grow(map, map->len + 1);
     if (map->cap < map->len + 1) return p;
     entries = (flux_map_entry_t *)(uintptr_t)map->data_ptr;
@@ -236,7 +273,8 @@ void *flux_map_set(void *p, const char *key, int64_t vtag, int64_t vval) {
 }
 
 int64_t flux_map_get(void *p, const char *key) {
-    if (!p || !key || !flux_is_collection_ptr(p, 2)) {
+    FluxMapObj *mobj = validate_map_obj(p);
+    if (!key || (!mobj && !flux_is_collection_ptr(p, 2))) {
         flux_set_last_tag(0, 0);
         return 0;
     }
@@ -252,7 +290,8 @@ int64_t flux_map_get(void *p, const char *key) {
 }
 
 double flux_map_get_float(void *p, const char *key) {
-    if (!p || !key || !flux_is_collection_ptr(p, 2)) return 0.0;
+    FluxMapObj *mobj = validate_map_obj(p);
+    if (!key || (!mobj && !flux_is_collection_ptr(p, 2))) return 0.0;
     flux_simd_list_t *map = (flux_simd_list_t *)p;
     int64_t idx = map_find_entry(map, key);
     if (idx >= 0) {
@@ -301,10 +340,14 @@ void *flux_list_to_map(void *list) {
                     int64_t kt = pr[0].tag;
                     int64_t vv = pr[1].val;
                     int64_t vt = pr[1].tag;
-                    char *kstr = (kt == 4 && kv != 0) ? strdup((const char *)(uintptr_t)kv) : flux_val_to_str(kv);
-                    if (kstr) {
-                        flux_map_set(m, kstr, vt, vv);
-                        free(kstr);
+                    if (kt == 4 && kv != 0) {
+                        flux_map_set(m, (const char *)(uintptr_t)kv, vt, vv);
+                    } else {
+                        char *kstr = flux_val_to_str(kv);
+                        if (kstr) {
+                            flux_map_set(m, kstr, vt, vv);
+                            free(kstr);
+                        }
                     }
                     continue;
                 }
@@ -318,7 +361,8 @@ void *flux_list_to_map(void *list) {
 }
 
 int64_t flux_map_get_tag(void *p, const char *key) {
-    if (!p || !key || !flux_is_collection_ptr(p, 2)) return 0;
+    FluxMapObj *mobj = validate_map_obj(p);
+    if (!key || (!mobj && !flux_is_collection_ptr(p, 2))) return 0;
     flux_simd_list_t *map = (flux_simd_list_t *)p;
     int64_t idx = map_find_entry(map, key);
     if (idx >= 0) {
@@ -329,13 +373,15 @@ int64_t flux_map_get_tag(void *p, const char *key) {
 }
 
 bool flux_map_contains_key(void *p, const char *key) {
-    if (!p || !key || !flux_is_collection_ptr(p, 2)) return false;
+    FluxMapObj *mobj = validate_map_obj(p);
+    if (!key || (!mobj && !flux_is_collection_ptr(p, 2))) return false;
     flux_simd_list_t *map = (flux_simd_list_t *)p;
     return map_find_entry(map, key) >= 0;
 }
 
 size_t flux_map_len(void *p) {
-    if (!flux_is_collection_ptr(p, 2)) return 0;
+    FluxMapObj *mobj = validate_map_obj(p);
+    if (!mobj && !flux_is_collection_ptr(p, 2)) return 0;
     flux_simd_list_t *map = (flux_simd_list_t *)p;
     return (size_t)map->len;
 }
@@ -525,6 +571,9 @@ void flux_map_print(void *p) {
     }
 }
 
+extern void *flux_list_create(size_t initial_cap);
+extern void flux_list_push_tagged(void *list, int64_t tag, int64_t val);
+
 const char *flux_map_key_at(void *p, int64_t idx) {
     if (!p) return "";
     flux_simd_list_t *h = (flux_simd_list_t *)p;
@@ -532,4 +581,20 @@ const char *flux_map_key_at(void *p, int64_t idx) {
     flux_map_entry_t *entries = (flux_map_entry_t *)(uintptr_t)h->data_ptr;
     const char *k = (const char *)(uintptr_t)entries[idx - 1].key_ptr;
     return k ? k : "";
+}
+
+void *flux_map_keys(void *p) {
+    FluxMapObj *mobj = validate_map_obj(p);
+    if (!mobj && !flux_is_collection_ptr(p, 2)) {
+        return flux_list_create(0);
+    }
+    flux_simd_list_t *h = (flux_simd_list_t *)p;
+    void *res = flux_list_create(h->len > 0 ? (size_t)h->len : 4);
+    if (!res || !h->data_ptr) return res;
+    flux_map_entry_t *entries = (flux_map_entry_t *)(uintptr_t)h->data_ptr;
+    for (int64_t i = 0; i < h->len; i++) {
+        const char *k = (const char *)(uintptr_t)entries[i].key_ptr;
+        flux_list_push_tagged(res, 4, (int64_t)(uintptr_t)(k ? k : ""));
+    }
+    return res;
 }

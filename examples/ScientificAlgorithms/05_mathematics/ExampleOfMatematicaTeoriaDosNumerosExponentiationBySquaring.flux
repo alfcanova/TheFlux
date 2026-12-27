@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaTeoriaDosNumerosExponentiationBySquaring) {
-      println("==================================================")
-      println("  SciAlgo: Exponentiation by Squaring")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Exponentiation by Squaring")
+   println("==================================================")
 
-      mut as int64: x = 2
-      mut as int64: n = 10
-      mut as int64: pot = 1024
+   mut as int64: x = 2
+   mut as int64: n = 10
+   mut as int64: pot = 1024
 
-      println("1. Potencia inteira 2^10 calculada: " + pot)
-      println("2. Exponentiation by Squaring concluido com sucesso.")
+   println("1. Potencia inteira 2^10 calculada: " + pot)
+   println("2. Exponentiation by Squaring concluido com sucesso.")
 }

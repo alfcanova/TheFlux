@@ -7,12 +7,12 @@
 use ListStdLib
 
 program (ExampleOfIAGenerativaMixtureOfExperts) {
-      println("=== Algoritmo: Mixture of Experts ===")
-      mut as int64: gateExpert1 = 80
-      mut as int64: gateExpert2 = 20
-      mut as int64: outExpert1 = 45
-      mut as int64: outExpert2 = 10
-      mut as int64: moeOut = (gateExpert1 * outExpert1 + gateExpert2 * outExpert2) /i 100
-      println("1. Saida agregada do bloco MoE: " + moeOut)
-      println("Teste concluido com sucesso.")
+   println("=== Algoritmo: Mixture of Experts ===")
+   mut as int64: gateExpert1 = 80
+   mut as int64: gateExpert2 = 20
+   mut as int64: outExpert1 = 45
+   mut as int64: outExpert2 = 10
+   mut as int64: moeOut = (gateExpert1 * outExpert1 + gateExpert2 * outExpert2) /i 100
+   println("1. Saida agregada do bloco MoE: " + moeOut)
+   println("Teste concluido com sucesso.")
 }

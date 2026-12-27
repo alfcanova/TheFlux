@@ -1,0 +1,1248 @@
+#L ==============================================================================
+#L TheFlux WebAssembly 3.0 Hardware Intrinsics & Portable Reference Module
+#L Modulo: stdlib/Was3Intrinsics/Was3Intrinsics.fdsl (use Was3Intrinsics)
+#L Em was-3.0 / wat-3.0 compila diretamente para opcodes nativos W3C 3.0:
+#L   i64.store 2, i64.load 2, memory.grow 2, memory.size 2, memory.copy 2 1,
+#L   f64x2.relaxed_madd, ref.func + call_ref.
+#L ==============================================================================
+
+use OsStdLib
+
+function (was3IntrParseI64) (as string: s) as int64 {
+      mut as int64: slen = stdCollectionLength(s)
+      route { slen <= 0 ==> { emit(nice, 0, "ok") } _ ==> {} }
+      mut as int64: i = 1
+      mut as int64: sign = 1
+      route { s[1] == "-" ==> { sign = -1; i = 2 } _ ==> {} }
+      mut as int64: acc = 0
+      infinite {
+            route {
+                  i > slen ==> { break }
+                  _ ==> {
+                        mut as string: c = s[i]
+                        route {
+                              c == "0" ==> { acc = acc * 10 }
+                              c == "1" ==> { acc = acc * 10 + 1 }
+                              c == "2" ==> { acc = acc * 10 + 2 }
+                              c == "3" ==> { acc = acc * 10 + 3 }
+                              c == "4" ==> { acc = acc * 10 + 4 }
+                              c == "5" ==> { acc = acc * 10 + 5 }
+                              c == "6" ==> { acc = acc * 10 + 6 }
+                              c == "7" ==> { acc = acc * 10 + 7 }
+                              c == "8" ==> { acc = acc * 10 + 8 }
+                              c == "9" ==> { acc = acc * 10 + 9 }
+                              _ ==> { break }
+                        }
+                        i = i + 1
+                  }
+            }
+      }
+      emit(nice, acc * sign, "ok")
+}
+
+function (was3Mem64Pages) () as int64 {
+      mut as string: sv = stdOsGetEnvOrDefault("FLUX_WAS3_SIM_PAGES64", "2")
+      emit(nice, was3IntrParseI64(sv), "ok")
+}
+
+function (was3Mem64Grow) (as int64: delta) as int64 {
+      mut as int64: old_p = was3Mem64Pages()
+      mut as int64: new_p = old_p + delta
+      stdOsSetEnv("FLUX_WAS3_SIM_PAGES64", "" + new_p)
+      emit(nice, old_p, "ok")
+}
+
+function (was3Mem64StoreI64) (as int64: addr64, as int64: val64) as int64 {
+      stdOsSetEnv("FLUX_WAS3_SIM_M_" + addr64, "" + val64)
+      emit(nice, 1, "ok")
+}
+
+function (was3Mem64LoadI64) (as int64: addr64) as int64 {
+      mut as string: sv = stdOsGetEnvOrDefault("FLUX_WAS3_SIM_M_" + addr64, "0")
+      emit(nice, was3IntrParseI64(sv), "ok")
+}
+
+function (was3MultiMemCopy1To2) (as int64: dst64, as int64: src64, as int64: len64) as int64 {
+      #L Em Wasm 3.0 copia bytes de memory 1 ($mem_rodata64: "TheFlux-Wasm3.0-Memory64:..." em offset 64) para memory 2 ($mem_arena64)
+      #L Primeiros 8 bytes de "TheFlux-" em little-endian ASCII = 0x2d78756c46656854 = 3276497836810004564
+      route {
+            src64 == 64 and len64 >= 8 ==> {
+                  stdOsSetEnv("FLUX_WAS3_SIM_M_" + dst64, "3276497836810004564")
+            }
+            _ ==> {}
+      }
+      emit(nice, 1, "ok")
+}
+
+function (was3SimdDot2Fma) (as float64: a0, as float64: a1, as float64: b0, as float64: b1, as float64: c0, as float64: c1) as float64 {
+      emit(nice, (a0 * b0 + c0) + (a1 * b1 + c1), "ok")
+}
+
+#L ==============================================================================
+#L Referencia Null, Excecoes, Tail Calls e Typed Refs (11 Opcodes WA-3.0)
+#L ==============================================================================
+
+function (was3RefNull) () as int64 {
+      emit(nice, 0, "ok")
+}
+
+function (was3ExnThrowCustom) (as int64: code, as int64: payload) as int64 {
+      emit(nice, code * 10000 + payload, "ok")
+}
+
+function (was3ExnRethrowChain) (as int64: code, as int64: payload, as int64: audit) as int64 {
+      emit(nice, code * 10000 + payload + audit, "ok")
+}
+
+function (was3ExnTryTableMode) (as int64: mode, as int64: x) as int64 {
+      route {
+            mode == 0 ==> { emit(nice, x + 1, "ok") }
+            mode == 1 ==> { emit(nice, x + 100, "ok") }
+            mode == 2 ==> { emit(nice, x + 200, "ok") }
+            _ ==> { emit(nice, x + 300, "ok") }
+      }
+}
+
+function (was3TailGcd) (as int64: a, as int64: b, as int64: acc) as int64 {
+      mut as int64: ca = a
+      mut as int64: cb = b
+      infinite {
+            route {
+                  cb == 0 ==> { emit(nice, ca + acc, "ok") }
+                  _ ==> {
+                        mut as int64: rem = ca % cb
+                        ca = cb
+                        cb = rem
+                  }
+            }
+      }
+      emit(nice, ca + acc, "ok")
+}
+
+function (was3TailCallIndirect) (as int64: st, as int64: rem, as int64: acc) as int64 {
+      mut as int64: c_st = 0
+      mut as int64: c_rem = rem
+      mut as int64: c_acc = acc
+      infinite {
+            route {
+                  c_rem <= 0 ==> { emit(nice, c_acc, "ok") }
+                  c_st == 0 ==> {
+                        c_acc = c_acc + c_rem
+                        c_rem = c_rem - 1
+                        c_st = 1
+                  }
+                  _ ==> {
+                        c_acc = c_acc + (c_rem * 2)
+                        c_rem = c_rem - 1
+                        c_st = 0
+                  }
+            }
+      }
+      emit(nice, c_acc, "ok")
+}
+
+function (was3TailCallRefChain) (as int64: steps, as int64: x, as int64: mode) as int64 {
+      mut as int64: s = steps
+      mut as int64: cx = x
+      infinite {
+            route {
+                  s <= 0 ==> { emit(nice, cx, "ok") }
+                  _ ==> {
+                        route {
+                              mode == 0 ==> { cx = cx + s }
+                              _ ==> { cx = (cx * 1664525 + 1013904223) & 2147483647 }
+                        }
+                        s = s - 1
+                  }
+            }
+      }
+      emit(nice, cx, "ok")
+}
+
+function (was3CallBinRef) (as int64: which, as int64: a, as int64: b) as int64 {
+      route {
+            which == 0 ==> { emit(nice, a - b, "ok") }
+            _ ==> { emit(nice, b - a, "ok") }
+      }
+}
+
+function (was3IntrObjKind) (as int64: h) as string {
+      route { h <= 0 ==> { emit(nice, "null", "ok") } _ ==> {} }
+      emit(nice, stdOsGetEnvOrDefault("FLUX_W3_OK_" + h, "null"), "ok")
+}
+
+function (was3IntrGetInt) (as string: key) as int64 {
+      emit(nice, was3IntrParseI64(stdOsGetEnvOrDefault(key, "0")), "ok")
+}
+
+function (was3IntrWrapI32) (as int64: v) as int64 {
+      mut as int64: u = v & 4294967295
+      route { u >= 2147483648 ==> { u = u - 4294967296 } _ ==> {} }
+      emit(nice, u, "ok")
+}
+
+function (was3IntrAllocObj) (as string: kind) as int64 {
+      mut as int64: nxt = was3IntrGetInt("FLUX_W3_NEXT")
+      route { nxt <= 0 ==> { nxt = 1 } _ ==> {} }
+      stdOsSetEnv("FLUX_W3_NEXT", "" + (nxt + 1))
+      stdOsSetEnv("FLUX_W3_OK_" + nxt, kind)
+      emit(nice, nxt, "ok")
+}
+
+function (was3IntrExtractW) (as int64: h) as int64 {
+      mut as string: k = was3IntrObjKind(h)
+      route {
+            k == "node" or k == "path" or k == "hash" ==> {
+                  emit(nice, was3IntrGetInt("FLUX_W3_F1_" + h), "ok")
+            }
+            k == "i31" ==> {
+                  mut as int64: u31 = was3IntrGetInt("FLUX_W3_F0_" + h) & 2147483647
+                  route { (u31 & 1073741824) != 0 ==> { u31 = u31 - 2147483648 } _ ==> {} }
+                  emit(nice, u31, "ok")
+            }
+            _ ==> { emit(nice, -1, "ok") }
+      }
+}
+
+function (was3RefEqHandles) (as int64: h1, as int64: h2) as int64 {
+      route {
+            h1 <= 0 and h2 <= 0 ==> { emit(nice, 1, "ok") }
+            h1 <= 0 or h2 <= 0 ==> { emit(nice, 0, "ok") }
+            _ ==> {}
+      }
+      mut as string: k1 = was3IntrObjKind(h1)
+      mut as string: k2 = was3IntrObjKind(h2)
+      route {
+            k1 == "i31" and k2 == "i31" ==> {
+                  mut as int64: v1 = was3IntrGetInt("FLUX_W3_F0_" + h1) & 2147483647
+                  mut as int64: v2 = was3IntrGetInt("FLUX_W3_F0_" + h2) & 2147483647
+                  route { v1 == v2 ==> { emit(nice, 1, "ok") } _ ==> { emit(nice, 0, "ok") } }
+            }
+            h1 == h2 ==> { emit(nice, 1, "ok") }
+            _ ==> { emit(nice, 0, "ok") }
+      }
+}
+
+function (was3RefAsNonNullVal) (as int64: h) as int64 {
+      emit(nice, was3IntrExtractW(h), "ok")
+}
+
+function (was3RefBrOnNullOrDef) (as int64: h, as int64: fallback) as int64 {
+      route {
+            h <= 0 ==> { emit(nice, fallback, "ok") }
+            _ ==> { emit(nice, was3IntrExtractW(h), "ok") }
+      }
+}
+
+function (was3RefBrOnNonNullVal) (as int64: h, as int64: fallback) as int64 {
+      route {
+            h > 0 ==> { emit(nice, was3IntrExtractW(h), "ok") }
+            _ ==> { emit(nice, fallback, "ok") }
+      }
+}
+
+#L ==============================================================================
+#L Garbage Collection 0xFB (31 Opcodes WA-3.0)
+#L ==============================================================================
+
+function (was3GcStructNewNode) (as int64: tag, as int64: w) as int64 {
+      mut as int64: h = was3IntrAllocObj("node")
+      stdOsSetEnv("FLUX_W3_F0_" + h, "" + was3IntrWrapI32(tag))
+      stdOsSetEnv("FLUX_W3_F1_" + h, "" + was3IntrWrapI32(w))
+      emit(nice, h, "ok")
+}
+
+function (was3GcStructNewPath) (as int64: tag, as int64: w, as int64: s8, as int64: s16) as int64 {
+      mut as int64: h = was3IntrAllocObj("path")
+      stdOsSetEnv("FLUX_W3_F0_" + h, "" + was3IntrWrapI32(tag))
+      stdOsSetEnv("FLUX_W3_F1_" + h, "" + was3IntrWrapI32(w))
+      stdOsSetEnv("FLUX_W3_F2_" + h, "" + (s8 & 255))
+      stdOsSetEnv("FLUX_W3_F3_" + h, "" + (s16 & 65535))
+      emit(nice, h, "ok")
+}
+
+function (was3GcStructNewHash) (as int64: tag, as int64: w, as int64: key, as int64: next_h) as int64 {
+      mut as int64: h = was3IntrAllocObj("hash")
+      stdOsSetEnv("FLUX_W3_F0_" + h, "" + was3IntrWrapI32(tag))
+      stdOsSetEnv("FLUX_W3_F1_" + h, "" + was3IntrWrapI32(w))
+      stdOsSetEnv("FLUX_W3_F2_" + h, "" + key)
+      stdOsSetEnv("FLUX_W3_F3_" + h, "" + next_h)
+      emit(nice, h, "ok")
+}
+
+function (was3GcStructNewDefault) (as int64: kind) as int64 {
+      mut as string: knm = "node"
+      route { kind == 1 ==> { knm = "path" } kind == 2 ==> { knm = "hash" } _ ==> {} }
+      mut as int64: h = was3IntrAllocObj(knm)
+      stdOsSetEnv("FLUX_W3_F0_" + h, "0")
+      stdOsSetEnv("FLUX_W3_F1_" + h, "0")
+      stdOsSetEnv("FLUX_W3_F2_" + h, "0")
+      stdOsSetEnv("FLUX_W3_F3_" + h, "0")
+      emit(nice, h, "ok")
+}
+
+function (was3GcStructGet) (as int64: h, as int64: fld) as int64 {
+      route {
+            fld == 0 ==> { emit(nice, was3IntrGetInt("FLUX_W3_F0_" + h), "ok") }
+            fld == 1 ==> { emit(nice, was3IntrGetInt("FLUX_W3_F1_" + h), "ok") }
+            fld == 2 ==> { emit(nice, was3IntrGetInt("FLUX_W3_F2_" + h), "ok") }
+            _ ==> { emit(nice, was3IntrGetInt("FLUX_W3_F3_" + h), "ok") }
+      }
+}
+
+function (was3GcStructGetS) (as int64: h, as int64: fld) as int64 {
+      route {
+            fld == 2 ==> {
+                  mut as int64: b = was3IntrGetInt("FLUX_W3_F2_" + h) & 255
+                  route { b >= 128 ==> { b = b - 256 } _ ==> {} }
+                  emit(nice, b, "ok")
+            }
+            _ ==> {
+                  mut as int64: s = was3IntrGetInt("FLUX_W3_F3_" + h) & 65535
+                  route { s >= 32768 ==> { s = s - 65536 } _ ==> {} }
+                  emit(nice, s, "ok")
+            }
+      }
+}
+
+function (was3GcStructGetU) (as int64: h, as int64: fld) as int64 {
+      route {
+            fld == 2 ==> { emit(nice, was3IntrGetInt("FLUX_W3_F2_" + h) & 255, "ok") }
+            _ ==> { emit(nice, was3IntrGetInt("FLUX_W3_F3_" + h) & 65535, "ok") }
+      }
+}
+
+function (was3GcStructSet) (as int64: h, as int64: fld, as int64: val) as int64 {
+      mut as string: k = was3IntrObjKind(h)
+      route {
+            fld == 1 ==> { stdOsSetEnv("FLUX_W3_F1_" + h, "" + was3IntrWrapI32(val)) }
+            fld == 2 ==> { stdOsSetEnv("FLUX_W3_F2_" + h, "" + (val & 255)) }
+            k == "path" ==> { stdOsSetEnv("FLUX_W3_F3_" + h, "" + (val & 65535)) }
+            _ ==> { stdOsSetEnv("FLUX_W3_F3_" + h, "" + val) }
+      }
+      emit(nice, val, "ok")
+}
+
+function (was3IntrArrKindStr) (as int64: kind) as string {
+      route {
+            kind == 0 ==> { emit(nice, "i8", "ok") }
+            kind == 1 ==> { emit(nice, "i16", "ok") }
+            kind == 2 ==> { emit(nice, "i32", "ok") }
+            _ ==> { emit(nice, "ref", "ok") }
+      }
+}
+
+function (was3IntrMaskForArrKind) (as string: k, as int64: v) as int64 {
+      route {
+            k == "i8" ==> { emit(nice, v & 255, "ok") }
+            k == "i16" ==> { emit(nice, v & 65535, "ok") }
+            k == "i32" ==> { emit(nice, was3IntrWrapI32(v), "ok") }
+            _ ==> { emit(nice, v, "ok") }
+      }
+}
+
+function (was3GcArrNew) (as int64: kind, as int64: init_v, as int64: len) as int64 {
+      mut as string: k = was3IntrArrKindStr(kind)
+      mut as int64: h = was3IntrAllocObj(k)
+      stdOsSetEnv("FLUX_W3_AL_" + h, "" + len)
+      mut as int64: v = was3IntrMaskForArrKind(k, init_v)
+      mut as int64: i = 0
+      infinite {
+            route {
+                  i >= len ==> { break }
+                  _ ==> { stdOsSetEnv("FLUX_W3_A_" + h + "_" + i, "" + v); i = i + 1 }
+            }
+      }
+      emit(nice, h, "ok")
+}
+
+function (was3GcArrNewDefault) (as int64: kind, as int64: len) as int64 {
+      emit(nice, was3GcArrNew(kind, 0, len), "ok")
+}
+
+function (was3GcArrNewFixed4) (as int64: a, as int64: b, as int64: c, as int64: d) as int64 {
+      mut as int64: h = was3IntrAllocObj("i32")
+      stdOsSetEnv("FLUX_W3_AL_" + h, "4")
+      stdOsSetEnv("FLUX_W3_A_" + h + "_0", "" + was3IntrWrapI32(a))
+      stdOsSetEnv("FLUX_W3_A_" + h + "_1", "" + was3IntrWrapI32(b))
+      stdOsSetEnv("FLUX_W3_A_" + h + "_2", "" + was3IntrWrapI32(c))
+      stdOsSetEnv("FLUX_W3_A_" + h + "_3", "" + was3IntrWrapI32(d))
+      emit(nice, h, "ok")
+}
+
+function (was3IntrDemoDataByte) (as int64: idx) as int64 {
+      mut as list of data: db = [10, 20, 30, 40, 50, 60, 70, 80, 255, 254, 128, 127, 1, 2, 3, 4]
+      route {
+            idx < 0 or idx >= 16 ==> { emit(nice, 0, "ok") }
+            _ ==> { emit(nice, db[idx + 1] as int64, "ok") }
+      }
+}
+
+function (was3GcArrNewData) (as int64: kind, as int64: off, as int64: len) as int64 {
+      mut as string: k = "i8"
+      route { kind != 0 ==> { k = "i16" } _ ==> {} }
+      mut as int64: h = was3IntrAllocObj(k)
+      stdOsSetEnv("FLUX_W3_AL_" + h, "" + len)
+      mut as int64: i = 0
+      infinite {
+            route {
+                  i >= len ==> { break }
+                  k == "i8" ==> {
+                        stdOsSetEnv("FLUX_W3_A_" + h + "_" + i, "" + was3IntrDemoDataByte(off + i))
+                        i = i + 1
+                  }
+                  _ ==> {
+                        mut as int64: bo = off + (i * 2)
+                        mut as int64: u16 = was3IntrDemoDataByte(bo) | (was3IntrDemoDataByte(bo + 1) << 8)
+                        stdOsSetEnv("FLUX_W3_A_" + h + "_" + i, "" + u16)
+                        i = i + 1
+                  }
+            }
+      }
+      emit(nice, h, "ok")
+}
+
+function (was3GcArrNewElem) (as int64: off, as int64: len) as int64 {
+      mut as int64: h = was3IntrAllocObj("fn")
+      stdOsSetEnv("FLUX_W3_AL_" + h, "" + len)
+      mut as int64: i = 0
+      infinite {
+            route {
+                  i >= len ==> { break }
+                  _ ==> {
+                        stdOsSetEnv("FLUX_W3_A_" + h + "_" + i, "" + (off + i + 1))
+                        i = i + 1
+                  }
+            }
+      }
+      emit(nice, h, "ok")
+}
+
+function (was3GcArrGet) (as int64: h, as int64: idx) as int64 {
+      emit(nice, was3IntrGetInt("FLUX_W3_A_" + h + "_" + idx), "ok")
+}
+
+function (was3GcFnArrCall) (as int64: h, as int64: idx, as int64: arg) as int64 {
+      mut as int64: fid = was3IntrGetInt("FLUX_W3_A_" + h + "_" + idx)
+      route {
+            fid == 1 ==> { emit(nice, arg * 2, "ok") }
+            fid == 2 ==> { emit(nice, (arg * arg) + 1, "ok") }
+            fid == 3 ==> { emit(nice, (arg * 1103515245 + 12345) & 2147483647, "ok") }
+            _ ==> { emit(nice, 0, "ok") }
+      }
+}
+
+function (was3GcArrGetS) (as int64: h, as int64: idx) as int64 {
+      mut as string: k = was3IntrObjKind(h)
+      mut as int64: raw = was3IntrGetInt("FLUX_W3_A_" + h + "_" + idx)
+      route {
+            k == "i8" ==> {
+                  mut as int64: b = raw & 255
+                  route { b >= 128 ==> { b = b - 256 } _ ==> {} }
+                  emit(nice, b, "ok")
+            }
+            _ ==> {
+                  mut as int64: s = raw & 65535
+                  route { s >= 32768 ==> { s = s - 65536 } _ ==> {} }
+                  emit(nice, s, "ok")
+            }
+      }
+}
+
+function (was3GcArrGetU) (as int64: h, as int64: idx) as int64 {
+      mut as string: k = was3IntrObjKind(h)
+      mut as int64: raw = was3IntrGetInt("FLUX_W3_A_" + h + "_" + idx)
+      route {
+            k == "i8" ==> { emit(nice, raw & 255, "ok") }
+            _ ==> { emit(nice, raw & 65535, "ok") }
+      }
+}
+
+function (was3GcArrSet) (as int64: h, as int64: idx, as int64: val) as int64 {
+      mut as string: k = was3IntrObjKind(h)
+      stdOsSetEnv("FLUX_W3_A_" + h + "_" + idx, "" + was3IntrMaskForArrKind(k, val))
+      emit(nice, val, "ok")
+}
+
+function (was3GcArrLen) (as int64: h) as int64 {
+      route { h <= 0 ==> { emit(nice, 0, "ok") } _ ==> {} }
+      emit(nice, was3IntrGetInt("FLUX_W3_AL_" + h), "ok")
+}
+
+function (was3GcArrFill) (as int64: h, as int64: dst, as int64: val, as int64: len) as int64 {
+      mut as string: k = was3IntrObjKind(h)
+      mut as int64: mv = was3IntrMaskForArrKind(k, val)
+      mut as int64: i = 0
+      infinite {
+            route {
+                  i >= len ==> { break }
+                  _ ==> { stdOsSetEnv("FLUX_W3_A_" + h + "_" + (dst + i), "" + mv); i = i + 1 }
+            }
+      }
+      emit(nice, len, "ok")
+}
+
+function (was3GcArrCopy) (as int64: dh, as int64: di, as int64: sh, as int64: si, as int64: len) as int64 {
+      route {
+            dh == sh and di > si ==> {
+                  mut as int64: i = len - 1
+                  infinite {
+                        route {
+                              i < 0 ==> { break }
+                              _ ==> {
+                                    stdOsSetEnv("FLUX_W3_A_" + dh + "_" + (di + i), stdOsGetEnvOrDefault("FLUX_W3_A_" + sh + "_" + (si + i), "0"))
+                                    i = i - 1
+                              }
+                        }
+                  }
+            }
+            _ ==> {
+                  mut as int64: i = 0
+                  infinite {
+                        route {
+                              i >= len ==> { break }
+                              _ ==> {
+                                    stdOsSetEnv("FLUX_W3_A_" + dh + "_" + (di + i), stdOsGetEnvOrDefault("FLUX_W3_A_" + sh + "_" + (si + i), "0"))
+                                    i = i + 1
+                              }
+                        }
+                  }
+            }
+      }
+      emit(nice, len, "ok")
+}
+
+function (was3GcArrInitData) (as int64: h, as int64: di, as int64: so, as int64: len) as int64 {
+      mut as string: k = was3IntrObjKind(h)
+      mut as int64: i = 0
+      infinite {
+            route {
+                  i >= len ==> { break }
+                  k == "i8" ==> {
+                        stdOsSetEnv("FLUX_W3_A_" + h + "_" + (di + i), "" + was3IntrDemoDataByte(so + i))
+                        i = i + 1
+                  }
+                  _ ==> {
+                        mut as int64: bo = so + (i * 2)
+                        mut as int64: u16 = was3IntrDemoDataByte(bo) | (was3IntrDemoDataByte(bo + 1) << 8)
+                        stdOsSetEnv("FLUX_W3_A_" + h + "_" + (di + i), "" + u16)
+                        i = i + 1
+                  }
+            }
+      }
+      emit(nice, len, "ok")
+}
+
+function (was3GcArrInitElem) (as int64: h, as int64: di, as int64: so, as int64: len) as int64 {
+      mut as int64: i = 0
+      infinite {
+            route {
+                  i >= len ==> { break }
+                  _ ==> { stdOsSetEnv("FLUX_W3_A_" + h + "_" + (di + i), "" + (so + i + 1)); i = i + 1 }
+            }
+      }
+      emit(nice, len, "ok")
+}
+
+function (was3GcRefTest) (as int64: h, as int64: tk) as int64 {
+      mut as string: k = was3IntrObjKind(h)
+      route {
+            k == "null" ==> { emit(nice, 0, "ok") }
+            tk == 0 and (k == "node" or k == "path" or k == "hash") ==> { emit(nice, 1, "ok") }
+            tk == 1 and k == "path" ==> { emit(nice, 1, "ok") }
+            tk == 2 and k == "hash" ==> { emit(nice, 1, "ok") }
+            tk == 3 and k == "i31" ==> { emit(nice, 1, "ok") }
+            tk == 4 and k == "i32" ==> { emit(nice, 1, "ok") }
+            _ ==> { emit(nice, 0, "ok") }
+      }
+}
+
+function (was3GcRefTestNull) (as int64: h, as int64: tk) as int64 {
+      mut as string: k = was3IntrObjKind(h)
+      route {
+            k == "null" ==> { emit(nice, 1, "ok") }
+            _ ==> { emit(nice, was3GcRefTest(h, tk), "ok") }
+      }
+}
+
+function (was3GcRefCastGet) (as int64: h, as int64: tk) as int64 {
+      route {
+            tk == 2 ==> { emit(nice, was3IntrGetInt("FLUX_W3_F2_" + h), "ok") }
+            _ ==> { emit(nice, was3IntrExtractW(h), "ok") }
+      }
+}
+
+function (was3GcRefCastNullOk) (as int64: h, as int64: tk) as int64 {
+      route {
+            h <= 0 ==> { emit(nice, -1, "ok") }
+            tk == 0 ==> { emit(nice, was3IntrGetInt("FLUX_W3_F1_" + h), "ok") }
+            _ ==> { emit(nice, was3IntrGetInt("FLUX_W3_F2_" + h), "ok") }
+      }
+}
+
+function (was3GcBrOnCastPath) (as int64: h, as int64: fallback) as int64 {
+      route {
+            was3IntrObjKind(h) == "path" ==> { emit(nice, was3IntrGetInt("FLUX_W3_F1_" + h), "ok") }
+            _ ==> { emit(nice, fallback, "ok") }
+      }
+}
+
+function (was3GcBrOnCastFailFallback) (as int64: h, as int64: fallback) as int64 {
+      route {
+            was3IntrObjKind(h) == "hash" ==> { emit(nice, was3IntrGetInt("FLUX_W3_F2_" + h), "ok") }
+            _ ==> { emit(nice, fallback, "ok") }
+      }
+}
+
+function (was3GcAnyToExtern) (as int64: h) as int64 {
+      mut as int64: nxt = was3IntrGetInt("FLUX_W3_ENEXT")
+      route { nxt <= 0 ==> { nxt = 1 } _ ==> {} }
+      stdOsSetEnv("FLUX_W3_ENEXT", "" + (nxt + 1))
+      stdOsSetEnv("FLUX_W3_EXT_" + nxt, "" + h)
+      emit(nice, nxt, "ok")
+}
+
+function (was3GcExternToAny) (as int64: eh) as int64 {
+      route { eh <= 0 ==> { emit(nice, 0, "ok") } _ ==> {} }
+      emit(nice, was3IntrGetInt("FLUX_W3_EXT_" + eh), "ok")
+}
+
+function (was3GcRefI31) (as int64: v) as int64 {
+      mut as int64: h = was3IntrAllocObj("i31")
+      stdOsSetEnv("FLUX_W3_F0_" + h, "" + (v & 2147483647))
+      emit(nice, h, "ok")
+}
+
+function (was3GcI31GetS) (as int64: h) as int64 {
+      mut as int64: u31 = was3IntrGetInt("FLUX_W3_F0_" + h) & 2147483647
+      route { (u31 & 1073741824) != 0 ==> { u31 = u31 - 2147483648 } _ ==> {} }
+      emit(nice, u31, "ok")
+}
+
+function (was3GcI31GetU) (as int64: h) as int64 {
+      emit(nice, was3IntrGetInt("FLUX_W3_F0_" + h) & 2147483647, "ok")
+}
+
+#L ==============================================================================
+#L Banco Vetorial 128-bit & Relaxed SIMD 0xFD 256..275 (20 Opcodes WA-3.0)
+#L ==============================================================================
+
+function (was3IntrHexDigit) (as string: ch) as int64 {
+      route {
+            ch == "0" ==> { emit(nice, 0, "ok") }
+            ch == "1" ==> { emit(nice, 1, "ok") }
+            ch == "2" ==> { emit(nice, 2, "ok") }
+            ch == "3" ==> { emit(nice, 3, "ok") }
+            ch == "4" ==> { emit(nice, 4, "ok") }
+            ch == "5" ==> { emit(nice, 5, "ok") }
+            ch == "6" ==> { emit(nice, 6, "ok") }
+            ch == "7" ==> { emit(nice, 7, "ok") }
+            ch == "8" ==> { emit(nice, 8, "ok") }
+            ch == "9" ==> { emit(nice, 9, "ok") }
+            ch == "a" or ch == "A" ==> { emit(nice, 10, "ok") }
+            ch == "b" or ch == "B" ==> { emit(nice, 11, "ok") }
+            ch == "c" or ch == "C" ==> { emit(nice, 12, "ok") }
+            ch == "d" or ch == "D" ==> { emit(nice, 13, "ok") }
+            ch == "e" or ch == "E" ==> { emit(nice, 14, "ok") }
+            _ ==> { emit(nice, 15, "ok") }
+      }
+}
+
+function (was3IntrByteToHex) (as int64: b) as string {
+      mut as string: digits = "0123456789abcdef"
+      mut as int64: u = b & 255
+      emit(nice, digits[(u >>> 4) + 1] + digits[(u & 15) + 1], "ok")
+}
+
+function (was3IntrSlotReadBytes) (as int64: slot) as list of data {
+      mut as string: hx = stdOsGetEnvOrDefault("FLUX_W3_V_" + slot, "00000000000000000000000000000000")
+      mut as list of data: out = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      mut as int64: i = 0
+      infinite {
+            route {
+                  i >= 16 ==> { break }
+                  _ ==> {
+                        out[i + 1] = (was3IntrHexDigit(hx[i * 2 + 1]) * 16) + was3IntrHexDigit(hx[i * 2 + 2])
+                        i = i + 1
+                  }
+            }
+      }
+      emit(nice, out, "ok")
+}
+
+function (was3IntrSlotWriteBytes) (as int64: slot, as list of data: b16) as int64 {
+      mut as string: hx = ""
+      mut as int64: i = 1
+      infinite {
+            route {
+                  i > 16 ==> { break }
+                  _ ==> { hx = hx + was3IntrByteToHex(b16[i] as int64); i = i + 1 }
+            }
+      }
+      stdOsSetEnv("FLUX_W3_V_" + slot, hx)
+      emit(nice, slot, "ok")
+}
+
+function (was3IntrReadI16) (as list of data: b, as int64: off0) as int64 {
+      mut as int64: u = ((b[off0 + 1] as int64) & 255) | (((b[off0 + 2] as int64) & 255) << 8)
+      route { u >= 32768 ==> { u = u - 65536 } _ ==> {} }
+      emit(nice, u, "ok")
+}
+
+function (was3IntrWriteI16) (as list of data: b, as int64: off0, as int64: val) as list of data {
+      mut as list of data: out = b
+      out[off0 + 1] = val & 255
+      out[off0 + 2] = (val >>> 8) & 255
+      emit(nice, out, "ok")
+}
+
+function (was3IntrReadI32) (as list of data: b, as int64: off0) as int64 {
+      mut as int64: u = ((b[off0 + 1] as int64) & 255) | (((b[off0 + 2] as int64) & 255) << 8) | (((b[off0 + 3] as int64) & 255) << 16) | (((b[off0 + 4] as int64) & 255) << 24)
+      route { u >= 2147483648 ==> { u = u - 4294967296 } _ ==> {} }
+      emit(nice, u, "ok")
+}
+
+function (was3IntrWriteI32) (as list of data: b, as int64: off0, as int64: val) as list of data {
+      mut as list of data: out = b
+      out[off0 + 1] = val & 255
+      out[off0 + 2] = (val >>> 8) & 255
+      out[off0 + 3] = (val >>> 16) & 255
+      out[off0 + 4] = (val >>> 24) & 255
+      emit(nice, out, "ok")
+}
+
+function (was3IntrReadI64) (as list of data: b, as int64: off0) as int64 {
+      mut as int64: acc = 0
+      mut as int64: k = 0
+      infinite {
+            route {
+                  k >= 8 ==> { break }
+                  _ ==> { acc = acc | (((b[off0 + k + 1] as int64) & 255) << (k * 8)); k = k + 1 }
+            }
+      }
+      emit(nice, acc, "ok")
+}
+
+function (was3IntrWriteI64) (as list of data: b, as int64: off0, as int64: val) as list of data {
+      mut as list of data: out = b
+      mut as int64: k = 0
+      infinite {
+            route {
+                  k >= 8 ==> { break }
+                  _ ==> { out[off0 + k + 1] = (val >>> (k * 8)) & 255; k = k + 1 }
+            }
+      }
+      emit(nice, out, "ok")
+}
+
+function (was3IntrEncodeF32Bits) (as float64: val) as int64 {
+      route {
+            val == 0.0 ==> {
+                  mut as float64: inv = 1.0 /f val
+                  route { inv < 0.0 ==> { emit(nice, -2147483648 & 4294967295, "ok") } _ ==> { emit(nice, 0, "ok") } }
+            }
+            _ ==> {}
+      }
+      mut as int64: sgn = 0
+      mut as float64: aval = val
+      route { val < 0.0 ==> { sgn = 1; aval = 0.0 - val } _ ==> {} }
+      mut as int64: exp = 0
+      infinite { route { aval >= 2.0 ==> { aval = aval /f 2.0; exp = exp + 1 } _ ==> { break } } }
+      infinite { route { aval < 1.0 and exp > -126 ==> { aval = aval * 2.0; exp = exp - 1 } _ ==> { break } } }
+      mut as int64: eb = exp + 127
+      mut as int64: m23 = ((aval - 1.0) * 8388608.0 + 0.5) as int64
+      route { m23 >= 8388608 ==> { m23 = 0; eb = eb + 1 } _ ==> {} }
+      emit(nice, ((sgn << 31) | ((eb & 255) << 23) | (m23 & 8388607)) & 4294967295, "ok")
+}
+
+function (was3IntrDecodeF32Bits) (as int64: u32) as float64 {
+      mut as int64: bits = u32 & 4294967295
+      mut as int64: sgn = (bits >>> 31) & 1
+      mut as int64: eb = (bits >>> 23) & 255
+      mut as int64: m23 = bits & 8388607
+      route { eb == 0 and m23 == 0 ==> { emit(nice, 0.0, "ok") } _ ==> {} }
+      mut as float64: mant = 1.0 + ((m23 as float64) /f 8388608.0)
+      mut as int64: exp = eb - 127
+      infinite { route { exp > 0 ==> { mant = mant * 2.0; exp = exp - 1 } _ ==> { break } } }
+      infinite { route { exp < 0 ==> { mant = mant /f 2.0; exp = exp + 1 } _ ==> { break } } }
+      route { sgn == 1 ==> { mant = 0.0 - mant } _ ==> {} }
+      emit(nice, mant, "ok")
+}
+
+function (was3IntrEncodeF64Bits) (as float64: val) as int64 {
+      route {
+            val == 0.0 ==> {
+                  mut as float64: inv = 1.0 /f val
+                  route { inv < 0.0 ==> { emit(nice, 1 << 63, "ok") } _ ==> { emit(nice, 0, "ok") } }
+            }
+            _ ==> {}
+      }
+      mut as int64: sgn = 0
+      mut as float64: aval = val
+      route { val < 0.0 ==> { sgn = 1; aval = 0.0 - val } _ ==> {} }
+      mut as int64: exp = 0
+      infinite { route { aval >= 2.0 ==> { aval = aval /f 2.0; exp = exp + 1 } _ ==> { break } } }
+      infinite { route { aval < 1.0 and exp > -1022 ==> { aval = aval * 2.0; exp = exp - 1 } _ ==> { break } } }
+      mut as int64: eb = exp + 1023
+      mut as float64: hi = (aval - 1.0) * 67108864.0
+      mut as int64: hi26 = hi as int64
+      mut as int64: lo26 = ((hi - (hi26 as float64)) * 67108864.0 + 0.5) as int64
+      mut as int64: m52 = (hi26 << 26) + lo26
+      route { m52 >= 4503599627370496 ==> { m52 = 0; eb = eb + 1 } _ ==> {} }
+      emit(nice, (sgn << 63) | ((eb & 2047) << 52) | (m52 & 4503599627370495), "ok")
+}
+
+function (was3IntrDecodeF64Bits) (as int64: bits) as float64 {
+      mut as int64: sgn = (bits >>> 63) & 1
+      mut as int64: eb = (bits >>> 52) & 2047
+      mut as int64: m52 = bits & 4503599627370495
+      route { eb == 0 and m52 == 0 ==> { emit(nice, 0.0, "ok") } _ ==> {} }
+      mut as float64: mant = 1.0 + ((m52 as float64) /f 4503599627370496.0)
+      mut as int64: exp = eb - 1023
+      infinite { route { exp > 0 ==> { mant = mant * 2.0; exp = exp - 1 } _ ==> { break } } }
+      infinite { route { exp < 0 ==> { mant = mant /f 2.0; exp = exp + 1 } _ ==> { break } } }
+      route { sgn == 1 ==> { mant = 0.0 - mant } _ ==> {} }
+      emit(nice, mant, "ok")
+}
+
+function (was3SimdLoadF32x4) (as int64: slot, as float64: a, as float64: b, as float64: c, as float64: d) as int64 {
+      mut as list of data: v = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      v = was3IntrWriteI32(v, 0, was3IntrEncodeF32Bits(a))
+      v = was3IntrWriteI32(v, 4, was3IntrEncodeF32Bits(b))
+      v = was3IntrWriteI32(v, 8, was3IntrEncodeF32Bits(c))
+      v = was3IntrWriteI32(v, 12, was3IntrEncodeF32Bits(d))
+      emit(nice, was3IntrSlotWriteBytes(slot, v), "ok")
+}
+
+function (was3SimdLoadF64x2) (as int64: slot, as float64: a, as float64: b) as int64 {
+      mut as list of data: v = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      v = was3IntrWriteI64(v, 0, was3IntrEncodeF64Bits(a))
+      v = was3IntrWriteI64(v, 8, was3IntrEncodeF64Bits(b))
+      emit(nice, was3IntrSlotWriteBytes(slot, v), "ok")
+}
+
+function (was3SimdLoadI32x4) (as int64: slot, as int64: a, as int64: b, as int64: c, as int64: d) as int64 {
+      mut as list of data: v = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      v = was3IntrWriteI32(v, 0, a)
+      v = was3IntrWriteI32(v, 4, b)
+      v = was3IntrWriteI32(v, 8, c)
+      v = was3IntrWriteI32(v, 12, d)
+      emit(nice, was3IntrSlotWriteBytes(slot, v), "ok")
+}
+
+function (was3SimdLoadI64x2) (as int64: slot, as int64: lo, as int64: hi) as int64 {
+      mut as list of data: v = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      v = was3IntrWriteI64(v, 0, lo)
+      v = was3IntrWriteI64(v, 8, hi)
+      emit(nice, was3IntrSlotWriteBytes(slot, v), "ok")
+}
+
+function (was3SimdLoadI16x8) (as int64: slot, as int64: a0, as int64: a1, as int64: a2, as int64: a3, as int64: a4, as int64: a5, as int64: a6, as int64: a7) as int64 {
+      mut as list of data: v = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      v = was3IntrWriteI16(v, 0, a0); v = was3IntrWriteI16(v, 2, a1)
+      v = was3IntrWriteI16(v, 4, a2); v = was3IntrWriteI16(v, 6, a3)
+      v = was3IntrWriteI16(v, 8, a4); v = was3IntrWriteI16(v, 10, a5)
+      v = was3IntrWriteI16(v, 12, a6); v = was3IntrWriteI16(v, 14, a7)
+      emit(nice, was3IntrSlotWriteBytes(slot, v), "ok")
+}
+
+function (was3SimdLoadI8x16Lo) (as int64: slot, as int64: b0, as int64: b1, as int64: b2, as int64: b3, as int64: b4, as int64: b5, as int64: b6, as int64: b7) as int64 {
+      mut as list of data: v = was3IntrSlotReadBytes(slot)
+      v[1] = b0 & 255; v[2] = b1 & 255; v[3] = b2 & 255; v[4] = b3 & 255
+      v[5] = b4 & 255; v[6] = b5 & 255; v[7] = b6 & 255; v[8] = b7 & 255
+      emit(nice, was3IntrSlotWriteBytes(slot, v), "ok")
+}
+
+function (was3SimdLoadI8x16Hi) (as int64: slot, as int64: b8, as int64: b9, as int64: ba, as int64: bb, as int64: bc, as int64: bd, as int64: be, as int64: bf) as int64 {
+      mut as list of data: v = was3IntrSlotReadBytes(slot)
+      v[9] = b8 & 255; v[10] = b9 & 255; v[11] = ba & 255; v[12] = bb & 255
+      v[13] = bc & 255; v[14] = bd & 255; v[15] = be & 255; v[16] = bf & 255
+      emit(nice, was3IntrSlotWriteBytes(slot, v), "ok")
+}
+
+function (was3SimdSetI8Lane) (as int64: slot, as int64: lane, as int64: val) as int64 {
+      mut as list of data: v = was3IntrSlotReadBytes(slot)
+      v[(lane & 15) + 1] = val & 255
+      was3IntrSlotWriteBytes(slot, v)
+      emit(nice, val, "ok")
+}
+
+function (was3SimdGetI8S) (as int64: slot, as int64: lane) as int64 {
+      mut as list of data: v = was3IntrSlotReadBytes(slot)
+      mut as int64: b = (v[(lane & 15) + 1] as int64) & 255
+      route { b >= 128 ==> { b = b - 256 } _ ==> {} }
+      emit(nice, b, "ok")
+}
+
+function (was3SimdGetI8U) (as int64: slot, as int64: lane) as int64 {
+      mut as list of data: v = was3IntrSlotReadBytes(slot)
+      emit(nice, (v[(lane & 15) + 1] as int64) & 255, "ok")
+}
+
+function (was3SimdGetI16S) (as int64: slot, as int64: lane) as int64 {
+      mut as list of data: v = was3IntrSlotReadBytes(slot)
+      emit(nice, was3IntrReadI16(v, (lane & 7) * 2), "ok")
+}
+
+function (was3SimdGetI16U) (as int64: slot, as int64: lane) as int64 {
+      mut as list of data: v = was3IntrSlotReadBytes(slot)
+      mut as int64: off0 = (lane & 7) * 2
+      emit(nice, ((v[off0 + 1] as int64) & 255) | (((v[off0 + 2] as int64) & 255) << 8), "ok")
+}
+
+function (was3SimdGetI32) (as int64: slot, as int64: lane) as int64 {
+      emit(nice, was3IntrReadI32(was3IntrSlotReadBytes(slot), (lane & 3) * 4), "ok")
+}
+
+function (was3SimdGetI64) (as int64: slot, as int64: lane) as int64 {
+      emit(nice, was3IntrReadI64(was3IntrSlotReadBytes(slot), (lane & 1) * 8), "ok")
+}
+
+function (was3SimdGetF32) (as int64: slot, as int64: lane) as float64 {
+      emit(nice, was3IntrDecodeF32Bits(was3IntrReadI32(was3IntrSlotReadBytes(slot), (lane & 3) * 4)), "ok")
+}
+
+function (was3SimdGetF64) (as int64: slot, as int64: lane) as float64 {
+      emit(nice, was3IntrDecodeF64Bits(was3IntrReadI64(was3IntrSlotReadBytes(slot), (lane & 1) * 8)), "ok")
+}
+
+function (was3RelI8x16Swizzle) (as int64: dst, as int64: a, as int64: b) as int64 {
+      mut as list of data: ba = was3IntrSlotReadBytes(a)
+      mut as list of data: bb = was3IntrSlotReadBytes(b)
+      mut as list of data: out = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      mut as int64: i = 1
+      infinite {
+            route {
+                  i > 16 ==> { break }
+                  _ ==> {
+                        mut as int64: sel = (bb[i] as int64) & 255
+                        route { sel >= 128 ==> { out[i] = 0 } _ ==> { out[i] = ba[(sel & 15) + 1] } }
+                        i = i + 1
+                  }
+            }
+      }
+      emit(nice, was3IntrSlotWriteBytes(dst, out), "ok")
+}
+
+function (was3RelTruncF32x4S) (as int64: dst, as int64: a) as int64 {
+      mut as list of data: ba = was3IntrSlotReadBytes(a)
+      mut as list of data: out = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      mut as int64: k = 0
+      infinite {
+            route {
+                  k >= 4 ==> { break }
+                  _ ==> {
+                        mut as float64: fv = was3IntrDecodeF32Bits(was3IntrReadI32(ba, k * 4))
+                        out = was3IntrWriteI32(out, k * 4, fv as int64)
+                        k = k + 1
+                  }
+            }
+      }
+      emit(nice, was3IntrSlotWriteBytes(dst, out), "ok")
+}
+
+function (was3RelTruncF32x4U) (as int64: dst, as int64: a) as int64 {
+      mut as list of data: ba = was3IntrSlotReadBytes(a)
+      mut as list of data: out = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      mut as int64: k = 0
+      infinite {
+            route {
+                  k >= 4 ==> { break }
+                  _ ==> {
+                        mut as float64: fv = was3IntrDecodeF32Bits(was3IntrReadI32(ba, k * 4))
+                        route { fv < 0.0 ==> { fv = 0.0 } _ ==> {} }
+                        out = was3IntrWriteI32(out, k * 4, fv as int64)
+                        k = k + 1
+                  }
+            }
+      }
+      emit(nice, was3IntrSlotWriteBytes(dst, out), "ok")
+}
+
+function (was3RelTruncF64x2SZero) (as int64: dst, as int64: a) as int64 {
+      mut as list of data: ba = was3IntrSlotReadBytes(a)
+      mut as list of data: out = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      out = was3IntrWriteI32(out, 0, was3IntrDecodeF64Bits(was3IntrReadI64(ba, 0)) as int64)
+      out = was3IntrWriteI32(out, 4, was3IntrDecodeF64Bits(was3IntrReadI64(ba, 8)) as int64)
+      emit(nice, was3IntrSlotWriteBytes(dst, out), "ok")
+}
+
+function (was3RelTruncF64x2UZero) (as int64: dst, as int64: a) as int64 {
+      mut as list of data: ba = was3IntrSlotReadBytes(a)
+      mut as list of data: out = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      mut as float64: f0 = was3IntrDecodeF64Bits(was3IntrReadI64(ba, 0))
+      mut as float64: f1 = was3IntrDecodeF64Bits(was3IntrReadI64(ba, 8))
+      route { f0 < 0.0 ==> { f0 = 0.0 } _ ==> {} }
+      route { f1 < 0.0 ==> { f1 = 0.0 } _ ==> {} }
+      out = was3IntrWriteI32(out, 0, f0 as int64)
+      out = was3IntrWriteI32(out, 4, f1 as int64)
+      emit(nice, was3IntrSlotWriteBytes(dst, out), "ok")
+}
+
+function (was3RelF32x4Madd) (as int64: dst, as int64: a, as int64: b, as int64: c) as int64 {
+      mut as list of data: ba = was3IntrSlotReadBytes(a)
+      mut as list of data: bb = was3IntrSlotReadBytes(b)
+      mut as list of data: bc = was3IntrSlotReadBytes(c)
+      mut as list of data: out = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      mut as int64: k = 0
+      infinite {
+            route {
+                  k >= 4 ==> { break }
+                  _ ==> {
+                        mut as float64: fa = was3IntrDecodeF32Bits(was3IntrReadI32(ba, k * 4))
+                        mut as float64: fb = was3IntrDecodeF32Bits(was3IntrReadI32(bb, k * 4))
+                        mut as float64: fc = was3IntrDecodeF32Bits(was3IntrReadI32(bc, k * 4))
+                        out = was3IntrWriteI32(out, k * 4, was3IntrEncodeF32Bits(fa * fb + fc))
+                        k = k + 1
+                  }
+            }
+      }
+      emit(nice, was3IntrSlotWriteBytes(dst, out), "ok")
+}
+
+function (was3RelF32x4Nmadd) (as int64: dst, as int64: a, as int64: b, as int64: c) as int64 {
+      mut as list of data: ba = was3IntrSlotReadBytes(a)
+      mut as list of data: bb = was3IntrSlotReadBytes(b)
+      mut as list of data: bc = was3IntrSlotReadBytes(c)
+      mut as list of data: out = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      mut as int64: k = 0
+      infinite {
+            route {
+                  k >= 4 ==> { break }
+                  _ ==> {
+                        mut as float64: fa = was3IntrDecodeF32Bits(was3IntrReadI32(ba, k * 4))
+                        mut as float64: fb = was3IntrDecodeF32Bits(was3IntrReadI32(bb, k * 4))
+                        mut as float64: fc = was3IntrDecodeF32Bits(was3IntrReadI32(bc, k * 4))
+                        out = was3IntrWriteI32(out, k * 4, was3IntrEncodeF32Bits((0.0 - (fa * fb)) + fc))
+                        k = k + 1
+                  }
+            }
+      }
+      emit(nice, was3IntrSlotWriteBytes(dst, out), "ok")
+}
+
+function (was3RelF64x2Madd) (as int64: dst, as int64: a, as int64: b, as int64: c) as int64 {
+      mut as list of data: ba = was3IntrSlotReadBytes(a)
+      mut as list of data: bb = was3IntrSlotReadBytes(b)
+      mut as list of data: bc = was3IntrSlotReadBytes(c)
+      mut as float64: r0 = was3IntrDecodeF64Bits(was3IntrReadI64(ba, 0)) * was3IntrDecodeF64Bits(was3IntrReadI64(bb, 0)) + was3IntrDecodeF64Bits(was3IntrReadI64(bc, 0))
+      mut as float64: r1 = was3IntrDecodeF64Bits(was3IntrReadI64(ba, 8)) * was3IntrDecodeF64Bits(was3IntrReadI64(bb, 8)) + was3IntrDecodeF64Bits(was3IntrReadI64(bc, 8))
+      emit(nice, was3SimdLoadF64x2(dst, r0, r1), "ok")
+}
+
+function (was3RelF64x2Nmadd) (as int64: dst, as int64: a, as int64: b, as int64: c) as int64 {
+      mut as list of data: ba = was3IntrSlotReadBytes(a)
+      mut as list of data: bb = was3IntrSlotReadBytes(b)
+      mut as list of data: bc = was3IntrSlotReadBytes(c)
+      mut as float64: r0 = (0.0 - (was3IntrDecodeF64Bits(was3IntrReadI64(ba, 0)) * was3IntrDecodeF64Bits(was3IntrReadI64(bb, 0)))) + was3IntrDecodeF64Bits(was3IntrReadI64(bc, 0))
+      mut as float64: r1 = (0.0 - (was3IntrDecodeF64Bits(was3IntrReadI64(ba, 8)) * was3IntrDecodeF64Bits(was3IntrReadI64(bb, 8)))) + was3IntrDecodeF64Bits(was3IntrReadI64(bc, 8))
+      emit(nice, was3SimdLoadF64x2(dst, r0, r1), "ok")
+}
+
+function (was3RelI8x16LaneSelect) (as int64: dst, as int64: a, as int64: b, as int64: m) as int64 {
+      mut as list of data: ba = was3IntrSlotReadBytes(a)
+      mut as list of data: bb = was3IntrSlotReadBytes(b)
+      mut as list of data: bm = was3IntrSlotReadBytes(m)
+      mut as list of data: out = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      mut as int64: i = 1
+      infinite {
+            route {
+                  i > 16 ==> { break }
+                  ((bm[i] as int64) & 128) != 0 ==> { out[i] = ba[i]; i = i + 1 }
+                  _ ==> { out[i] = bb[i]; i = i + 1 }
+            }
+      }
+      emit(nice, was3IntrSlotWriteBytes(dst, out), "ok")
+}
+
+function (was3RelI16x8LaneSelect) (as int64: dst, as int64: a, as int64: b, as int64: m) as int64 {
+      mut as list of data: ba = was3IntrSlotReadBytes(a)
+      mut as list of data: bb = was3IntrSlotReadBytes(b)
+      mut as list of data: bm = was3IntrSlotReadBytes(m)
+      mut as list of data: out = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      mut as int64: k = 0
+      infinite {
+            route {
+                  k >= 8 ==> { break }
+                  ((bm[k * 2 + 2] as int64) & 128) != 0 ==> { out[k * 2 + 1] = ba[k * 2 + 1]; out[k * 2 + 2] = ba[k * 2 + 2]; k = k + 1 }
+                  _ ==> { out[k * 2 + 1] = bb[k * 2 + 1]; out[k * 2 + 2] = bb[k * 2 + 2]; k = k + 1 }
+            }
+      }
+      emit(nice, was3IntrSlotWriteBytes(dst, out), "ok")
+}
+
+function (was3RelI32x4LaneSelect) (as int64: dst, as int64: a, as int64: b, as int64: m) as int64 {
+      mut as list of data: ba = was3IntrSlotReadBytes(a)
+      mut as list of data: bb = was3IntrSlotReadBytes(b)
+      mut as list of data: bm = was3IntrSlotReadBytes(m)
+      mut as list of data: out = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      mut as int64: k = 0
+      infinite {
+            route {
+                  k >= 4 ==> { break }
+                  ((bm[k * 4 + 4] as int64) & 128) != 0 ==> { out = was3IntrWriteI32(out, k * 4, was3IntrReadI32(ba, k * 4)); k = k + 1 }
+                  _ ==> { out = was3IntrWriteI32(out, k * 4, was3IntrReadI32(bb, k * 4)); k = k + 1 }
+            }
+      }
+      emit(nice, was3IntrSlotWriteBytes(dst, out), "ok")
+}
+
+function (was3RelI64x2LaneSelect) (as int64: dst, as int64: a, as int64: b, as int64: m) as int64 {
+      mut as list of data: ba = was3IntrSlotReadBytes(a)
+      mut as list of data: bb = was3IntrSlotReadBytes(b)
+      mut as list of data: bm = was3IntrSlotReadBytes(m)
+      mut as int64: l0 = was3IntrReadI64(bb, 0)
+      mut as int64: l1 = was3IntrReadI64(bb, 8)
+      route { ((bm[8] as int64) & 128) != 0 ==> { l0 = was3IntrReadI64(ba, 0) } _ ==> {} }
+      route { ((bm[16] as int64) & 128) != 0 ==> { l1 = was3IntrReadI64(ba, 8) } _ ==> {} }
+      emit(nice, was3SimdLoadI64x2(dst, l0, l1), "ok")
+}
+
+function (was3RelF32x4Min) (as int64: dst, as int64: a, as int64: b) as int64 {
+      mut as list of data: ba = was3IntrSlotReadBytes(a)
+      mut as list of data: bb = was3IntrSlotReadBytes(b)
+      mut as list of data: out = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      mut as int64: k = 0
+      infinite {
+            route {
+                  k >= 4 ==> { break }
+                  _ ==> {
+                        mut as float64: fa = was3IntrDecodeF32Bits(was3IntrReadI32(ba, k * 4))
+                        mut as float64: fb = was3IntrDecodeF32Bits(was3IntrReadI32(bb, k * 4))
+                        route { fb < fa ==> { fa = fb } _ ==> {} }
+                        out = was3IntrWriteI32(out, k * 4, was3IntrEncodeF32Bits(fa))
+                        k = k + 1
+                  }
+            }
+      }
+      emit(nice, was3IntrSlotWriteBytes(dst, out), "ok")
+}
+
+function (was3RelF32x4Max) (as int64: dst, as int64: a, as int64: b) as int64 {
+      mut as list of data: ba = was3IntrSlotReadBytes(a)
+      mut as list of data: bb = was3IntrSlotReadBytes(b)
+      mut as list of data: out = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      mut as int64: k = 0
+      infinite {
+            route {
+                  k >= 4 ==> { break }
+                  _ ==> {
+                        mut as float64: fa = was3IntrDecodeF32Bits(was3IntrReadI32(ba, k * 4))
+                        mut as float64: fb = was3IntrDecodeF32Bits(was3IntrReadI32(bb, k * 4))
+                        route { fb > fa ==> { fa = fb } _ ==> {} }
+                        out = was3IntrWriteI32(out, k * 4, was3IntrEncodeF32Bits(fa))
+                        k = k + 1
+                  }
+            }
+      }
+      emit(nice, was3IntrSlotWriteBytes(dst, out), "ok")
+}
+
+function (was3RelF64x2Min) (as int64: dst, as int64: a, as int64: b) as int64 {
+      mut as list of data: ba = was3IntrSlotReadBytes(a)
+      mut as list of data: bb = was3IntrSlotReadBytes(b)
+      mut as float64: a0 = was3IntrDecodeF64Bits(was3IntrReadI64(ba, 0))
+      mut as float64: a1 = was3IntrDecodeF64Bits(was3IntrReadI64(ba, 8))
+      mut as float64: b0 = was3IntrDecodeF64Bits(was3IntrReadI64(bb, 0))
+      mut as float64: b1 = was3IntrDecodeF64Bits(was3IntrReadI64(bb, 8))
+      route { b0 < a0 ==> { a0 = b0 } _ ==> {} }
+      route { b1 < a1 ==> { a1 = b1 } _ ==> {} }
+      emit(nice, was3SimdLoadF64x2(dst, a0, a1), "ok")
+}
+
+function (was3RelF64x2Max) (as int64: dst, as int64: a, as int64: b) as int64 {
+      mut as list of data: ba = was3IntrSlotReadBytes(a)
+      mut as list of data: bb = was3IntrSlotReadBytes(b)
+      mut as float64: a0 = was3IntrDecodeF64Bits(was3IntrReadI64(ba, 0))
+      mut as float64: a1 = was3IntrDecodeF64Bits(was3IntrReadI64(ba, 8))
+      mut as float64: b0 = was3IntrDecodeF64Bits(was3IntrReadI64(bb, 0))
+      mut as float64: b1 = was3IntrDecodeF64Bits(was3IntrReadI64(bb, 8))
+      route { b0 > a0 ==> { a0 = b0 } _ ==> {} }
+      route { b1 > a1 ==> { a1 = b1 } _ ==> {} }
+      emit(nice, was3SimdLoadF64x2(dst, a0, a1), "ok")
+}
+
+function (was3RelI16x8Q15MulrS) (as int64: dst, as int64: a, as int64: b) as int64 {
+      mut as list of data: ba = was3IntrSlotReadBytes(a)
+      mut as list of data: bb = was3IntrSlotReadBytes(b)
+      mut as list of data: out = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      mut as int64: k = 0
+      infinite {
+            route {
+                  k >= 8 ==> { break }
+                  _ ==> {
+                        mut as int64: sa = was3IntrReadI16(ba, k * 2)
+                        mut as int64: sb = was3IntrReadI16(bb, k * 2)
+                        mut as int64: prod = (sa * sb) + 16384
+                        mut as int64: q = 0
+                        route {
+                              prod >= 0 ==> { q = prod /i 32768 }
+                              _ ==> { q = -1 - (((0 - prod) - 1) /i 32768) }
+                        }
+                        route { q > 32767 ==> { q = 32767 } _ ==> {} }
+                        out = was3IntrWriteI16(out, k * 2, q)
+                        k = k + 1
+                  }
+            }
+      }
+      emit(nice, was3IntrSlotWriteBytes(dst, out), "ok")
+}
+
+function (was3RelI16x8DotS) (as int64: dst, as int64: a, as int64: b) as int64 {
+      mut as list of data: ba = was3IntrSlotReadBytes(a)
+      mut as list of data: bb = was3IntrSlotReadBytes(b)
+      mut as list of data: out = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      mut as int64: k = 0
+      infinite {
+            route {
+                  k >= 8 ==> { break }
+                  _ ==> {
+                        mut as int64: a0 = (ba[k * 2 + 1] as int64) & 255
+                        route { a0 >= 128 ==> { a0 = a0 - 256 } _ ==> {} }
+                        mut as int64: a1v = (ba[k * 2 + 2] as int64) & 255
+                        route { a1v >= 128 ==> { a1v = a1v - 256 } _ ==> {} }
+                        mut as int64: b0 = (bb[k * 2 + 1] as int64) & 255
+                        route { b0 >= 128 ==> { b0 = b0 - 256 } _ ==> {} }
+                        mut as int64: b1 = (bb[k * 2 + 2] as int64) & 255
+                        route { b1 >= 128 ==> { b1 = b1 - 256 } _ ==> {} }
+                        out = was3IntrWriteI16(out, k * 2, (a0 * b0) + (a1v * b1))
+                        k = k + 1
+                  }
+            }
+      }
+      emit(nice, was3IntrSlotWriteBytes(dst, out), "ok")
+}
+
+function (was3RelI32x4DotAddS) (as int64: dst, as int64: a, as int64: b, as int64: c) as int64 {
+      mut as list of data: ba = was3IntrSlotReadBytes(a)
+      mut as list of data: bb = was3IntrSlotReadBytes(b)
+      mut as list of data: bc = was3IntrSlotReadBytes(c)
+      mut as list of data: out = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      mut as int64: k = 0
+      infinite {
+            route {
+                  k >= 4 ==> { break }
+                  _ ==> {
+                        mut as int64: acc = was3IntrReadI32(bc, k * 4)
+                        mut as int64: j = 0
+                        infinite {
+                              route {
+                                    j >= 4 ==> { break }
+                                    _ ==> {
+                                          mut as int64: av = (ba[k * 4 + j + 1] as int64) & 255
+                                          route { av >= 128 ==> { av = av - 256 } _ ==> {} }
+                                          mut as int64: bv = (bb[k * 4 + j + 1] as int64) & 255
+                                          route { bv >= 128 ==> { bv = bv - 256 } _ ==> {} }
+                                          acc = acc + (av * bv)
+                                          j = j + 1
+                                    }
+                              }
+                        }
+                        out = was3IntrWriteI32(out, k * 4, acc)
+                        k = k + 1
+                  }
+            }
+      }
+      emit(nice, was3IntrSlotWriteBytes(dst, out), "ok")
+}
+

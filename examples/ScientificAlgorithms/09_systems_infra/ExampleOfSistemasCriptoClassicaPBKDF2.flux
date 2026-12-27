@@ -45,14 +45,14 @@ mut as int64: derivedKey = uPrev
 #L Loop de Acumulacao T_1 = U_1 ^ U_2 ^ ... ^ U_c
 mut as int64: iter = 2
 infinite (iter <= cIterations) {
-      h = (password * 31 + uPrev) & 2147483647
-      h = (h * 16777619 + 2166136261) & 2147483647
-      h = h ^ (h >> 13)
-      mut as int64: uCur = (h * 1279) & 2147483647
+   h = (password * 31 + uPrev) & 2147483647
+   h = (h * 16777619 + 2166136261) & 2147483647
+   h = h ^ (h >> 13)
+   mut as int64: uCur = (h * 1279) & 2147483647
 
-      derivedKey = derivedKey ^ uCur
-      uPrev = uCur
-      iter = iter + 1
+   derivedKey = derivedKey ^ uCur
+   uPrev = uCur
+   iter = iter + 1
 }
 
 println("==================================================")
@@ -62,10 +62,10 @@ println("   DK: " + derivedKey)
 #L Verificacao de determinismo e nao-trivialidade
 mut as bool: isValid = (derivedKey > 0)
 route {
-      isValid ==> {
-            println("   SUCESSO: Derivacao PBKDF2 concluida com exito e verificada!")
-      }
-      _ ==> {
-            println("   FALHA: Divergencia na derivacao PBKDF2!")
-      }
+   isValid ==> {
+      println("   SUCESSO: Derivacao PBKDF2 concluida com exito e verificada!")
+   }
+   _ ==> {
+      println("   FALHA: Divergencia na derivacao PBKDF2!")
+   }
 }

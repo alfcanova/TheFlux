@@ -1,0 +1,542 @@
+#L ==============================================================================
+#L TheFlux WebAssembly 2.0 Pure Engine (Was2)
+#L Modulo: Was2Spec.fdsl
+#L Especificacao Normativa W3C WebAssembly Release 2.0 (docs/WebAssembly-2.0.pdf)
+#L Inclui todas as 236 instrucoes vetoriais SIMD 128-bit (0xFD 0..255 exceto 20 gaps),
+#L Bulk Memory & Table (0xFC 8..17), Non-Trapping Float-to-Int (0xFC 0..7),
+#L Sign-Extension (0xC0..0xC4), Reference Types (0xD0..0xD2), Select Tipado (0x1C),
+#L Multi-Value e Multi-Table.
+#L ==============================================================================
+
+contract (Was2SpecContract) {
+      op was2VersionString () as string
+      op was2MagicHex () as string
+      op was2BinaryVersionHex () as string
+      op was2SectionOrder () as list of data
+      op was2SectionName (as int64: sec_id) as string
+      op was2ValTypeToByte (as string: vt) as string
+      op was2ByteToValType (as int64: b) as string
+      op was2IsValidValType (as string: vt) as bool
+      op was2IsRefType (as string: vt) as bool
+      op was2IsNumOrVecType (as string: vt) as bool
+      op was2FcSubOpcode (as string: mnemonic) as int64
+      op was2FcMnemonic (as int64: subop) as string
+      op was2SimdIsReservedGap (as int64: subop) as bool
+      op was2SimdMnemonic (as int64: subop) as string
+      op was2SimdSubOpcode (as string: mnemonic) as int64
+      op was2SimdImmKind (as int64: subop) as string
+      op was2SimdMaxAlignLog2 (as int64: subop) as int64
+      op was2SimdLaneLimit (as int64: subop) as int64
+      op was2ScalarMemMaxAlignLog2 (as string: op_nm) as int64
+      op was2All236SimdOpcodes () as list of data
+}
+
+agent (CompilerLib) impl Was2SpecContract {
+      op was2VersionString () as string ==> {
+            emit(nice, "W3C WebAssembly 2.0 (Pure Flux Engine)", "ok")
+      }
+
+      op was2MagicHex () as string ==> {
+            emit(nice, "0061736d", "ok")
+      }
+
+      op was2BinaryVersionHex () as string ==> {
+            emit(nice, "01000000", "ok")
+      }
+
+      #L Ordem binaria normativa W3C 2.0 (Secao 5.5.16, pag. 148):
+      #L Type(1), Import(2), Func(3), Table(4), Mem(5), Global(6),
+      #L Export(7), Start(8), Elem(9), DataCount(12), Code(10), Data(11), Custom(0)
+      #L Nota: Secao 13 (Tag) NAO existe no WebAssembly 2.0!
+      op was2SectionOrder () as list of data ==> {
+            mut as list of data: ord = [1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 10, 11, 0]
+            emit(nice, ord, "ok")
+      }
+
+      op was2SectionName (as int64: sec_id) as string ==> {
+            route {
+                  sec_id == 0 ==> { emit(nice, "custom", "ok") }
+                  sec_id == 1 ==> { emit(nice, "type", "ok") }
+                  sec_id == 2 ==> { emit(nice, "import", "ok") }
+                  sec_id == 3 ==> { emit(nice, "function", "ok") }
+                  sec_id == 4 ==> { emit(nice, "table", "ok") }
+                  sec_id == 5 ==> { emit(nice, "memory", "ok") }
+                  sec_id == 6 ==> { emit(nice, "global", "ok") }
+                  sec_id == 7 ==> { emit(nice, "export", "ok") }
+                  sec_id == 8 ==> { emit(nice, "start", "ok") }
+                  sec_id == 9 ==> { emit(nice, "element", "ok") }
+                  sec_id == 10 ==> { emit(nice, "code", "ok") }
+                  sec_id == 11 ==> { emit(nice, "data", "ok") }
+                  sec_id == 12 ==> { emit(nice, "datacount", "ok") }
+                  _ ==> { emit(nice, "unknown", "ok") }
+            }
+      }
+
+      #L Tipos de valor normativos W3C 2.0 (Secao 5.3.4, pag. 127):
+      #L numtype: i32(0x7F), i64(0x7E), f32(0x7D), f64(0x7C)
+      #L vectype: v128(0x7B)
+      #L reftype: funcref(0x70), externref(0x6F)
+      op was2ValTypeToByte (as string: vt) as string ==> {
+            route {
+                  vt == "i32" ==> { emit(nice, "7f", "ok") }
+                  vt == "i64" ==> { emit(nice, "7e", "ok") }
+                  vt == "f32" ==> { emit(nice, "7d", "ok") }
+                  vt == "f64" ==> { emit(nice, "7c", "ok") }
+                  vt == "v128" ==> { emit(nice, "7b", "ok") }
+                  vt == "funcref" or vt == "func" ==> { emit(nice, "70", "ok") }
+                  vt == "externref" or vt == "extern" ==> { emit(nice, "6f", "ok") }
+                  _ ==> { emit(nice, "", "ok") }
+            }
+      }
+
+      op was2ByteToValType (as int64: b) as string ==> {
+            route {
+                  b == 127 ==> { emit(nice, "i32", "ok") }
+                  b == 126 ==> { emit(nice, "i64", "ok") }
+                  b == 125 ==> { emit(nice, "f32", "ok") }
+                  b == 124 ==> { emit(nice, "f64", "ok") }
+                  b == 123 ==> { emit(nice, "v128", "ok") }
+                  b == 112 ==> { emit(nice, "funcref", "ok") }
+                  b == 111 ==> { emit(nice, "externref", "ok") }
+                  _ ==> { emit(nice, "unknown", "ok") }
+            }
+      }
+
+      op was2IsValidValType (as string: vt) as bool ==> {
+            route {
+                  vt == "i32" or vt == "i64" or vt == "f32" or vt == "f64" or vt == "v128" or vt == "funcref" or vt == "externref" ==> {
+                        emit(nice, true, "ok")
+                  }
+                  _ ==> { emit(nice, false, "ok") }
+            }
+      }
+
+      op was2IsRefType (as string: vt) as bool ==> {
+            emit(nice, vt == "funcref" or vt == "externref", "ok")
+      }
+
+      op was2IsNumOrVecType (as string: vt) as bool ==> {
+            emit(nice, vt == "i32" or vt == "i64" or vt == "f32" or vt == "f64" or vt == "v128", "ok")
+      }
+
+      #L Prefixo 0xFC — Saturating Float-to-Int (0..7) + Bulk Memory (8..11) + Table Ops (12..17)
+      op was2FcSubOpcode (as string: mnemonic) as int64 ==> {
+            route {
+                  mnemonic == "i32.trunc_sat_f32_s" ==> { emit(nice, 0, "ok") }
+                  mnemonic == "i32.trunc_sat_f32_u" ==> { emit(nice, 1, "ok") }
+                  mnemonic == "i32.trunc_sat_f64_s" ==> { emit(nice, 2, "ok") }
+                  mnemonic == "i32.trunc_sat_f64_u" ==> { emit(nice, 3, "ok") }
+                  mnemonic == "i64.trunc_sat_f32_s" ==> { emit(nice, 4, "ok") }
+                  mnemonic == "i64.trunc_sat_f32_u" ==> { emit(nice, 5, "ok") }
+                  mnemonic == "i64.trunc_sat_f64_s" ==> { emit(nice, 6, "ok") }
+                  mnemonic == "i64.trunc_sat_f64_u" ==> { emit(nice, 7, "ok") }
+                  mnemonic == "memory.init" ==> { emit(nice, 8, "ok") }
+                  mnemonic == "data.drop" ==> { emit(nice, 9, "ok") }
+                  mnemonic == "memory.copy" ==> { emit(nice, 10, "ok") }
+                  mnemonic == "memory.fill" ==> { emit(nice, 11, "ok") }
+                  mnemonic == "table.init" ==> { emit(nice, 12, "ok") }
+                  mnemonic == "elem.drop" ==> { emit(nice, 13, "ok") }
+                  mnemonic == "table.copy" ==> { emit(nice, 14, "ok") }
+                  mnemonic == "table.grow" ==> { emit(nice, 15, "ok") }
+                  mnemonic == "table.size" ==> { emit(nice, 16, "ok") }
+                  mnemonic == "table.fill" ==> { emit(nice, 17, "ok") }
+                  _ ==> { emit(nice, -1, "ok") }
+            }
+      }
+
+      op was2FcMnemonic (as int64: subop) as string ==> {
+            route {
+                  subop == 0 ==> { emit(nice, "i32.trunc_sat_f32_s", "ok") }
+                  subop == 1 ==> { emit(nice, "i32.trunc_sat_f32_u", "ok") }
+                  subop == 2 ==> { emit(nice, "i32.trunc_sat_f64_s", "ok") }
+                  subop == 3 ==> { emit(nice, "i32.trunc_sat_f64_u", "ok") }
+                  subop == 4 ==> { emit(nice, "i64.trunc_sat_f32_s", "ok") }
+                  subop == 5 ==> { emit(nice, "i64.trunc_sat_f32_u", "ok") }
+                  subop == 6 ==> { emit(nice, "i64.trunc_sat_f64_s", "ok") }
+                  subop == 7 ==> { emit(nice, "i64.trunc_sat_f64_u", "ok") }
+                  subop == 8 ==> { emit(nice, "memory.init", "ok") }
+                  subop == 9 ==> { emit(nice, "data.drop", "ok") }
+                  subop == 10 ==> { emit(nice, "memory.copy", "ok") }
+                  subop == 11 ==> { emit(nice, "memory.fill", "ok") }
+                  subop == 12 ==> { emit(nice, "table.init", "ok") }
+                  subop == 13 ==> { emit(nice, "elem.drop", "ok") }
+                  subop == 14 ==> { emit(nice, "table.copy", "ok") }
+                  subop == 15 ==> { emit(nice, "table.grow", "ok") }
+                  subop == 16 ==> { emit(nice, "table.size", "ok") }
+                  subop == 17 ==> { emit(nice, "table.fill", "ok") }
+                  _ ==> { emit(nice, "fc.unknown", "ok") }
+            }
+      }
+
+      #L Os exatos 20 gaps reservados em 0..255 na Secao 5.4.8 (pag. 140-143):
+      #L 256 - 20 = 236 instrucoes vetoriais exatas do WebAssembly 2.0!
+      op was2SimdIsReservedGap (as int64: subop) as bool ==> {
+            route {
+                  subop < 0 or subop > 255 ==> { emit(nice, true, "ok") }
+                  subop == 154 or subop == 162 or subop == 165 or subop == 166 ==> { emit(nice, true, "ok") }
+                  subop == 175 or subop == 176 or subop == 178 or subop == 179 or subop == 180 or subop == 187 ==> { emit(nice, true, "ok") }
+                  subop == 194 or subop == 197 or subop == 198 or subop == 207 or subop == 208 ==> { emit(nice, true, "ok") }
+                  subop == 210 or subop == 211 or subop == 212 or subop == 226 or subop == 238 ==> { emit(nice, true, "ok") }
+                  _ ==> { emit(nice, false, "ok") }
+            }
+      }
+
+      #L Catalogo completo das 236 instrucoes 0xFD (particionado em faixas de 64 para despacho O(1))
+      op was2SimdMnemonic (as int64: subop) as string ==> {
+            route {
+                  subop < 0 or subop > 255 ==> { emit(nice, "simd.unknown", "ok") }
+                  subop < 64 ==> {
+                        route {
+                              subop == 0 ==> { emit(nice, "v128.load", "ok") }
+                              subop == 1 ==> { emit(nice, "v128.load8x8_s", "ok") }
+                              subop == 2 ==> { emit(nice, "v128.load8x8_u", "ok") }
+                              subop == 3 ==> { emit(nice, "v128.load16x4_s", "ok") }
+                              subop == 4 ==> { emit(nice, "v128.load16x4_u", "ok") }
+                              subop == 5 ==> { emit(nice, "v128.load32x2_s", "ok") }
+                              subop == 6 ==> { emit(nice, "v128.load32x2_u", "ok") }
+                              subop == 7 ==> { emit(nice, "v128.load8_splat", "ok") }
+                              subop == 8 ==> { emit(nice, "v128.load16_splat", "ok") }
+                              subop == 9 ==> { emit(nice, "v128.load32_splat", "ok") }
+                              subop == 10 ==> { emit(nice, "v128.load64_splat", "ok") }
+                              subop == 11 ==> { emit(nice, "v128.store", "ok") }
+                              subop == 12 ==> { emit(nice, "v128.const", "ok") }
+                              subop == 13 ==> { emit(nice, "i8x16.shuffle", "ok") }
+                              subop == 14 ==> { emit(nice, "i8x16.swizzle", "ok") }
+                              subop == 15 ==> { emit(nice, "i8x16.splat", "ok") }
+                              subop == 16 ==> { emit(nice, "i16x8.splat", "ok") }
+                              subop == 17 ==> { emit(nice, "i32x4.splat", "ok") }
+                              subop == 18 ==> { emit(nice, "i64x2.splat", "ok") }
+                              subop == 19 ==> { emit(nice, "f32x4.splat", "ok") }
+                              subop == 20 ==> { emit(nice, "f64x2.splat", "ok") }
+                              subop == 21 ==> { emit(nice, "i8x16.extract_lane_s", "ok") }
+                              subop == 22 ==> { emit(nice, "i8x16.extract_lane_u", "ok") }
+                              subop == 23 ==> { emit(nice, "i8x16.replace_lane", "ok") }
+                              subop == 24 ==> { emit(nice, "i16x8.extract_lane_s", "ok") }
+                              subop == 25 ==> { emit(nice, "i16x8.extract_lane_u", "ok") }
+                              subop == 26 ==> { emit(nice, "i16x8.replace_lane", "ok") }
+                              subop == 27 ==> { emit(nice, "i32x4.extract_lane", "ok") }
+                              subop == 28 ==> { emit(nice, "i32x4.replace_lane", "ok") }
+                              subop == 29 ==> { emit(nice, "i64x2.extract_lane", "ok") }
+                              subop == 30 ==> { emit(nice, "i64x2.replace_lane", "ok") }
+                              subop == 31 ==> { emit(nice, "f32x4.extract_lane", "ok") }
+                              subop == 32 ==> { emit(nice, "f32x4.replace_lane", "ok") }
+                              subop == 33 ==> { emit(nice, "f64x2.extract_lane", "ok") }
+                              subop == 34 ==> { emit(nice, "f64x2.replace_lane", "ok") }
+                              subop == 35 ==> { emit(nice, "i8x16.eq", "ok") }
+                              subop == 36 ==> { emit(nice, "i8x16.ne", "ok") }
+                              subop == 37 ==> { emit(nice, "i8x16.lt_s", "ok") }
+                              subop == 38 ==> { emit(nice, "i8x16.lt_u", "ok") }
+                              subop == 39 ==> { emit(nice, "i8x16.gt_s", "ok") }
+                              subop == 40 ==> { emit(nice, "i8x16.gt_u", "ok") }
+                              subop == 41 ==> { emit(nice, "i8x16.le_s", "ok") }
+                              subop == 42 ==> { emit(nice, "i8x16.le_u", "ok") }
+                              subop == 43 ==> { emit(nice, "i8x16.ge_s", "ok") }
+                              subop == 44 ==> { emit(nice, "i8x16.ge_u", "ok") }
+                              subop == 45 ==> { emit(nice, "i16x8.eq", "ok") }
+                              subop == 46 ==> { emit(nice, "i16x8.ne", "ok") }
+                              subop == 47 ==> { emit(nice, "i16x8.lt_s", "ok") }
+                              subop == 48 ==> { emit(nice, "i16x8.lt_u", "ok") }
+                              subop == 49 ==> { emit(nice, "i16x8.gt_s", "ok") }
+                              subop == 50 ==> { emit(nice, "i16x8.gt_u", "ok") }
+                              subop == 51 ==> { emit(nice, "i16x8.le_s", "ok") }
+                              subop == 52 ==> { emit(nice, "i16x8.le_u", "ok") }
+                              subop == 53 ==> { emit(nice, "i16x8.ge_s", "ok") }
+                              subop == 54 ==> { emit(nice, "i16x8.ge_u", "ok") }
+                              subop == 55 ==> { emit(nice, "i32x4.eq", "ok") }
+                              subop == 56 ==> { emit(nice, "i32x4.ne", "ok") }
+                              subop == 57 ==> { emit(nice, "i32x4.lt_s", "ok") }
+                              subop == 58 ==> { emit(nice, "i32x4.lt_u", "ok") }
+                              subop == 59 ==> { emit(nice, "i32x4.gt_s", "ok") }
+                              subop == 60 ==> { emit(nice, "i32x4.gt_u", "ok") }
+                              subop == 61 ==> { emit(nice, "i32x4.le_s", "ok") }
+                              subop == 62 ==> { emit(nice, "i32x4.le_u", "ok") }
+                              _ ==> { emit(nice, "i32x4.ge_s", "ok") }
+                        }
+                  }
+                  subop < 128 ==> {
+                        route {
+                              subop == 64 ==> { emit(nice, "i32x4.ge_u", "ok") }
+                              subop == 65 ==> { emit(nice, "f32x4.eq", "ok") }
+                              subop == 66 ==> { emit(nice, "f32x4.ne", "ok") }
+                              subop == 67 ==> { emit(nice, "f32x4.lt", "ok") }
+                              subop == 68 ==> { emit(nice, "f32x4.gt", "ok") }
+                              subop == 69 ==> { emit(nice, "f32x4.le", "ok") }
+                              subop == 70 ==> { emit(nice, "f32x4.ge", "ok") }
+                              subop == 71 ==> { emit(nice, "f64x2.eq", "ok") }
+                              subop == 72 ==> { emit(nice, "f64x2.ne", "ok") }
+                              subop == 73 ==> { emit(nice, "f64x2.lt", "ok") }
+                              subop == 74 ==> { emit(nice, "f64x2.gt", "ok") }
+                              subop == 75 ==> { emit(nice, "f64x2.le", "ok") }
+                              subop == 76 ==> { emit(nice, "f64x2.ge", "ok") }
+                              subop == 77 ==> { emit(nice, "v128.not", "ok") }
+                              subop == 78 ==> { emit(nice, "v128.and", "ok") }
+                              subop == 79 ==> { emit(nice, "v128.andnot", "ok") }
+                              subop == 80 ==> { emit(nice, "v128.or", "ok") }
+                              subop == 81 ==> { emit(nice, "v128.xor", "ok") }
+                              subop == 82 ==> { emit(nice, "v128.bitselect", "ok") }
+                              subop == 83 ==> { emit(nice, "v128.any_true", "ok") }
+                              subop == 84 ==> { emit(nice, "v128.load8_lane", "ok") }
+                              subop == 85 ==> { emit(nice, "v128.load16_lane", "ok") }
+                              subop == 86 ==> { emit(nice, "v128.load32_lane", "ok") }
+                              subop == 87 ==> { emit(nice, "v128.load64_lane", "ok") }
+                              subop == 88 ==> { emit(nice, "v128.store8_lane", "ok") }
+                              subop == 89 ==> { emit(nice, "v128.store16_lane", "ok") }
+                              subop == 90 ==> { emit(nice, "v128.store32_lane", "ok") }
+                              subop == 91 ==> { emit(nice, "v128.store64_lane", "ok") }
+                              subop == 92 ==> { emit(nice, "v128.load32_zero", "ok") }
+                              subop == 93 ==> { emit(nice, "v128.load64_zero", "ok") }
+                              subop == 94 ==> { emit(nice, "f32x4.demote_f64x2_zero", "ok") }
+                              subop == 95 ==> { emit(nice, "f64x2.promote_low_f32x4", "ok") }
+                              subop == 96 ==> { emit(nice, "i8x16.abs", "ok") }
+                              subop == 97 ==> { emit(nice, "i8x16.neg", "ok") }
+                              subop == 98 ==> { emit(nice, "i8x16.popcnt", "ok") }
+                              subop == 99 ==> { emit(nice, "i8x16.all_true", "ok") }
+                              subop == 100 ==> { emit(nice, "i8x16.bitmask", "ok") }
+                              subop == 101 ==> { emit(nice, "i8x16.narrow_i16x8_s", "ok") }
+                              subop == 102 ==> { emit(nice, "i8x16.narrow_i16x8_u", "ok") }
+                              subop == 103 ==> { emit(nice, "f32x4.ceil", "ok") }
+                              subop == 104 ==> { emit(nice, "f32x4.floor", "ok") }
+                              subop == 105 ==> { emit(nice, "f32x4.trunc", "ok") }
+                              subop == 106 ==> { emit(nice, "f32x4.nearest", "ok") }
+                              subop == 107 ==> { emit(nice, "i8x16.shl", "ok") }
+                              subop == 108 ==> { emit(nice, "i8x16.shr_s", "ok") }
+                              subop == 109 ==> { emit(nice, "i8x16.shr_u", "ok") }
+                              subop == 110 ==> { emit(nice, "i8x16.add", "ok") }
+                              subop == 111 ==> { emit(nice, "i8x16.add_sat_s", "ok") }
+                              subop == 112 ==> { emit(nice, "i8x16.add_sat_u", "ok") }
+                              subop == 113 ==> { emit(nice, "i8x16.sub", "ok") }
+                              subop == 114 ==> { emit(nice, "i8x16.sub_sat_s", "ok") }
+                              subop == 115 ==> { emit(nice, "i8x16.sub_sat_u", "ok") }
+                              subop == 116 ==> { emit(nice, "f64x2.ceil", "ok") }
+                              subop == 117 ==> { emit(nice, "f64x2.floor", "ok") }
+                              subop == 118 ==> { emit(nice, "i8x16.min_s", "ok") }
+                              subop == 119 ==> { emit(nice, "i8x16.min_u", "ok") }
+                              subop == 120 ==> { emit(nice, "i8x16.max_s", "ok") }
+                              subop == 121 ==> { emit(nice, "i8x16.max_u", "ok") }
+                              subop == 122 ==> { emit(nice, "f64x2.trunc", "ok") }
+                              subop == 123 ==> { emit(nice, "i8x16.avgr_u", "ok") }
+                              subop == 124 ==> { emit(nice, "i16x8.extadd_pairwise_i8x16_s", "ok") }
+                              subop == 125 ==> { emit(nice, "i16x8.extadd_pairwise_i8x16_u", "ok") }
+                              subop == 126 ==> { emit(nice, "i32x4.extadd_pairwise_i16x8_s", "ok") }
+                              _ ==> { emit(nice, "i32x4.extadd_pairwise_i16x8_u", "ok") }
+                        }
+                  }
+                  subop < 192 ==> {
+                        route {
+                              subop == 128 ==> { emit(nice, "i16x8.abs", "ok") }
+                              subop == 129 ==> { emit(nice, "i16x8.neg", "ok") }
+                              subop == 130 ==> { emit(nice, "i16x8.q15mulr_sat_s", "ok") }
+                              subop == 131 ==> { emit(nice, "i16x8.all_true", "ok") }
+                              subop == 132 ==> { emit(nice, "i16x8.bitmask", "ok") }
+                              subop == 133 ==> { emit(nice, "i16x8.narrow_i32x4_s", "ok") }
+                              subop == 134 ==> { emit(nice, "i16x8.narrow_i32x4_u", "ok") }
+                              subop == 135 ==> { emit(nice, "i16x8.extend_low_i8x16_s", "ok") }
+                              subop == 136 ==> { emit(nice, "i16x8.extend_high_i8x16_s", "ok") }
+                              subop == 137 ==> { emit(nice, "i16x8.extend_low_i8x16_u", "ok") }
+                              subop == 138 ==> { emit(nice, "i16x8.extend_high_i8x16_u", "ok") }
+                              subop == 139 ==> { emit(nice, "i16x8.shl", "ok") }
+                              subop == 140 ==> { emit(nice, "i16x8.shr_s", "ok") }
+                              subop == 141 ==> { emit(nice, "i16x8.shr_u", "ok") }
+                              subop == 142 ==> { emit(nice, "i16x8.add", "ok") }
+                              subop == 143 ==> { emit(nice, "i16x8.add_sat_s", "ok") }
+                              subop == 144 ==> { emit(nice, "i16x8.add_sat_u", "ok") }
+                              subop == 145 ==> { emit(nice, "i16x8.sub", "ok") }
+                              subop == 146 ==> { emit(nice, "i16x8.sub_sat_s", "ok") }
+                              subop == 147 ==> { emit(nice, "i16x8.sub_sat_u", "ok") }
+                              subop == 148 ==> { emit(nice, "f64x2.nearest", "ok") }
+                              subop == 149 ==> { emit(nice, "i16x8.mul", "ok") }
+                              subop == 150 ==> { emit(nice, "i16x8.min_s", "ok") }
+                              subop == 151 ==> { emit(nice, "i16x8.min_u", "ok") }
+                              subop == 152 ==> { emit(nice, "i16x8.max_s", "ok") }
+                              subop == 153 ==> { emit(nice, "i16x8.max_u", "ok") }
+                              subop == 155 ==> { emit(nice, "i16x8.avgr_u", "ok") }
+                              subop == 156 ==> { emit(nice, "i16x8.extmul_low_i8x16_s", "ok") }
+                              subop == 157 ==> { emit(nice, "i16x8.extmul_high_i8x16_s", "ok") }
+                              subop == 158 ==> { emit(nice, "i16x8.extmul_low_i8x16_u", "ok") }
+                              subop == 159 ==> { emit(nice, "i16x8.extmul_high_i8x16_u", "ok") }
+                              subop == 160 ==> { emit(nice, "i32x4.abs", "ok") }
+                              subop == 161 ==> { emit(nice, "i32x4.neg", "ok") }
+                              subop == 163 ==> { emit(nice, "i32x4.all_true", "ok") }
+                              subop == 164 ==> { emit(nice, "i32x4.bitmask", "ok") }
+                              subop == 167 ==> { emit(nice, "i32x4.extend_low_i16x8_s", "ok") }
+                              subop == 168 ==> { emit(nice, "i32x4.extend_high_i16x8_s", "ok") }
+                              subop == 169 ==> { emit(nice, "i32x4.extend_low_i16x8_u", "ok") }
+                              subop == 170 ==> { emit(nice, "i32x4.extend_high_i16x8_u", "ok") }
+                              subop == 171 ==> { emit(nice, "i32x4.shl", "ok") }
+                              subop == 172 ==> { emit(nice, "i32x4.shr_s", "ok") }
+                              subop == 173 ==> { emit(nice, "i32x4.shr_u", "ok") }
+                              subop == 174 ==> { emit(nice, "i32x4.add", "ok") }
+                              subop == 177 ==> { emit(nice, "i32x4.sub", "ok") }
+                              subop == 181 ==> { emit(nice, "i32x4.mul", "ok") }
+                              subop == 182 ==> { emit(nice, "i32x4.min_s", "ok") }
+                              subop == 183 ==> { emit(nice, "i32x4.min_u", "ok") }
+                              subop == 184 ==> { emit(nice, "i32x4.max_s", "ok") }
+                              subop == 185 ==> { emit(nice, "i32x4.max_u", "ok") }
+                              subop == 186 ==> { emit(nice, "i32x4.dot_i16x8_s", "ok") }
+                              subop == 188 ==> { emit(nice, "i32x4.extmul_low_i16x8_s", "ok") }
+                              subop == 189 ==> { emit(nice, "i32x4.extmul_high_i16x8_s", "ok") }
+                              subop == 190 ==> { emit(nice, "i32x4.extmul_low_i16x8_u", "ok") }
+                              subop == 191 ==> { emit(nice, "i32x4.extmul_high_i16x8_u", "ok") }
+                              _ ==> { emit(nice, "simd.unknown", "ok") }
+                        }
+                  }
+                  _ ==> {
+                        route {
+                              subop == 192 ==> { emit(nice, "i64x2.abs", "ok") }
+                              subop == 193 ==> { emit(nice, "i64x2.neg", "ok") }
+                              subop == 195 ==> { emit(nice, "i64x2.all_true", "ok") }
+                              subop == 196 ==> { emit(nice, "i64x2.bitmask", "ok") }
+                              subop == 199 ==> { emit(nice, "i64x2.extend_low_i32x4_s", "ok") }
+                              subop == 200 ==> { emit(nice, "i64x2.extend_high_i32x4_s", "ok") }
+                              subop == 201 ==> { emit(nice, "i64x2.extend_low_i32x4_u", "ok") }
+                              subop == 202 ==> { emit(nice, "i64x2.extend_high_i32x4_u", "ok") }
+                              subop == 203 ==> { emit(nice, "i64x2.shl", "ok") }
+                              subop == 204 ==> { emit(nice, "i64x2.shr_s", "ok") }
+                              subop == 205 ==> { emit(nice, "i64x2.shr_u", "ok") }
+                              subop == 206 ==> { emit(nice, "i64x2.add", "ok") }
+                              subop == 209 ==> { emit(nice, "i64x2.sub", "ok") }
+                              subop == 213 ==> { emit(nice, "i64x2.mul", "ok") }
+                              subop == 214 ==> { emit(nice, "i64x2.eq", "ok") }
+                              subop == 215 ==> { emit(nice, "i64x2.ne", "ok") }
+                              subop == 216 ==> { emit(nice, "i64x2.lt_s", "ok") }
+                              subop == 217 ==> { emit(nice, "i64x2.gt_s", "ok") }
+                              subop == 218 ==> { emit(nice, "i64x2.le_s", "ok") }
+                              subop == 219 ==> { emit(nice, "i64x2.ge_s", "ok") }
+                              subop == 220 ==> { emit(nice, "i64x2.extmul_low_i32x4_s", "ok") }
+                              subop == 221 ==> { emit(nice, "i64x2.extmul_high_i32x4_s", "ok") }
+                              subop == 222 ==> { emit(nice, "i64x2.extmul_low_i32x4_u", "ok") }
+                              subop == 223 ==> { emit(nice, "i64x2.extmul_high_i32x4_u", "ok") }
+                              subop == 224 ==> { emit(nice, "f32x4.abs", "ok") }
+                              subop == 225 ==> { emit(nice, "f32x4.neg", "ok") }
+                              subop == 227 ==> { emit(nice, "f32x4.sqrt", "ok") }
+                              subop == 228 ==> { emit(nice, "f32x4.add", "ok") }
+                              subop == 229 ==> { emit(nice, "f32x4.sub", "ok") }
+                              subop == 230 ==> { emit(nice, "f32x4.mul", "ok") }
+                              subop == 231 ==> { emit(nice, "f32x4.div", "ok") }
+                              subop == 232 ==> { emit(nice, "f32x4.min", "ok") }
+                              subop == 233 ==> { emit(nice, "f32x4.max", "ok") }
+                              subop == 234 ==> { emit(nice, "f32x4.pmin", "ok") }
+                              subop == 235 ==> { emit(nice, "f32x4.pmax", "ok") }
+                              subop == 236 ==> { emit(nice, "f64x2.abs", "ok") }
+                              subop == 237 ==> { emit(nice, "f64x2.neg", "ok") }
+                              subop == 239 ==> { emit(nice, "f64x2.sqrt", "ok") }
+                              subop == 240 ==> { emit(nice, "f64x2.add", "ok") }
+                              subop == 241 ==> { emit(nice, "f64x2.sub", "ok") }
+                              subop == 242 ==> { emit(nice, "f64x2.mul", "ok") }
+                              subop == 243 ==> { emit(nice, "f64x2.div", "ok") }
+                              subop == 244 ==> { emit(nice, "f64x2.min", "ok") }
+                              subop == 245 ==> { emit(nice, "f64x2.max", "ok") }
+                              subop == 246 ==> { emit(nice, "f64x2.pmin", "ok") }
+                              subop == 247 ==> { emit(nice, "f64x2.pmax", "ok") }
+                              subop == 248 ==> { emit(nice, "i32x4.trunc_sat_f32x4_s", "ok") }
+                              subop == 249 ==> { emit(nice, "i32x4.trunc_sat_f32x4_u", "ok") }
+                              subop == 250 ==> { emit(nice, "f32x4.convert_i32x4_s", "ok") }
+                              subop == 251 ==> { emit(nice, "f32x4.convert_i32x4_u", "ok") }
+                              subop == 252 ==> { emit(nice, "i32x4.trunc_sat_f64x2_s_zero", "ok") }
+                              subop == 253 ==> { emit(nice, "i32x4.trunc_sat_f64x2_u_zero", "ok") }
+                              subop == 254 ==> { emit(nice, "f64x2.convert_low_i32x4_s", "ok") }
+                              subop == 255 ==> { emit(nice, "f64x2.convert_low_i32x4_u", "ok") }
+                              _ ==> { emit(nice, "simd.unknown", "ok") }
+                        }
+                  }
+            }
+      }
+
+      #L Inverso exato para todas as 236 instrucoes 0xFD (garante 100% bijecao com was2SimdMnemonic!)
+      op was2SimdSubOpcode (as string: mnemonic) as int64 ==> {
+            mut as int64: mlen = stdCollectionLength(mnemonic)
+            route {
+                  mlen < 7 ==> { emit(nice, -1, "ok") }
+                  _ ==> {}
+            }
+            mut as string: p5 = mnemonic[1..5]
+            route {
+                  p5 != "v128." and p5 != "i8x16" and p5 != "i16x8" and p5 != "i32x4" and p5 != "i64x2" and p5 != "f32x4" and p5 != "f64x2" ==> {
+                        emit(nice, -1, "ok")
+                  }
+                  _ ==> {}
+            }
+            mut as int64: k = 0
+            infinite {
+                  route {
+                        k > 255 ==> { break }
+                        not was2SimdIsReservedGap(k) and was2SimdMnemonic(k) == mnemonic ==> {
+                              emit(nice, k, "ok")
+                        }
+                        _ ==> { k = k + 1 }
+                  }
+            }
+            emit(nice, -1, "ok")
+      }
+
+      #L Categorias de imediato 0xFD:
+      #L "memarg" (0..11, 92..93), "memarg_lane" (84..91), "const16" (12), "shuffle16" (13), "lane" (21..34), "plain"
+      op was2SimdImmKind (as int64: subop) as string ==> {
+            route {
+                  (subop >= 0 and subop <= 11) or subop == 92 or subop == 93 ==> { emit(nice, "memarg", "ok") }
+                  subop >= 84 and subop <= 91 ==> { emit(nice, "memarg_lane", "ok") }
+                  subop == 12 ==> { emit(nice, "const16", "ok") }
+                  subop == 13 ==> { emit(nice, "shuffle16", "ok") }
+                  subop >= 21 and subop <= 34 ==> { emit(nice, "lane", "ok") }
+                  _ ==> { emit(nice, "plain", "ok") }
+            }
+      }
+
+      #L Limite log2(largura_em_bytes) de alinhamento para loads/stores SIMD (Secao 3.4.6 / 5.4.8)
+      op was2SimdMaxAlignLog2 (as int64: subop) as int64 ==> {
+            route {
+                  subop == 0 or subop == 11 ==> { emit(nice, 4, "ok") }
+                  (subop >= 1 and subop <= 6) or subop == 10 or subop == 87 or subop == 91 or subop == 93 ==> { emit(nice, 3, "ok") }
+                  subop == 9 or subop == 86 or subop == 90 or subop == 92 ==> { emit(nice, 2, "ok") }
+                  subop == 8 or subop == 85 or subop == 89 ==> { emit(nice, 1, "ok") }
+                  subop == 7 or subop == 84 or subop == 88 ==> { emit(nice, 0, "ok") }
+                  _ ==> { emit(nice, 4, "ok") }
+            }
+      }
+
+      #L Limite estrito de laneidx (< N) para extract/replace/load_lane/store_lane
+      op was2SimdLaneLimit (as int64: subop) as int64 ==> {
+            route {
+                  subop == 21 or subop == 22 or subop == 23 or subop == 84 or subop == 88 ==> { emit(nice, 16, "ok") }
+                  subop == 24 or subop == 25 or subop == 26 or subop == 85 or subop == 89 ==> { emit(nice, 8, "ok") }
+                  subop == 27 or subop == 28 or subop == 31 or subop == 32 or subop == 86 or subop == 90 ==> { emit(nice, 4, "ok") }
+                  subop == 29 or subop == 30 or subop == 33 or subop == 34 or subop == 87 or subop == 91 ==> { emit(nice, 2, "ok") }
+                  subop == 13 ==> { emit(nice, 32, "ok") }
+                  _ ==> { emit(nice, 0, "ok") }
+            }
+      }
+
+      op was2ScalarMemMaxAlignLog2 (as string: op_nm) as int64 ==> {
+            route {
+                  op_nm == "i32.load8_s" or op_nm == "i32.load8_u" or op_nm == "i64.load8_s" or op_nm == "i64.load8_u" or op_nm == "i32.store8" or op_nm == "i64.store8" ==> {
+                        emit(nice, 0, "ok")
+                  }
+                  op_nm == "i32.load16_s" or op_nm == "i32.load16_u" or op_nm == "i64.load16_s" or op_nm == "i64.load16_u" or op_nm == "i32.store16" or op_nm == "i64.store16" ==> {
+                        emit(nice, 1, "ok")
+                  }
+                  op_nm == "i32.load" or op_nm == "f32.load" or op_nm == "i64.load32_s" or op_nm == "i64.load32_u" or op_nm == "i32.store" or op_nm == "f32.store" or op_nm == "i64.store32" ==> {
+                        emit(nice, 2, "ok")
+                  }
+                  op_nm == "i64.load" or op_nm == "f64.load" or op_nm == "i64.store" or op_nm == "f64.store" ==> {
+                        emit(nice, 3, "ok")
+                  }
+                  _ ==> { emit(nice, -1, "ok") }
+            }
+      }
+
+      op was2All236SimdOpcodes () as list of data ==> {
+            mut as list of data: ops = []
+            mut as int64: k = 0
+            infinite {
+                  route {
+                        k > 255 ==> { break }
+                        not was2SimdIsReservedGap(k) ==> {
+                              ops = stdListPushBack(ops, k)
+                              k = k + 1
+                        }
+                        _ ==> { k = k + 1 }
+                  }
+            }
+            emit(nice, ops, "ok")
+      }
+}

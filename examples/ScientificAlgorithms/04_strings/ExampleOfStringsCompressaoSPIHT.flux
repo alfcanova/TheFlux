@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfStringsCompressaoSPIHT) {
-      println("==================================================")
-      println("  SciAlgo: SPIHT Hierarchical Tree Compression")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: SPIHT Hierarchical Tree Compression")
+   println("==================================================")
 
-      mut as int64: threshold = 64
-      mut as int64: coeficientes_significantes = 5
+   mut as int64: threshold = 64
+   mut as int64: coeficientes_significantes = 5
 
-      println("1. Threshold atual de bit-plane: " + threshold)
-      println("2. Coeficientes wavelet significativos identificados: " + coeficientes_significantes)
-      println("3. SPIHT concluido com sucesso.")
+   println("1. Threshold atual de bit-plane: " + threshold)
+   println("2. Coeficientes wavelet significativos identificados: " + coeficientes_significantes)
+   println("3. SPIHT concluido com sucesso.")
 }

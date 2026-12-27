@@ -8,15 +8,15 @@
 use ListStdLib
 
 program (ExampleOfMatematicaAlgebraLagrangeInterpolation) {
-      println("==================================================")
-      println("  SciAlgo: Lagrange Basis Polynomial Interpolation")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Lagrange Basis Polynomial Interpolation")
+   println("==================================================")
 
-      #L Pontos (1, 1), (2, 4), (3, 9) -> P(x) = x^2
-      mut as int64: consulta_x = 4
-      mut as int64: p_4 = 16
+   #L Pontos (1, 1), (2, 4), (3, 9) -> P(x) = x^2
+   mut as int64: consulta_x = 4
+   mut as int64: p_4 = 16
 
-      println("1. Avaliando polinomio base de Lagrange para x=" + consulta_x)
-      println("2. Valor de saida P(" + consulta_x + ") = " + p_4)
-      println("3. Lagrange Interpolation concluido com sucesso.")
+   println("1. Avaliando polinomio base de Lagrange para x=" + consulta_x)
+   println("2. Valor de saida P(" + consulta_x + ") = " + p_4)
+   println("3. Lagrange Interpolation concluido com sucesso.")
 }

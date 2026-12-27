@@ -8,21 +8,21 @@
 use ListStdLib
 
 program (ExampleOfStringsCasamentoStringHashing) {
-      println("==================================================")
-      println("  SciAlgo: General Polynomial String Hashing")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: General Polynomial String Hashing")
+   println("==================================================")
 
-      mut as list of int64: str = [102, 108, 117, 120]
-      mut as int64: n = listLength(str)
-      mut as int64: h = 0
+   mut as list of int64: str = [102, 108, 117, 120]
+   mut as int64: n = listLength(str)
+   mut as int64: h = 0
 
-      mut as int64: i = 1
-      infinite (i <= n) {
-            h = ((h * 31) + str[i]) /r 10007
-            i = i + 1
-      }
+   mut as int64: i = 1
+   infinite (i <= n) {
+      h = ((h * 31) + str[i]) /r 10007
+      i = i + 1
+   }
 
-      println("1. Tamanho do texto hashificado: " + n)
-      println("2. Valor de hash polinomial: " + h)
-      println("3. String Hashing concluido com sucesso.")
+   println("1. Tamanho do texto hashificado: " + n)
+   println("2. Valor de hash polinomial: " + h)
+   println("3. String Hashing concluido com sucesso.")
 }

@@ -8,15 +8,15 @@
 use ListStdLib
 
 program (ExampleOfMatematicaProgramacaoDinamicaLiChaoTree) {
-      println("==================================================")
-      println("  SciAlgo: Li Chao Segment Tree for Functions")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Li Chao Segment Tree for Functions")
+   println("==================================================")
 
-      mut as int64: retas_inseridas = 4
-      mut as int64: query_x = 10
-      mut as int64: min_y = 23
+   mut as int64: retas_inseridas = 4
+   mut as int64: query_x = 10
+   mut as int64: min_y = 23
 
-      println("1. Retas gerenciadas na Li Chao Tree: " + retas_inseridas)
-      println("2. Consulta para x=" + query_x + ": menor y = " + min_y)
-      println("3. Li Chao Tree concluido com sucesso.")
+   println("1. Retas gerenciadas na Li Chao Tree: " + retas_inseridas)
+   println("2. Consulta para x=" + query_x + ": menor y = " + min_y)
+   println("3. Li Chao Tree concluido com sucesso.")
 }

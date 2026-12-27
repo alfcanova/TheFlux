@@ -36,24 +36,24 @@ println("   Limiar do Fast Pool: " + fastThreshold)
 mut as list of int64: samples = [35, 45, 55, 65, 80]
 mut as int64: si = 1
 infinite (si <= 5) {
-      mut as int64: sample = samples[si]
-      fastPool = fastPool + sample
+   mut as int64: sample = samples[si]
+   fastPool = fastPool + sample
 
-      route {
-            fastPool >= fastThreshold ==> {
-                  #L Reseed do Fast Pool: K = PRF(K, fastPool) ^ 0x5a827999
-                  mut as int64: x = (K ^ fastPool) & 4294967295
-                  mut as int64: rol = ((x << 13) & 4294967295) | (x >> 19)
-                  mut as int64: prf = (rol ^ (fastPool * 10007)) & 4294967295
-                  K = (prf ^ 1518500249) & 4294967295
-                  fastPool = 0
-                  reseedCount = reseedCount + 1
-                  println("   [Reseed #" + reseedCount + "] Chave K atualizada com Fast Pool: " + K)
-            }
-            _ ==> {}
+   route {
+      fastPool >= fastThreshold ==> {
+         #L Reseed do Fast Pool: K = PRF(K, fastPool) ^ 0x5a827999
+         mut as int64: x = (K ^ fastPool) & 4294967295
+         mut as int64: rol = ((x << 13) & 4294967295) | (x >> 19)
+         mut as int64: prf = (rol ^ (fastPool * 10007)) & 4294967295
+         K = (prf ^ 1518500249) & 4294967295
+         fastPool = 0
+         reseedCount = reseedCount + 1
+         println("   [Reseed #" + reseedCount + "] Chave K atualizada com Fast Pool: " + K)
       }
+      _ ==> {}
+   }
 
-      si = si + 1
+   si = si + 1
 }
 
 println("==================================================")
@@ -63,12 +63,12 @@ mut as int64: C = 0
 
 mut as int64: bi = 1
 infinite (bi <= 4) {
-      C = C + 1
-      mut as int64: xB = (K ^ C) & 4294967295
-      mut as int64: rolB = ((xB << 13) & 4294967295) | (xB >> 19)
-      mut as int64: blk = (rolB ^ (C * 10007)) & 4294967295
-      outBlocks[bi] = blk
-      bi = bi + 1
+   C = C + 1
+   mut as int64: xB = (K ^ C) & 4294967295
+   mut as int64: rolB = ((xB << 13) & 4294967295) | (xB >> 19)
+   mut as int64: blk = (rolB ^ (C * 10007)) & 4294967295
+   outBlocks[bi] = blk
+   bi = bi + 1
 }
 
 println("   Blocos emitidos: " + outBlocks)
@@ -87,10 +87,10 @@ println("3. Backtrack Resistance (Nova Chave K): " + K)
 mut as bool: isMatch = (outBlocks[1] == 888334428) and (outBlocks[2] == 888332645) and (outBlocks[3] == 888338958) and (outBlocks[4] == 888337175) and (K == 888310840)
 
 route {
-      isMatch ==> {
-            println("   SUCESSO: CSPRNG Yarrow validado com acumulacao e resistencia a retrocesso!")
-      }
-      _ ==> {
-            println("   FALHA: Divergencia na execucao do gerador Yarrow!")
-      }
+   isMatch ==> {
+      println("   SUCESSO: CSPRNG Yarrow validado com acumulacao e resistencia a retrocesso!")
+   }
+   _ ==> {
+      println("   FALHA: Divergencia na execucao do gerador Yarrow!")
+   }
 }

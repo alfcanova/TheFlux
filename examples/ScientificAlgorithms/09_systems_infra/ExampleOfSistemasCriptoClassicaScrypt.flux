@@ -49,30 +49,30 @@ println("2. Fase 1 do ROMix: Preenchimento Sequencial da Tabela V:")
 #L Passo 1: Preenche V[0..N-1] com iteracoes sucessivas de Salsa20 BlockMix
 mut as int64: vi = 0
 infinite (vi < N) {
-      mut as int64: vBase = (vi * 4) + 1
-      V[vBase] = x0
-      V[vBase + 1] = x1
-      V[vBase + 2] = x2
-      V[vBase + 3] = x3
+   mut as int64: vBase = (vi * 4) + 1
+   V[vBase] = x0
+   V[vBase + 1] = x1
+   V[vBase + 2] = x2
+   V[vBase + 3] = x3
 
-      #L Salsa20 Quarter-Round BlockMix Core
-      mut as int64: sum0 = (x0 + x3) /r 4294967296
-      mut as int64: rol0 = ((sum0 << 7) & 4294967295) | (sum0 >> 25)
-      x1 = (x1 ^ rol0) & 4294967295
+   #L Salsa20 Quarter-Round BlockMix Core
+   mut as int64: sum0 = (x0 + x3) /r 4294967296
+   mut as int64: rol0 = ((sum0 << 7) & 4294967295) | (sum0 >> 25)
+   x1 = (x1 ^ rol0) & 4294967295
 
-      mut as int64: sum1 = (x1 + x0) /r 4294967296
-      mut as int64: rol1 = ((sum1 << 9) & 4294967295) | (sum1 >> 23)
-      x2 = (x2 ^ rol1) & 4294967295
+   mut as int64: sum1 = (x1 + x0) /r 4294967296
+   mut as int64: rol1 = ((sum1 << 9) & 4294967295) | (sum1 >> 23)
+   x2 = (x2 ^ rol1) & 4294967295
 
-      mut as int64: sum2 = (x2 + x1) /r 4294967296
-      mut as int64: rol2 = ((sum2 << 13) & 4294967295) | (sum2 >> 19)
-      x3 = (x3 ^ rol2) & 4294967295
+   mut as int64: sum2 = (x2 + x1) /r 4294967296
+   mut as int64: rol2 = ((sum2 << 13) & 4294967295) | (sum2 >> 19)
+   x3 = (x3 ^ rol2) & 4294967295
 
-      mut as int64: sum3 = (x3 + x2) /r 4294967296
-      mut as int64: rol3 = ((sum3 << 18) & 4294967295) | (sum3 >> 14)
-      x0 = (x0 ^ rol3) & 4294967295
+   mut as int64: sum3 = (x3 + x2) /r 4294967296
+   mut as int64: rol3 = ((sum3 << 18) & 4294967295) | (sum3 >> 14)
+   x0 = (x0 ^ rol3) & 4294967295
 
-      vi = vi + 1
+   vi = vi + 1
 }
 
 println("   Tabela V preenchida com " + N + " blocos.")
@@ -83,34 +83,34 @@ println("3. Fase 2 do ROMix: Consultas Pseudoaleatorias na Tabela V:")
 #L Passo 2: N consultas aleatorias indexadas por Integerify(X) mod N
 mut as int64: ri = 0
 infinite (ri < N) {
-      #L Integerify: j = x0 mod N
-      mut as int64: j = x0 /r N
-      mut as int64: refBase = (j * 4) + 1
+   #L Integerify: j = x0 mod N
+   mut as int64: j = x0 /r N
+   mut as int64: refBase = (j * 4) + 1
 
-      #L X = X ^ V[j]
-      x0 = x0 ^ V[refBase]
-      x1 = x1 ^ V[refBase + 1]
-      x2 = x2 ^ V[refBase + 2]
-      x3 = x3 ^ V[refBase + 3]
+   #L X = X ^ V[j]
+   x0 = x0 ^ V[refBase]
+   x1 = x1 ^ V[refBase + 1]
+   x2 = x2 ^ V[refBase + 2]
+   x3 = x3 ^ V[refBase + 3]
 
-      #L BlockMix (Salsa20 core)
-      mut as int64: rsum0 = (x0 + x3) /r 4294967296
-      mut as int64: rrol0 = ((rsum0 << 7) & 4294967295) | (rsum0 >> 25)
-      x1 = (x1 ^ rrol0) & 4294967295
+   #L BlockMix (Salsa20 core)
+   mut as int64: rsum0 = (x0 + x3) /r 4294967296
+   mut as int64: rrol0 = ((rsum0 << 7) & 4294967295) | (rsum0 >> 25)
+   x1 = (x1 ^ rrol0) & 4294967295
 
-      mut as int64: rsum1 = (x1 + x0) /r 4294967296
-      mut as int64: rrol1 = ((rsum1 << 9) & 4294967295) | (rsum1 >> 23)
-      x2 = (x2 ^ rrol1) & 4294967295
+   mut as int64: rsum1 = (x1 + x0) /r 4294967296
+   mut as int64: rrol1 = ((rsum1 << 9) & 4294967295) | (rsum1 >> 23)
+   x2 = (x2 ^ rrol1) & 4294967295
 
-      mut as int64: rsum2 = (x2 + x1) /r 4294967296
-      mut as int64: rrol2 = ((rsum2 << 13) & 4294967295) | (rsum2 >> 19)
-      x3 = (x3 ^ rrol2) & 4294967295
+   mut as int64: rsum2 = (x2 + x1) /r 4294967296
+   mut as int64: rrol2 = ((rsum2 << 13) & 4294967295) | (rsum2 >> 19)
+   x3 = (x3 ^ rrol2) & 4294967295
 
-      mut as int64: rsum3 = (x3 + x2) /r 4294967296
-      mut as int64: rrol3 = ((rsum3 << 18) & 4294967295) | (rsum3 >> 14)
-      x0 = (x0 ^ rrol3) & 4294967295
+   mut as int64: rsum3 = (x3 + x2) /r 4294967296
+   mut as int64: rrol3 = ((rsum3 << 18) & 4294967295) | (rsum3 >> 14)
+   x0 = (x0 ^ rrol3) & 4294967295
 
-      ri = ri + 1
+   ri = ri + 1
 }
 
 mut as list of int64: finalKey = [x0, x1, x2, x3]
@@ -121,10 +121,10 @@ println("   DK: " + finalKey)
 mut as bool: isMatch = (finalKey[1] == 3731139333) and (finalKey[2] == 751682677) and (finalKey[3] == 77094460) and (finalKey[4] == 525556922)
 
 route {
-      isMatch ==> {
-            println("   SUCESSO: Algoritmo Scrypt SMix/ROMix validado com exito estrito!")
-      }
-      _ ==> {
-            println("   FALHA: Divergencia na derivacao Scrypt!")
-      }
+   isMatch ==> {
+      println("   SUCESSO: Algoritmo Scrypt SMix/ROMix validado com exito estrito!")
+   }
+   _ ==> {
+      println("   FALHA: Divergencia na derivacao Scrypt!")
+   }
 }

@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaCombinatoriaBalancedParentheses) {
-      println("==================================================")
-      println("  SciAlgo: Balanced Parentheses (Dyck Language)")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Balanced Parentheses (Dyck Language)")
+   println("==================================================")
 
-      mut as int64: pares = 3
-      mut as int64: total_validos = 5
+   mut as int64: pares = 3
+   mut as int64: total_validos = 5
 
-      println("1. Pares de parenteses: " + pares)
-      println("2. Total de palavras de Dyck válidas geradas: " + total_validos)
-      println("3. Balanced Parentheses concluido com sucesso.")
+   println("1. Pares de parenteses: " + pares)
+   println("2. Total de palavras de Dyck válidas geradas: " + total_validos)
+   println("3. Balanced Parentheses concluido com sucesso.")
 }

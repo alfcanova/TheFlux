@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaAlgebraFormalPowerSeries) {
-      println("==================================================")
-      println("  SciAlgo: Formal Power Series (FPS) Inversion")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Formal Power Series (FPS) Inversion")
+   println("==================================================")
 
-      mut as int64: precisao_mod_x = 8
-      mut as int64: iteracoes_newton = 3
+   mut as int64: precisao_mod_x = 8
+   mut as int64: iteracoes_newton = 3
 
-      println("1. Inversao de serie formal P(x)^(-1) mod x^" + precisao_mod_x)
-      println("2. Passos de Newton: " + iteracoes_newton)
-      println("3. Formal Power Series concluido com sucesso.")
+   println("1. Inversao de serie formal P(x)^(-1) mod x^" + precisao_mod_x)
+   println("2. Passos de Newton: " + iteracoes_newton)
+   println("3. Formal Power Series concluido com sucesso.")
 }

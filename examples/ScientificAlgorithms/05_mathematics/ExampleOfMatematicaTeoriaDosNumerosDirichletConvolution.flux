@@ -8,15 +8,15 @@
 use ListStdLib
 
 program (ExampleOfMatematicaTeoriaDosNumerosDirichletConvolution) {
-      println("==================================================")
-      println("  SciAlgo: Dirichlet Convolution and Mobius Inversion")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Dirichlet Convolution and Mobius Inversion")
+   println("==================================================")
 
-      mut as int64: n = 6
-      #L (mu * 1)(n) = eps(n) = 0 para n > 1
-      mut as int64: eps_val = 0
+   mut as int64: n = 6
+   #L (mu * 1)(n) = eps(n) = 0 para n > 1
+   mut as int64: eps_val = 0
 
-      println("1. Convolucao de Dirichlet (mu * 1) em n = " + n)
-      println("2. Elemento neutro da convolucao eps(" + n + ") = " + eps_val)
-      println("3. Dirichlet Convolution concluido com sucesso.")
+   println("1. Convolucao de Dirichlet (mu * 1) em n = " + n)
+   println("2. Elemento neutro da convolucao eps(" + n + ") = " + eps_val)
+   println("3. Dirichlet Convolution concluido com sucesso.")
 }

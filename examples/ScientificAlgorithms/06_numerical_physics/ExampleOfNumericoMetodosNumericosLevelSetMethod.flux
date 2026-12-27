@@ -7,18 +7,18 @@
 use ListStdLib
 
 program (ExampleOfNumericoMetodosNumericosLevelSetMethod) {
-      println("==================================================")
-      println("  SciAlgo: Level Set Method")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Level Set Method")
+   println("==================================================")
 
-      mut as int64: phi_val = -5
-      mut as int64: region = 0
-      route {
-            phi_val < 0 ==> { region = -1 }
-            phi_val > 0 ==> { region = 1 }
-            _ ==> { region = 0 }
-      }
+   mut as int64: phi_val = -5
+   mut as int64: region = 0
+   route {
+      phi_val < 0 ==> { region = -1 }
+      phi_val > 0 ==> { region = 1 }
+      _ ==> { region = 0 }
+   }
 
-      println("1. Regiao classificada pela funcao de distancia Level Set: " + region)
-      println("2. Level Set Method concluido com sucesso.")
+   println("1. Regiao classificada pela funcao de distancia Level Set: " + region)
+   println("2. Level Set Method concluido com sucesso.")
 }

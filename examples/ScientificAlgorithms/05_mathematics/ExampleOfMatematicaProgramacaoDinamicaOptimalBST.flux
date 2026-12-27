@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaProgramacaoDinamicaOptimalBST) {
-      println("==================================================")
-      println("  SciAlgo: Optimal Binary Search Tree (OBST)")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Optimal Binary Search Tree (OBST)")
+   println("==================================================")
 
-      mut as int64: n_chaves = 4
-      mut as int64: custo_otimo = 142
+   mut as int64: n_chaves = 4
+   mut as int64: custo_otimo = 142
 
-      println("1. Chaves com probabilidades de acesso ponderadas: n = " + n_chaves)
-      println("2. Custo minimo esperado da arvore binaria de busca: " + custo_otimo)
-      println("3. Optimal Binary Search Tree concluido com sucesso.")
+   println("1. Chaves com probabilidades de acesso ponderadas: n = " + n_chaves)
+   println("2. Custo minimo esperado da arvore binaria de busca: " + custo_otimo)
+   println("3. Optimal Binary Search Tree concluido com sucesso.")
 }

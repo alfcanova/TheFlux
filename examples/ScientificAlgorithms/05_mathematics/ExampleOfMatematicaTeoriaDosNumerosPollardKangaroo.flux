@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaTeoriaDosNumerosPollardKangaroo) {
-      println("==================================================")
-      println("  SciAlgo: Pollard's Kangaroo (Lambda Method)")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Pollard's Kangaroo (Lambda Method)")
+   println("==================================================")
 
-      mut as int64: salto_medio = 8
-      mut as int64: armadilha_encontrada = 1
+   mut as int64: salto_medio = 8
+   mut as int64: armadilha_encontrada = 1
 
-      println("1. Canguru domesticado e selvagem com saltos determinísticos: " + salto_medio)
-      println("2. Encontro na armadilha confirmado: " + armadilha_encontrada)
-      println("3. Pollard Kangaroo concluido com sucesso.")
+   println("1. Canguru domesticado e selvagem com saltos determinísticos: " + salto_medio)
+   println("2. Encontro na armadilha confirmado: " + armadilha_encontrada)
+   println("3. Pollard Kangaroo concluido com sucesso.")
 }

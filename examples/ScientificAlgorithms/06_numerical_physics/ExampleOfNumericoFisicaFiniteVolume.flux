@@ -7,14 +7,14 @@
 use ListStdLib
 
 program (ExampleOfNumericoFisicaFiniteVolume) {
-      println("==================================================")
-      println("  SciAlgo: Finite Volume Conservation")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Finite Volume Conservation")
+   println("==================================================")
 
-      mut as int64: mass_in = 10 * 5
-      mut as int64: mass_out = 8 * 6
-      mut as int64: net_mass = mass_in - mass_out
+   mut as int64: mass_in = 10 * 5
+   mut as int64: mass_out = 8 * 6
+   mut as int64: net_mass = mass_in - mass_out
 
-      println("1. Balanco de conservacao de massa em volume de controle: " + net_mass)
-      println("2. Finite Volume Conservation concluido com sucesso.")
+   println("1. Balanco de conservacao de massa em volume de controle: " + net_mass)
+   println("2. Finite Volume Conservation concluido com sucesso.")
 }

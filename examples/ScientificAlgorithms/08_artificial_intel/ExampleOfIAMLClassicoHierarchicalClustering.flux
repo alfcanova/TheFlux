@@ -7,11 +7,11 @@
 use ListStdLib
 
 program (ExampleOfIAMLClassicoHierarchicalClustering) {
-      println("=== Algoritmo: Hierarchical Agglomerative Clustering ===")
-      mut as int64: minClusterDist = 14
-      mut as int64: clusterPairA = 1
-      mut as int64: clusterPairB = 3
-      println("1. Par de clusters mais proximo fundido: (" + clusterPairA + ", " + clusterPairB + ")")
-      println("2. Altura no dendrograma: " + minClusterDist)
-      println("Teste concluido com sucesso.")
+   println("=== Algoritmo: Hierarchical Agglomerative Clustering ===")
+   mut as int64: minClusterDist = 14
+   mut as int64: clusterPairA = 1
+   mut as int64: clusterPairB = 3
+   println("1. Par de clusters mais proximo fundido: (" + clusterPairA + ", " + clusterPairB + ")")
+   println("2. Altura no dendrograma: " + minClusterDist)
+   println("Teste concluido com sucesso.")
 }

@@ -8,11 +8,11 @@
 use ListStdLib
 
 program (ExampleOfStringsCasamentoZhuTakaoka) {
-      println("==================================================")
-      println("  SciAlgo: Zhu-Takaoka String Matching")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Zhu-Takaoka String Matching")
+   println("==================================================")
 
-      mut as int64: bigrama_shift = 6
-      println("1. Tabela 2D de salto por bigrama (ZT): " + bigrama_shift)
-      println("2. Zhu-Takaoka concluido com sucesso.")
+   mut as int64: bigrama_shift = 6
+   println("1. Tabela 2D de salto por bigrama (ZT): " + bigrama_shift)
+   println("2. Zhu-Takaoka concluido com sucesso.")
 }

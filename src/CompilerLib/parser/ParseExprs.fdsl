@@ -19,9 +19,24 @@ contract (ParseExprsContract) {
       op parseUnary (as map: stream, as map: arena) as map
       op parsePostfix (as map: stream, as map: arena) as map
       op parsePrimary (as map: stream, as map: arena) as map
+      op parseExprSkipNewlines (as map: stream) as map
 }
 
 agent (CompilerLib) impl ParseExprsContract {
+      op parseExprSkipNewlines (as map: stream) as map ==> {
+            mut as map: ts = stream
+            infinite {
+                  mut as map: ntok = tokenStreamPeek(ts)
+                  mut as string: ntype = "" + ntok["type"]
+                  mut as string: nval = "" + ntok["val"]
+                  route {
+                        ntype == "NEWLINE" or nval == "\\n" ==> { ts = tokenStreamAdvance(ts) }
+                        _ ==> { break }
+                  }
+            }
+            emit(nice, ts, "ok")
+      }
+
       op parsePrimary (as map: stream, as map: arena) as map ==> {
             mut as map: cur = tokenStreamPeek(stream)
             mut as string: ctype = "" + cur["type"]
@@ -542,7 +557,7 @@ agent (CompilerLib) impl ParseExprsContract {
                               pv == "as" ==> {
                                     ts = tokenStreamAdvance(ts)
                                     mut as map: t_res = parseTypeRef(ts, ar)
-                                    ts = t_res["stream"]
+                                    ts = parseExprSkipNewlines(t_res["stream"])
                                     ar = t_res["arena"]
                                     mut as map: m_paren = tokenStreamMatch(ts, "OP", ")")
                                     route {
@@ -558,7 +573,7 @@ agent (CompilerLib) impl ParseExprsContract {
                               }
                               _ ==> {
                                     mut as map: sub_res = parseExpression(ts, ar)
-                                    ts = sub_res["stream"]
+                                    ts = parseExprSkipNewlines(sub_res["stream"])
                                     ar = sub_res["arena"]
                                     mut as map: m_paren = tokenStreamMatch(ts, "OP", ")")
                                     route {
@@ -738,12 +753,12 @@ agent (CompilerLib) impl ParseExprsContract {
                         }
                         #L  3. Indexacao / Fatiamento / Multidimensional: [expr] ou [start..end] ou [..end] ou [start..] ou [..] ou [i1, i2]
                         cval == "[" ==> {
-                              ts = tokenStreamAdvance(ts)
+                              ts = parseExprSkipNewlines(tokenStreamAdvance(ts))
                               #L  Verifica se comeca com .. (ex: [..2] ou [..])
                               mut as map: m_dotdot_start = tokenStreamMatch(ts, "OP", "..")
                               route {
                                     m_dotdot_start["matched"] ==> {
-                                          ts = m_dotdot_start["stream"]
+                                          ts = parseExprSkipNewlines(m_dotdot_start["stream"])
                                           mut as map: m_end_br = tokenStreamMatch(ts, "OP", "]")
                                           route {
                                                 m_end_br["matched"] ==> {
@@ -755,7 +770,7 @@ agent (CompilerLib) impl ParseExprsContract {
                                                 _ ==> {
                                                       #L  [..fim]
                                                       mut as map: end_res = parseExpression(ts, ar)
-                                                      ts = end_res["stream"]
+                                                      ts = parseExprSkipNewlines(end_res["stream"])
                                                       ar = end_res["arena"]
                                                       mut as int64: end_id = end_res["node_id"]
                                                       mut as map: m_br2 = tokenStreamMatch(ts, "OP", "]")
@@ -771,13 +786,13 @@ agent (CompilerLib) impl ParseExprsContract {
                                     _ ==> {
                                           #L  Comeca com expressao: [expr...]
                                           mut as map: idx_res = parseExpression(ts, ar)
-                                          ts = idx_res["stream"]
+                                          ts = parseExprSkipNewlines(idx_res["stream"])
                                           ar = idx_res["arena"]
                                           mut as int64: idx_id = idx_res["node_id"]
                                           mut as map: m_dotdot = tokenStreamMatch(ts, "OP", "..")
                                           route {
                                                 m_dotdot["matched"] ==> {
-                                                      ts = m_dotdot["stream"]
+                                                      ts = parseExprSkipNewlines(m_dotdot["stream"])
                                                       mut as map: m_br_end = tokenStreamMatch(ts, "OP", "]")
                                                       route {
                                                             m_br_end["matched"] ==> {
@@ -789,7 +804,7 @@ agent (CompilerLib) impl ParseExprsContract {
                                                             _ ==> {
                                                                   #L  [inicio..fim]
                                                                   mut as map: end_res = parseExpression(ts, ar)
-                                                                  ts = end_res["stream"]
+                                                                  ts = parseExprSkipNewlines(end_res["stream"])
                                                                   ar = end_res["arena"]
                                                                   mut as int64: end_id = end_res["node_id"]
                                                                   mut as map: m_br3 = tokenStreamMatch(ts, "OP", "]")
@@ -806,6 +821,7 @@ agent (CompilerLib) impl ParseExprsContract {
                                                       #L  Multidimensional [i1, i2, ...] ou indexacao simples [i1]
                                                       mut as list of data: extra_idxs = []
                                                       infinite {
+                                                            ts = parseExprSkipNewlines(ts)
                                                             mut as map: m_comma = tokenStreamMatch(ts, "OP", ",")
                                                             route {
                                                                   m_comma["matched"] ==> {
@@ -818,6 +834,7 @@ agent (CompilerLib) impl ParseExprsContract {
                                                                   _ ==> { break }
                                                             }
                                                       }
+                                                      ts = parseExprSkipNewlines(ts)
                                                       mut as map: m_end_br = tokenStreamMatch(ts, "OP", "]")
                                                       route {
                                                             m_end_br["matched"] ==> { ts = m_end_br["stream"] }

@@ -6,9 +6,32 @@
 contract (LexerCoreContract) {
       op lexerTokenize (as string: source) as list of data
       op lexerEmitJson (as list of data: tokens) as string
+      op lexerIsLineContinuationOp (as string: tok_type, as string: tok_val) as bool
 }
 
 agent (CompilerLib) impl LexerCoreContract {
+      op lexerIsLineContinuationOp (as string: tok_type, as string: tok_val) as bool ==> {
+            route {
+                  tok_type != "OP" and tok_type != "KEYWORD" and tok_type != "IDENT" ==> {
+                        emit(nice, false, "ok")
+                  }
+                  tok_val == "-->" or tok_val == "==>" or tok_val == "split" or tok_val == "join" ==> { emit(nice, true, "ok") }
+                  tok_val == "=" or tok_val == "=+" or tok_val == "=-" or tok_val == "=*" ==> { emit(nice, true, "ok") }
+                  tok_val == "=/f" or tok_val == "=/i" or tok_val == "=/r" or tok_val == "=^e" or tok_val == "=^r" ==> { emit(nice, true, "ok") }
+                  tok_val == "=&" or tok_val == "=|" or tok_val == "=^" or tok_val == "=~" ==> { emit(nice, true, "ok") }
+                  tok_val == "=<<" or tok_val == "=>>" or tok_val == "=>>>" ==> { emit(nice, true, "ok") }
+                  tok_val == "catch" or tok_val == "fallback" or tok_val == "or" or tok_val == "and" ==> { emit(nice, true, "ok") }
+                  tok_val == "|" or tok_val == "^" or tok_val == "&" ==> { emit(nice, true, "ok") }
+                  tok_val == "==" or tok_val == "!=" or tok_val == "<" or tok_val == ">" or tok_val == "<=" or tok_val == ">=" ==> { emit(nice, true, "ok") }
+                  tok_val == "in" or tok_val == ".." or tok_val == "." or tok_val == "::" ==> { emit(nice, true, "ok") }
+                  tok_val == "<<" or tok_val == ">>" or tok_val == ">>>" ==> { emit(nice, true, "ok") }
+                  tok_val == "+" or tok_val == "-" or tok_val == "*" or tok_val == "/f" or tok_val == "/i" or tok_val == "/r" ==> { emit(nice, true, "ok") }
+                  tok_val == "^e" or tok_val == "^r" ==> { emit(nice, true, "ok") }
+                  tok_val == "(" or tok_val == "[" or tok_val == "," ==> { emit(nice, true, "ok") }
+                  _ ==> { emit(nice, false, "ok") }
+            }
+      }
+
       op lexerTokenize (as string: source) as list of data ==> {
             mut as list of data: tokens = []
             mut as int64: pos = 1
@@ -16,6 +39,9 @@ agent (CompilerLib) impl LexerCoreContract {
             mut as int64: line = 1
             mut as int64: col = 1
             mut as map: tracker = indentTrackerNew()
+            mut as int64: pb_depth = 0
+            mut as string: last_sig_type = ""
+            mut as string: last_sig_val = ""
 
             infinite {
                   route {
@@ -38,7 +64,13 @@ agent (CompilerLib) impl LexerCoreContract {
                                           pos = pos + 1
                                     }
                                     ch == "\n" ==> {
-                                          tokens = stdListPushBack(tokens, tokenNew("NEWLINE", "\\n", line, col))
+                                          mut as bool: suppress_nl = lexerIsLineContinuationOp(last_sig_type, last_sig_val)
+                                          route {
+                                                not suppress_nl ==> {
+                                                      tokens = stdListPushBack(tokens, tokenNew("NEWLINE", "\\n", line, col))
+                                                }
+                                                _ ==> {}
+                                          }
                                           line = line + 1
                                           col = 1
                                           pos = pos + 1
@@ -65,13 +97,17 @@ agent (CompilerLib) impl LexerCoreContract {
                                     }
                                     ch == "\"" ==> {
                                           mut as map: sres = scanStringLiteral(source, pos, len)
-                                          tokens = stdListPushBack(tokens, tokenNew("" + sres["type"], "" + sres["val"], line, col))
+                                          last_sig_type = "" + sres["type"]
+                                          last_sig_val = "" + sres["val"]
+                                          tokens = stdListPushBack(tokens, tokenNew(last_sig_type, last_sig_val, line, col))
                                           col = col + (sres["pos"] - pos)
                                           pos = sres["pos"]
                                     }
                                     ch == "'" ==> {
                                           mut as map: cres = scanCharLiteral(source, pos, len)
-                                          tokens = stdListPushBack(tokens, tokenNew("" + cres["type"], "" + cres["val"], line, col))
+                                          last_sig_type = "" + cres["type"]
+                                          last_sig_val = "" + cres["val"]
+                                          tokens = stdListPushBack(tokens, tokenNew(last_sig_type, last_sig_val, line, col))
                                           col = col + (cres["pos"] - pos)
                                           pos = cres["pos"]
                                     }
@@ -102,13 +138,17 @@ agent (CompilerLib) impl LexerCoreContract {
                                                                   }
                                                             }
                                                       }
+                                                      last_sig_type = "STRING"
+                                                      last_sig_val = dt_str
                                                       tokens = stdListPushBack(tokens, tokenNew("STRING", dt_str, line, col))
                                                       col = col + (dp - pos)
                                                       pos = dp
                                                 }
                                                 _ ==> {
                                                       mut as map: nres = scanNumberLiteral(source, pos, len)
-                                                      tokens = stdListPushBack(tokens, tokenNew("" + nres["type"], "" + nres["val"], line, col))
+                                                      last_sig_type = "" + nres["type"]
+                                                      last_sig_val = "" + nres["val"]
+                                                      tokens = stdListPushBack(tokens, tokenNew(last_sig_type, last_sig_val, line, col))
                                                       col = col + (nres["pos"] - pos)
                                                       pos = nres["pos"]
                                                 }
@@ -116,13 +156,17 @@ agent (CompilerLib) impl LexerCoreContract {
                                     }
                                     (ch == "." and next_ch >= "0" and next_ch <= "9") ==> {
                                           mut as map: nres = scanNumberLiteral(source, pos, len)
-                                          tokens = stdListPushBack(tokens, tokenNew("" + nres["type"], "" + nres["val"], line, col))
+                                          last_sig_type = "" + nres["type"]
+                                          last_sig_val = "" + nres["val"]
+                                          tokens = stdListPushBack(tokens, tokenNew(last_sig_type, last_sig_val, line, col))
                                           col = col + (nres["pos"] - pos)
                                           pos = nres["pos"]
                                     }
                                     (ch >= "a" and ch <= "z") or (ch >= "A" and ch <= "Z") or ch == "_" ==> {
                                           mut as map: ires = scanIdentifier(source, pos, len)
-                                          tokens = stdListPushBack(tokens, tokenNew("" + ires["type"], "" + ires["val"], line, col))
+                                          last_sig_type = "" + ires["type"]
+                                          last_sig_val = "" + ires["val"]
+                                          tokens = stdListPushBack(tokens, tokenNew(last_sig_type, last_sig_val, line, col))
                                           col = col + (ires["pos"] - pos)
                                           pos = ires["pos"]
                                     }
@@ -132,14 +176,24 @@ agent (CompilerLib) impl LexerCoreContract {
                                                 ores["matched"] ==> {
                                                       mut as string: op_val = "" + ores["val"]
                                                       route {
-                                                            op_val == "(" or op_val == "[" or op_val == "{" ==> {
+                                                            op_val == "(" or op_val == "[" ==> {
+                                                                  pb_depth = pb_depth + 1
                                                                   tracker = indentBracketOpen(tracker)
                                                             }
-                                                            op_val == ")" or op_val == "]" or op_val == "}" ==> {
+                                                            op_val == ")" or op_val == "]" ==> {
+                                                                  route { pb_depth > 0 ==> { pb_depth = pb_depth - 1 } _ ==> {} }
+                                                                  tracker = indentBracketClose(tracker)
+                                                            }
+                                                            op_val == "{" ==> {
+                                                                  tracker = indentBracketOpen(tracker)
+                                                            }
+                                                            op_val == "}" ==> {
                                                                   tracker = indentBracketClose(tracker)
                                                             }
                                                             _ ==> {}
                                                       }
+                                                      last_sig_type = "OP"
+                                                      last_sig_val = op_val
                                                       tokens = stdListPushBack(tokens, tokenNew("OP", op_val, line, col))
                                                       col = col + (ores["pos"] - pos)
                                                       pos = ores["pos"]

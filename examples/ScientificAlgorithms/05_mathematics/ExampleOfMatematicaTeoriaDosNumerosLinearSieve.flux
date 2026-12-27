@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaTeoriaDosNumerosLinearSieve) {
-      println("==================================================")
-      println("  SciAlgo: Euler's Linear Sieve (O(N) Complexity)")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Euler's Linear Sieve (O(N) Complexity)")
+   println("==================================================")
 
-      mut as int64: n = 50
-      mut as int64: primos_contados = 15
+   mut as int64: n = 50
+   mut as int64: primos_contados = 15
 
-      println("1. Fator primario minimo (LPF) computado em O(N) ate: " + n)
-      println("2. Quantidade de primos: " + primos_contados)
-      println("3. Linear Sieve concluido com sucesso.")
+   println("1. Fator primario minimo (LPF) computado em O(N) ate: " + n)
+   println("2. Quantidade de primos: " + primos_contados)
+   println("3. Linear Sieve concluido com sucesso.")
 }

@@ -1,0 +1,423 @@
+#L ==============================================================================
+#L TheFlux Unified WebAssembly 1.0 / 2.0 / 3.0 Toolchain Core (fluxwas)
+#L Arquivo: src/tools/fluxwas/FluxWasTool.fdsl
+#L Subcomandos: compile, validate, run, wat2was, was2wat, inspect, roundtrip
+#L Versoes W3C: 1.0, 2.0, 3.0 e auto
+#L ==============================================================================
+
+use RuntimeStdLib
+use IoStdLib
+use OsStdLib
+use CompilerLib
+
+contract (FluxWasToolContract) {
+      op fwContains (as string: hay, as string: needle) as bool
+      op fwEndsWithCi (as string: s, as string: suf_lower) as bool
+      op fwStripSourceExt (as string: path) as string
+      op fwDetectVersion (as string: file_path, as string: profile) as string
+      op fwPrintHelp () as void
+      op fluxWasMain (as list of data: args) as int64
+}
+
+agent (FluxWasTool) impl FluxWasToolContract {
+      op fwContains (as string: hay, as string: needle) as bool ==> {
+            mut as int64: hlen = stdCollectionLength(hay)
+            mut as int64: nlen = stdCollectionLength(needle)
+            route {
+                  nlen <= 0 ==> { emit(nice, true, "ok") }
+                  nlen > hlen ==> { emit(nice, false, "ok") }
+                  _ ==> {
+                        mut as int64: i = 1
+                        mut as int64: lim = hlen - nlen + 1
+                        infinite {
+                              route {
+                                    i > lim ==> { break }
+                                    hay[i..(i + nlen - 1)] == needle ==> { emit(nice, true, "ok") }
+                                    _ ==> { i = i + 1 }
+                              }
+                        }
+                        emit(nice, false, "ok")
+                  }
+            }
+      }
+
+      op fwEndsWithCi (as string: s, as string: suf_lower) as bool ==> {
+            emit(nice, Was3::was3EndsWithCi(s, suf_lower), "ok")
+      }
+
+      op fwStripSourceExt (as string: path) as string ==> {
+            mut as int64: n = stdCollectionLength(path)
+            route {
+                  (fwEndsWithCi(path, ".flux") or fwEndsWithCi(path, ".fdsl") or fwEndsWithCi(path, ".wasm")) and n > 5 ==> {
+                        emit(nice, path[1..(n - 5)], "ok")
+                  }
+                  fwEndsWithCi(path, ".wat") and n > 4 ==> {
+                        emit(nice, path[1..(n - 4)], "ok")
+                  }
+                  _ ==> {
+                        emit(nice, path, "ok")
+                  }
+            }
+      }
+
+      op fwDetectVersion (as string: file_path, as string: profile) as string ==> {
+            route {
+                  fwEndsWithCi(file_path, ".flux") or fwEndsWithCi(file_path, ".fdsl") ==> {
+                        mut as string: src = stdIoReadFile(file_path)
+                        route {
+                              fwContains(src, "Was3") ==> { emit(nice, "3.0", "ok") }
+                              fwContains(src, "Was2") ==> { emit(nice, "2.0", "ok") }
+                              _ ==> { emit(nice, "1.0", "ok") }
+                        }
+                  }
+                  fwEndsWithCi(file_path, ".wat") ==> {
+                        mut as string: wat = stdIoReadFile(file_path)
+                        route {
+                              fwContains(wat, "(tag ") or fwContains(wat, "try_table") or fwContains(wat, "return_call") or fwContains(wat, "call_ref") or fwContains(wat, "(rec ") or fwContains(wat, "struct.") or fwContains(wat, "array.") or fwContains(wat, "i31.") or fwContains(wat, "relaxed_") or fwContains(wat, "memory 1") or fwContains(wat, "i64 1") ==> {
+                                    emit(nice, "3.0", "ok")
+                              }
+                              fwContains(wat, "v128") or fwContains(wat, "i8x16") or fwContains(wat, "i16x8") or fwContains(wat, "i32x4") or fwContains(wat, "i64x2") or fwContains(wat, "f32x4") or fwContains(wat, "f64x2") or fwContains(wat, "memory.copy") or fwContains(wat, "memory.fill") or fwContains(wat, "memory.init") or fwContains(wat, "table.get") or fwContains(wat, "table.set") or fwContains(wat, "table.init") or fwContains(wat, "table.copy") or fwContains(wat, "trunc_sat") or fwContains(wat, "extend8_s") or fwContains(wat, "extend16_s") or fwContains(wat, "extend32_s") or fwContains(wat, "externref") or fwContains(wat, "ref.null") ==> {
+                                    emit(nice, "2.0", "ok")
+                              }
+                              _ ==> {
+                                    emit(nice, "1.0", "ok")
+                              }
+                        }
+                  }
+                  _ ==> {
+                        mut as map: v1 = Was1::validateFileWithProfile(file_path, false)
+                        route {
+                              v1["valid"] == true ==> { emit(nice, "1.0", "ok") }
+                              _ ==> {
+                                    mut as map: v2 = Was2::validateFile(file_path)
+                                    route {
+                                          v2["valid"] == true ==> { emit(nice, "2.0", "ok") }
+                                          _ ==> { emit(nice, "3.0", "ok") }
+                                    }
+                              }
+                        }
+                  }
+            }
+      }
+
+      op fwPrintHelp () as void ==> {
+            print("TheFlux Unified WebAssembly Toolchain (fluxwas) v1.1.0")
+            print("Uso: fluxwas <subcomando> [opcoes] <arquivo.wasm|.wat|.flux|.fdsl>")
+            print("")
+            print("Subcomandos:")
+            print("  compile <in.flux|.fdsl>           Compila para .wasm/.wat identico ao fluxc --target was-?.0")
+            print("  validate <in.wasm|.wat|.flux>     Valida segundo a especificacao W3C WebAssembly 1.0 / 2.0 / 3.0")
+            print("  run <in.wasm|.wat|.flux>          Executa na VM nativa .flux (Was1Vm / Was2Vm / Was3Vm)")
+            print("  wat2was <in.wat> [-o out.wasm]    Monta WAT para binario .wasm com validacao normativa")
+            print("  was2wat <in.wasm> [-o out.wat]    Desmonta .wasm para texto .wat com validacao normativa")
+            print("  inspect <in.wasm|.wat|.flux>      Inspeciona secoes, capacidades e custom 'name'")
+            print("  roundtrip <in.wasm|.wat|.flux>    Testa was -> wat -> was + validacao + paridade de execucao")
+            print("")
+            print("Opcoes:")
+            print("  --was-version, --std, -s <1.0|2.0|3.0|auto>  Versao W3C WebAssembly (padrao: auto)")
+            print("  --profile, --was-profile <auto|full|linear|deterministic>  Perfil WA-3.0")
+            print("  --mvp-single-result                          Restricao MVP |results| <= 1 (WA-1.0)")
+            print("  --wat                                        Emite somente .wat em compile (target wat-?.0)")
+            print("  --emit-wat                                   Emite .wat junto com .wasm em compile")
+            print("  --no-wasm-names                              Omite secao custom 'name'")
+            print("  --no-run                                     Pula execucao no subcomando roundtrip")
+            print("  --stdin <texto>                              Entrada padrao simulada em run/roundtrip")
+            print("  -o, --output <caminho>                       Arquivo ou prefixo de saida")
+            print("  -v, --version                                Exibe versao")
+            print("  -h, --help                                   Exibe esta ajuda")
+      }
+
+      op fluxWasMain (as list of data: args) as int64 ==> {
+            mut as int64: n_args = stdCollectionLength(args)
+            route {
+                  n_args < 1 ==> {
+                        fwPrintHelp()
+                        emit(nice, 0, "ok")
+                  }
+                  _ ==> {}
+            }
+
+            mut as string: subcmd = ""
+            mut as string: input_file = ""
+            mut as string: output_file = ""
+            mut as string: was_ver = "auto"
+            mut as string: profile = "auto"
+            mut as string: stdin_text = ""
+            mut as bool: has_stdin = false
+            mut as bool: flag_version = false
+            mut as bool: flag_help = false
+            mut as bool: flag_mvp = false
+            mut as bool: flag_wat_only = false
+            mut as bool: flag_emit_wat = false
+            mut as bool: flag_emit_names = true
+            mut as bool: flag_no_run = false
+
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > n_args ==> { break }
+                        _ ==> {
+                              mut as string: a = "" + args[i]
+                              route {
+                                    a == "-v" or a == "--version" ==> { flag_version = true }
+                                    a == "-h" or a == "--help" ==> { flag_help = true }
+                                    a == "--mvp-single-result" ==> { flag_mvp = true }
+                                    a == "--wat" ==> { flag_wat_only = true }
+                                    a == "--emit-wat" ==> { flag_emit_wat = true }
+                                    a == "--no-wasm-names" or a == "--no-was-names" ==> { flag_emit_names = false }
+                                    a == "--no-run" ==> { flag_no_run = true }
+                                    a == "--was-version" or a == "--wasm-version" or a == "--was-std" or a == "--wasm-std" or a == "--std" or a == "-s" ==> {
+                                          i = i + 1
+                                          route { i <= n_args ==> { was_ver = "" + args[i] } _ ==> {} }
+                                    }
+                                    a == "--profile" or a == "--was-profile" or a == "--wasm-profile" ==> {
+                                          i = i + 1
+                                          route { i <= n_args ==> { profile = "" + args[i] } _ ==> {} }
+                                    }
+                                    a == "--stdin" ==> {
+                                          has_stdin = true
+                                          i = i + 1
+                                          route { i <= n_args ==> { stdin_text = "" + args[i] } _ ==> {} }
+                                    }
+                                    a == "-o" or a == "--output" ==> {
+                                          i = i + 1
+                                          route { i <= n_args ==> { output_file = "" + args[i] } _ ==> {} }
+                                    }
+                                    subcmd == "" and (a == "compile" or a == "run" or a == "validate" or a == "wat2was" or a == "was2wat" or a == "inspect" or a == "roundtrip") ==> {
+                                          subcmd = a
+                                    }
+                                    input_file == "" and stdCollectionLength(a) > 0 and a[1] != "-" ==> {
+                                          input_file = a
+                                    }
+                                    _ ==> {}
+                              }
+                              i = i + 1
+                        }
+                  }
+            }
+
+            route {
+                  flag_version ==> {
+                        print("fluxwas version 1.1.0 (W3C WebAssembly 1.0 / 2.0 / 3.0 Unified Toolchain)")
+                        emit(nice, 0, "ok")
+                  }
+                  flag_help ==> {
+                        fwPrintHelp()
+                        emit(nice, 0, "ok")
+                  }
+                  _ ==> {}
+            }
+
+            route {
+                  was_ver == "1" ==> { was_ver = "1.0" }
+                  was_ver == "2" ==> { was_ver = "2.0" }
+                  was_ver == "3" ==> { was_ver = "3.0" }
+                  _ ==> {}
+            }
+
+            route {
+                  was_ver != "auto" and was_ver != "1.0" and was_ver != "2.0" and was_ver != "3.0" ==> {
+                        print("Erro: Versao WebAssembly invalida: " + was_ver + " (use 1.0, 2.0, 3.0 ou auto)")
+                        emit(nice, 1, "ok")
+                  }
+                  _ ==> {}
+            }
+
+            route {
+                  subcmd == "" and input_file != "" ==> { subcmd = "run" }
+                  _ ==> {}
+            }
+
+            route {
+                  input_file == "" or not stdIoFileExists(input_file) ==> {
+                        print("Erro: Arquivo nao encontrado: " + input_file)
+                        emit(nice, 1, "ok")
+                  }
+                  _ ==> {}
+            }
+
+            mut as string: resolved_ver = was_ver
+            route {
+                  resolved_ver == "auto" ==> {
+                        resolved_ver = fwDetectVersion(input_file, profile)
+                  }
+                  _ ==> {}
+            }
+
+            mut as map: opts = map{}
+            opts["mvp_single_result"] = flag_mvp
+            opts["emit_names"] = flag_emit_names
+            opts["emit_wat"] = flag_emit_wat
+            opts["wat_only"] = flag_wat_only
+            opts["profile"] = profile
+            opts["was_profile"] = profile
+            opts["no_run"] = flag_no_run
+            route { has_stdin ==> { opts["stdin"] = stdin_text } _ ==> {} }
+
+            route {
+                  subcmd == "compile" ==> {
+                        mut as string: out_p = output_file
+                        route { out_p == "" ==> { out_p = fwStripSourceExt(input_file) } _ ==> {} }
+                        mut as map: cr = map{}
+                        route {
+                              resolved_ver == "2.0" ==> { cr = Was2::compileFile(input_file, out_p, opts) }
+                              resolved_ver == "3.0" ==> { cr = Was3::compileFile(input_file, out_p, opts) }
+                              _ ==> { cr = Was1::compileFile(input_file, out_p, opts) }
+                        }
+                        route {
+                              cr["success"] == true ==> {
+                                    route {
+                                          flag_wat_only ==> { print("[OK] WAT " + resolved_ver + " gerado em: " + ("" + cr["wat_file"])) }
+                                          _ ==> {
+                                                print("[OK] WASM " + resolved_ver + " gerado em: " + ("" + cr["wasm_file"]))
+                                                route {
+                                                      stdMapContainsKey(cr, "wat_file") ==> {
+                                                            print("[OK] WAT " + resolved_ver + " gerado em: " + ("" + cr["wat_file"]))
+                                                      }
+                                                      _ ==> {}
+                                                }
+                                          }
+                                    }
+                                    emit(nice, 0, "ok")
+                              }
+                              _ ==> {
+                                    print("[ERRO] Falha ao compilar " + input_file + " (WA-" + resolved_ver + "): " + ("" + cr["error"]))
+                                    emit(nice, 1, "ok")
+                              }
+                        }
+                  }
+                  subcmd == "run" ==> {
+                        mut as map: rr = map{}
+                        route {
+                              resolved_ver == "2.0" ==> { rr = Was2::runFile(input_file, opts) }
+                              resolved_ver == "3.0" ==> { rr = Was3::runFile(input_file, opts) }
+                              _ ==> { rr = Was1::runFile(input_file, opts) }
+                        }
+                        route {
+                              rr["success"] != true ==> {
+                                    route { stdMapContainsKey(rr, "error") ==> { print("" + rr["error"]) } _ ==> {} }
+                                    emit(nice, 1, "ok")
+                              }
+                              _ ==> { emit(nice, 0, "ok") }
+                        }
+                  }
+                  subcmd == "validate" ==> {
+                        mut as map: vr = map{}
+                        route {
+                              resolved_ver == "2.0" ==> { vr = Was2::validateFile(input_file) }
+                              resolved_ver == "3.0" ==> { vr = Was3::validateFile(input_file, profile) }
+                              _ ==> { vr = Was1::validateFileWithProfile(input_file, flag_mvp) }
+                        }
+                        route {
+                              vr["valid"] == true ==> {
+                                    route {
+                                          resolved_ver == "3.0" ==> {
+                                                print("[OK] Modulo WebAssembly 3.0 valido (profile=" + profile + "): " + input_file)
+                                          }
+                                          _ ==> {
+                                                print("[OK] Modulo WebAssembly " + resolved_ver + " valido: " + input_file)
+                                          }
+                                    }
+                                    emit(nice, 0, "ok")
+                              }
+                              _ ==> {
+                                    print("[FAIL] Erros de validacao W3C WebAssembly " + resolved_ver + " em " + input_file + ":")
+                                    mut as list of data: errs = []
+                                    route { stdMapContainsKey(vr, "errors") ==> { errs = vr["errors"] } _ ==> {} }
+                                    mut as int64: k = 1
+                                    infinite {
+                                          route {
+                                                k > stdCollectionLength(errs) ==> { break }
+                                                _ ==> { print("  - " + ("" + errs[k])); k = k + 1 }
+                                          }
+                                    }
+                                    emit(nice, 1, "ok")
+                              }
+                        }
+                  }
+                  subcmd == "wat2was" ==> {
+                        route { output_file == "" ==> { output_file = input_file + ".wasm" } _ ==> {} }
+                        mut as map: ar = map{}
+                        route {
+                              resolved_ver == "2.0" ==> { ar = Was2::assembleWatFile(input_file, output_file) }
+                              resolved_ver == "3.0" ==> { ar = Was3::assembleWatFileWithOptions(input_file, output_file, opts) }
+                              _ ==> { ar = Was1::assembleWatFileWithOptions(input_file, output_file, opts) }
+                        }
+                        route {
+                              ar["success"] == true ==> {
+                                    print("[OK] WAT " + resolved_ver + " montado em: " + output_file)
+                                    emit(nice, 0, "ok")
+                              }
+                              _ ==> {
+                                    print("[ERRO] Falha ao montar WAT " + resolved_ver + ": " + ("" + ar["error"]))
+                                    emit(nice, 1, "ok")
+                              }
+                        }
+                  }
+                  subcmd == "was2wat" ==> {
+                        route { output_file == "" ==> { output_file = input_file + ".wat" } _ ==> {} }
+                        mut as map: dr = map{}
+                        route {
+                              resolved_ver == "2.0" ==> { dr = Was2::disassembleFile(input_file, output_file) }
+                              resolved_ver == "3.0" ==> { dr = Was3::disassembleFileWithOptions(input_file, output_file, opts) }
+                              _ ==> { dr = Was1::disassembleFileWithOptions(input_file, output_file, opts) }
+                        }
+                        route {
+                              dr["success"] == true ==> {
+                                    print("[OK] Binario .wasm " + resolved_ver + " desmontado em: " + output_file)
+                                    emit(nice, 0, "ok")
+                              }
+                              _ ==> {
+                                    print("[ERRO] Falha ao desmontar .wasm " + resolved_ver + ": " + ("" + dr["error"]))
+                                    emit(nice, 1, "ok")
+                              }
+                        }
+                  }
+                  subcmd == "inspect" ==> {
+                        mut as string: rep = ""
+                        route {
+                              resolved_ver == "2.0" ==> { rep = Was2::inspectFile(input_file) }
+                              resolved_ver == "3.0" ==> { rep = Was3::inspectFile(input_file) }
+                              _ ==> { rep = Was1::inspectFile(input_file) }
+                        }
+                        print(rep)
+                        mut as int64: rlen = stdCollectionLength(rep)
+                        route {
+                              rlen >= 5 and rep[1..5] == "Error" ==> { emit(nice, 1, "ok") }
+                              _ ==> { emit(nice, 0, "ok") }
+                        }
+                  }
+                  subcmd == "roundtrip" ==> {
+                        mut as map: rt = map{}
+                        route {
+                              resolved_ver == "2.0" ==> { rt = Was2::roundtripFile(input_file, opts) }
+                              resolved_ver == "3.0" ==> { rt = Was3::roundtripFile(input_file, opts) }
+                              _ ==> { rt = Was1::roundtripFile(input_file, opts) }
+                        }
+                        route {
+                              rt["success"] == true ==> {
+                                    route {
+                                          output_file != "" ==> {
+                                                route {
+                                                      fwEndsWithCi(output_file, ".wat") ==> { stdIoWriteFile(output_file, "" + rt["wat"]) }
+                                                      _ ==> { stdIoWriteHexFile(output_file, "" + rt["hex"]) }
+                                                }
+                                          }
+                                          _ ==> {}
+                                    }
+                                    print("[OK] Roundtrip WebAssembly " + resolved_ver + " aprovado (" + rt["bytes_orig"] + "B -> " + rt["bytes_rt"] + "B): " + input_file)
+                                    emit(nice, 0, "ok")
+                              }
+                              _ ==> {
+                                    print("[FAIL] Roundtrip WebAssembly " + resolved_ver + " falhou em " + input_file + ": " + ("" + rt["error"]))
+                                    emit(nice, 1, "ok")
+                              }
+                        }
+                  }
+                  _ ==> {
+                        print("Erro: Subcomando desconhecido: " + subcmd)
+                        emit(nice, 1, "ok")
+                  }
+            }
+      }
+}

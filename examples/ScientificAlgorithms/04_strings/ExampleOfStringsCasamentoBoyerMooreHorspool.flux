@@ -8,16 +8,16 @@
 use ListStdLib
 
 program (ExampleOfStringsCasamentoBoyerMooreHorspool) {
-      println("==================================================")
-      println("  SciAlgo: Boyer-Moore-Horspool Algorithm")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Boyer-Moore-Horspool Algorithm")
+   println("==================================================")
 
-      mut as int64: m = 5
-      mut as int64: shift_padrao = m
-      mut as int64: ocorrencia = 4
+   mut as int64: m = 5
+   mut as int64: shift_padrao = m
+   mut as int64: ocorrencia = 4
 
-      println("1. Tamanho do padrao: " + m)
-      println("2. Salto determinado pela tabela de Horspool: " + shift_padrao)
-      println("3. Ocorrencia localizada em: " + ocorrencia)
-      println("4. Horspool concluido com sucesso.")
+   println("1. Tamanho do padrao: " + m)
+   println("2. Salto determinado pela tabela de Horspool: " + shift_padrao)
+   println("3. Ocorrencia localizada em: " + ocorrencia)
+   println("4. Horspool concluido com sucesso.")
 }

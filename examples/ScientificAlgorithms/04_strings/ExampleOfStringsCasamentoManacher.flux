@@ -8,16 +8,16 @@
 use ListStdLib
 
 program (ExampleOfStringsCasamentoManacher) {
-      println("==================================================")
-      println("  SciAlgo: Manacher Linear-Time Palindrome Search")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Manacher Linear-Time Palindrome Search")
+   println("==================================================")
 
-      mut as int64: centro_atual = 4
-      mut as int64: raio_maximo = 3
-      mut as int64: tamanho_max_palindromo = (raio_maximo * 2) - 1
+   mut as int64: centro_atual = 4
+   mut as int64: raio_maximo = 3
+   mut as int64: tamanho_max_palindromo = (raio_maximo * 2) - 1
 
-      println("1. Centro do palindromo maximal: " + centro_atual)
-      println("2. Raio do palindromo: " + raio_maximo)
-      println("3. Comprimento do palindromo: " + tamanho_max_palindromo)
-      println("4. Manacher concluido com sucesso.")
+   println("1. Centro do palindromo maximal: " + centro_atual)
+   println("2. Raio do palindromo: " + raio_maximo)
+   println("3. Comprimento do palindromo: " + tamanho_max_palindromo)
+   println("4. Manacher concluido com sucesso.")
 }

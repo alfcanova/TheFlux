@@ -8,22 +8,22 @@
 use ListStdLib
 
 program (ExampleOfMatematicaCombinatoriaJosephusProblem) {
-      println("==================================================")
-      println("  SciAlgo: Josephus Elimination Problem")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Josephus Elimination Problem")
+   println("==================================================")
 
-      mut as int64: n = 7
-      mut as int64: k = 3
+   mut as int64: n = 7
+   mut as int64: k = 3
 
-      mut as int64: g = 0
-      mut as int64: i = 2
-      infinite (i <= n) {
-            g = (g + k) /r i
-            i = i + 1
-      }
-      mut as int64: sobrevivente = g + 1
+   mut as int64: g = 0
+   mut as int64: i = 2
+   infinite (i <= n) {
+      g = (g + k) /r i
+      i = i + 1
+   }
+   mut as int64: sobrevivente = g + 1
 
-      println("1. Pessoas n=" + n + " com passo k=" + k)
-      println("2. Posicao do sobrevivente (1-based): " + sobrevivente)
-      println("3. Josephus Problem concluido com sucesso.")
+   println("1. Pessoas n=" + n + " com passo k=" + k)
+   println("2. Posicao do sobrevivente (1-based): " + sobrevivente)
+   println("3. Josephus Problem concluido com sucesso.")
 }

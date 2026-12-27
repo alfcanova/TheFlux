@@ -7,10 +7,10 @@
 use ListStdLib
 
 program (ExampleOfIAGenerativaWGAN) {
-      println("=== Algoritmo: Wasserstein GAN ===")
-      mut as int64: criticReal = 80
-      mut as int64: criticFake = 20
-      mut as int64: wassersteinDistance = criticReal - criticFake
-      println("1. Distancia de Wasserstein estimada: " + wassersteinDistance)
-      println("Teste concluido com sucesso.")
+   println("=== Algoritmo: Wasserstein GAN ===")
+   mut as int64: criticReal = 80
+   mut as int64: criticFake = 20
+   mut as int64: wassersteinDistance = criticReal - criticFake
+   println("1. Distancia de Wasserstein estimada: " + wassersteinDistance)
+   println("Teste concluido com sucesso.")
 }

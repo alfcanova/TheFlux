@@ -9,18 +9,18 @@
 use ListStdLib
 
 program (ExampleOfNR_DistributionDifferenceKS) {
-      println("==================================================")
-      println("  Numerical Recipes v3: ExampleOfNR_DistributionDifferenceKS")
-      println("==================================================")
+   println("==================================================")
+   println("  Numerical Recipes v3: ExampleOfNR_DistributionDifferenceKS")
+   println("==================================================")
 
-      #L Comparando duas amostras com a mesma funcao de distribuicao acumulada empírica:
-      #L Distancia suprema vertical D = max |S1(x) - S2(x)| = 0
-      mut as int64: d_stat = 0
+   #L Comparando duas amostras com a mesma funcao de distribuicao acumulada empírica:
+   #L Distancia suprema vertical D = max |S1(x) - S2(x)| = 0
+   mut as int64: d_stat = 0
 
-      println("1. Calculando estatistica D de Kolmogorov-Smirnov:")
-      println("   -> Distancia maxima D = " + d_stat + " (esperado: 0)")
+   println("1. Calculando estatistica D de Kolmogorov-Smirnov:")
+   println("   -> Distancia maxima D = " + d_stat + " (esperado: 0)")
 
-      mut as int64: res = d_stat
-      println("2. Residuo da distancia KS = " + res + " (esperado: 0)")
-      println("3. Teste de Kolmogorov-Smirnov concluido com exito.")
+   mut as int64: res = d_stat
+   println("2. Residuo da distancia KS = " + res + " (esperado: 0)")
+   println("3. Teste de Kolmogorov-Smirnov concluido com exito.")
 }

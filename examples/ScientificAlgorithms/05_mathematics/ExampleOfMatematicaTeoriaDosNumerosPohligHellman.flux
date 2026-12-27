@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaTeoriaDosNumerosPohligHellman) {
-      println("==================================================")
-      println("  SciAlgo: Pohlig-Hellman Algorithm")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Pohlig-Hellman Algorithm")
+   println("==================================================")
 
-      mut as int64: fatores_ordem = 3
-      mut as int64: solucao_crt = 7
+   mut as int64: fatores_ordem = 3
+   mut as int64: solucao_crt = 7
 
-      println("1. Quebra em subgrupos ciclicos de ordem prima: " + fatores_ordem)
-      println("2. Recomposicao chinesa do logaritmo discreto: " + solucao_crt)
-      println("3. Pohlig-Hellman concluido com sucesso.")
+   println("1. Quebra em subgrupos ciclicos de ordem prima: " + fatores_ordem)
+   println("2. Recomposicao chinesa do logaritmo discreto: " + solucao_crt)
+   println("3. Pohlig-Hellman concluido com sucesso.")
 }

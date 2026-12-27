@@ -1,0 +1,53 @@
+#L ==============================================================================
+#L TheFlux Native Compiler: CompilerLib
+#L Modulo: WatBackend20.fdsl (Target: 'wat-2.0' — 100% Puro em FDSL)
+#L ==============================================================================
+
+contract (WatBackend20Contract) {
+      op wat20GenerateModuleWithOptions (as map: fmir_module, as map: options) as string
+      op wat20GenerateModule (as map: fmir_module) as string
+      op wat20CompileModuleWithOptions (as map: fmir_module, as string: output_path, as map: options) as map
+      op wat20CompileModule (as map: fmir_module, as string: output_path) as map
+}
+
+agent (CompilerLib) impl WatBackend20Contract {
+      op wat20GenerateModuleWithOptions (as map: fmir_module, as map: options) as string ==> {
+            mut as map: was2_mod = wat20BuildWas2Module(fmir_module, options)
+            emit(nice, was2PrintWat(was2_mod), "ok")
+      }
+
+      op wat20GenerateModule (as map: fmir_module) as string ==> {
+            emit(nice, wat20GenerateModuleWithOptions(fmir_module, map{}), "ok")
+      }
+
+      op wat20CompileModuleWithOptions (as map: fmir_module, as string: output_path, as map: options) as map ==> {
+            mut as map: was2_mod = wat20BuildWas2Module(fmir_module, options)
+            mut as map: vr = was2ValidateModule(was2_mod)
+
+            mut as string: wat_file = output_path
+            mut as int64: wlen = stdCollectionLength(wat_file)
+            mut as bool: needs_ext = true
+            route {
+                  wlen >= 4 ==> { needs_ext = (wat_file[(wlen - 3)..wlen] != ".wat") }
+                  _ ==> {}
+            }
+            route { needs_ext ==> { wat_file = wat_file + ".wat" } _ ==> {} }
+
+            mut as string: wat_src = was2PrintWat(was2_mod)
+            stdIoWriteFile(wat_file, wat_src)
+
+            mut as map: res = map{}
+            res["target"] = "wat-2.0"
+            res["wat_file"] = wat_file
+            res["wat"] = wat_src
+            res["module"] = was2_mod
+            res["valid"] = vr["valid"]
+            res["errors"] = vr["errors"]
+            res["success"] = (vr["valid"] == true and stdIoFileExists(wat_file))
+            emit(nice, res, "ok")
+      }
+
+      op wat20CompileModule (as map: fmir_module, as string: output_path) as map ==> {
+            emit(nice, wat20CompileModuleWithOptions(fmir_module, output_path, map{}), "ok")
+      }
+}

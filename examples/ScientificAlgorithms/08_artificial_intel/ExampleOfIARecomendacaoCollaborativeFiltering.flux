@@ -7,12 +7,12 @@
 use ListStdLib
 
 program (ExampleOfIARecomendacaoCollaborativeFiltering) {
-      println("=== Algoritmo: User-Based Collaborative Filtering ===")
-      mut as int64: simUserA = 90
-      mut as int64: ratingUserA = 5
-      mut as int64: simUserB = 60
-      mut as int64: ratingUserB = 3
-      mut as int64: predRating = (simUserA * ratingUserA + simUserB * ratingUserB) /i (simUserA + simUserB)
-      println("1. Avaliacao predita para o item: " + predRating)
-      println("Teste concluido com sucesso.")
+   println("=== Algoritmo: User-Based Collaborative Filtering ===")
+   mut as int64: simUserA = 90
+   mut as int64: ratingUserA = 5
+   mut as int64: simUserB = 60
+   mut as int64: ratingUserB = 3
+   mut as int64: predRating = (simUserA * ratingUserA + simUserB * ratingUserB) /i (simUserA + simUserB)
+   println("1. Avaliacao predita para o item: " + predRating)
+   println("Teste concluido com sucesso.")
 }

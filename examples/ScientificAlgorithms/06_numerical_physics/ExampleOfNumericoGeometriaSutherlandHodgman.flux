@@ -7,15 +7,15 @@
 use ListStdLib
 
 program (ExampleOfNumericoGeometriaSutherlandHodgman) {
-      println("==================================================")
-      println("  SciAlgo: Sutherland-Hodgman Polygon Clipping")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Sutherland-Hodgman Polygon Clipping")
+   println("==================================================")
 
-      mut as int64: px = 15
-      mut as int64: clip_x = 10
-      mut as int64: inside_edge = 0
-      route { px >= clip_x ==> { inside_edge = 1 } _ ==> {} }
+   mut as int64: px = 15
+   mut as int64: clip_x = 10
+   mut as int64: inside_edge = 0
+   route { px >= clip_x ==> { inside_edge = 1 } _ ==> {} }
 
-      println("1. Vertice aprovado no plano de recorte: " + inside_edge)
-      println("2. Sutherland-Hodgman Polygon Clipping concluido com sucesso.")
+   println("1. Vertice aprovado no plano de recorte: " + inside_edge)
+   println("2. Sutherland-Hodgman Polygon Clipping concluido com sucesso.")
 }

@@ -8,11 +8,11 @@
 use ListStdLib
 
 program (ExampleOfMatematicaAlgebraFurersAlgorithm) {
-      println("==================================================")
-      println("  SciAlgo: Furer's Integer Multiplication Algorithm")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Furer's Integer Multiplication Algorithm")
+   println("==================================================")
 
-      mut as int64: log_star_n = 4
-      println("1. Hierarquia de raizes da unidade recursivas: log*(N)=" + log_star_n)
-      println("2. Furer's Algorithm concluido com sucesso.")
+   mut as int64: log_star_n = 4
+   println("1. Hierarquia de raizes da unidade recursivas: log*(N)=" + log_star_n)
+   println("2. Furer's Algorithm concluido com sucesso.")
 }

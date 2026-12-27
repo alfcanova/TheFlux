@@ -7,11 +7,11 @@
 use ListStdLib
 
 program (ExampleOfIAReinforcementLearningActorCritic) {
-      println("=== Algoritmo: Actor-Critic ===")
-      mut as int64: criticTDError = 12
-      mut as int64: actorGradLogPi = 5
-      mut as int64: actorStep = actorGradLogPi * criticTDError
-      println("1. Sinal de erro TD do Critico: " + criticTDError)
-      println("2. Passo de melhoria do Ator: " + actorStep)
-      println("Teste concluido com sucesso.")
+   println("=== Algoritmo: Actor-Critic ===")
+   mut as int64: criticTDError = 12
+   mut as int64: actorGradLogPi = 5
+   mut as int64: actorStep = actorGradLogPi * criticTDError
+   println("1. Sinal de erro TD do Critico: " + criticTDError)
+   println("2. Passo de melhoria do Ator: " + actorStep)
+   println("Teste concluido com sucesso.")
 }

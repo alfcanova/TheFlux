@@ -1,0 +1,69 @@
+#L ==============================================================================
+#L TheFlux Native Compiler: CompilerLib
+#L Modulo: WasBackend20.fdsl (Target: 'was-2.0' — 100% Puro em FDSL)
+#L ==============================================================================
+
+contract (WasBackend20Contract) {
+      op was20GenerateHexWithOptions (as map: fmir_module, as map: options) as string
+      op was20GenerateHex (as map: fmir_module) as string
+      op was20CompileModuleWithOptions (as map: fmir_module, as string: output_path, as map: options) as map
+      op was20CompileModule (as map: fmir_module, as string: output_path) as map
+}
+
+agent (CompilerLib) impl WasBackend20Contract {
+      op was20GenerateHexWithOptions (as map: fmir_module, as map: options) as string ==> {
+            mut as map: was2_mod = wat20BuildWas2Module(fmir_module, options)
+            emit(nice, was2EncodeModuleHex(was2_mod), "ok")
+      }
+
+      op was20GenerateHex (as map: fmir_module) as string ==> {
+            emit(nice, was20GenerateHexWithOptions(fmir_module, map{}), "ok")
+      }
+
+      op was20CompileModuleWithOptions (as map: fmir_module, as string: output_path, as map: options) as map ==> {
+            mut as map: was2_mod = wat20BuildWas2Module(fmir_module, options)
+            mut as map: vr = was2ValidateModule(was2_mod)
+            vr = wat10MergeLoweringErrors(was2_mod, vr)
+
+            mut as string: wasm_file = output_path
+            mut as int64: wlen = stdCollectionLength(wasm_file)
+            mut as bool: needs_ext = true
+            route {
+                  wlen >= 5 ==> { needs_ext = (wasm_file[(wlen - 4)..wlen] != ".wasm") }
+                  _ ==> {}
+            }
+            route { needs_ext ==> { wasm_file = wasm_file + ".wasm" } _ ==> {} }
+
+            mut as string: wasm_hex = was2EncodeModuleHex(was2_mod)
+            stdIoWriteHexFile(wasm_file, wasm_hex)
+
+            mut as map: res = map{}
+            res["target"] = "was-2.0"
+            res["wasm_file"] = wasm_file
+            res["hex"] = wasm_hex
+            res["module"] = was2_mod
+            res["valid"] = vr["valid"]
+            res["errors"] = vr["errors"]
+
+            mut as bool: ok_wat = true
+            route {
+                  stdMapContainsKey(options, "emit_wat") and options["emit_wat"] == true ==> {
+                        mut as int64: flen = stdCollectionLength(wasm_file)
+                        mut as string: wat_file = wasm_file[1..(flen - 5)] + ".wat"
+                        mut as string: wat_src = was2PrintWat(was2_mod)
+                        stdIoWriteFile(wat_file, wat_src)
+                        res["wat_file"] = wat_file
+                        res["wat"] = wat_src
+                        ok_wat = stdIoFileExists(wat_file)
+                  }
+                  _ ==> {}
+            }
+
+            res["success"] = (vr["valid"] == true and stdIoFileExists(wasm_file) and ok_wat)
+            emit(nice, res, "ok")
+      }
+
+      op was20CompileModule (as map: fmir_module, as string: output_path) as map ==> {
+            emit(nice, was20CompileModuleWithOptions(fmir_module, output_path, map{}), "ok")
+      }
+}

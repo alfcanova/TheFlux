@@ -8,15 +8,15 @@
 use ListStdLib
 
 program (ExampleOfMatematicaCombinatoriaMeetInTheMiddle) {
-      println("==================================================")
-      println("  SciAlgo: Meet-in-the-Middle Search")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Meet-in-the-Middle Search")
+   println("==================================================")
 
-      mut as int64: n = 30
-      mut as int64: metade = n /i 2
-      mut as int64: complexidade_reduzida = 32768
+   mut as int64: n = 30
+   mut as int64: metade = n /i 2
+   mut as int64: complexidade_reduzida = 32768
 
-      println("1. Problema original tamanho N=" + n)
-      println("2. Metades independentes com busca binaria: 2^" + metade + " = " + complexidade_reduzida)
-      println("3. Meet-in-the-Middle concluido com sucesso.")
+   println("1. Problema original tamanho N=" + n)
+   println("2. Metades independentes com busca binaria: 2^" + metade + " = " + complexidade_reduzida)
+   println("3. Meet-in-the-Middle concluido com sucesso.")
 }

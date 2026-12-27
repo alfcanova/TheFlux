@@ -7,10 +7,10 @@
 use ListStdLib
 
 program (ExampleOfIARecomendacaoNeuralCollaborativeFiltering) {
-      println("=== Algoritmo: Neural Collaborative Filtering ===")
-      mut as int64: gmfOutput = 35
-      mut as int64: mlpOutput = 45
-      mut as int64: ncfPrediction = (gmfOutput + mlpOutput) /i 2
-      println("1. Score unificado NCF: " + ncfPrediction)
-      println("Teste concluido com sucesso.")
+   println("=== Algoritmo: Neural Collaborative Filtering ===")
+   mut as int64: gmfOutput = 35
+   mut as int64: mlpOutput = 45
+   mut as int64: ncfPrediction = (gmfOutput + mlpOutput) /i 2
+   println("1. Score unificado NCF: " + ncfPrediction)
+   println("Teste concluido com sucesso.")
 }

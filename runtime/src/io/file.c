@@ -4,21 +4,22 @@
  * ============================================================================== */
 
 #include "flux/flux.h"
+#include "flux/memory.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 char *flux_std_io_read_file(const char *path) {
-    if (!path || !*path) return strdup("");
+    if (!path || !*path) return flux_tls_str_dup("");
     FILE *f = fopen(path, "rb");
-    if (!f) return strdup("");
+    if (!f) return flux_tls_str_dup("");
     fseek(f, 0, SEEK_END);
     long sz = ftell(f);
     fseek(f, 0, SEEK_SET);
-    if (sz < 0) { fclose(f); return strdup(""); }
-    char *buf = (char *)malloc(sz + 1);
-    if (!buf) { fclose(f); return strdup(""); }
-    size_t read_bytes = fread(buf, 1, sz, f);
+    if (sz < 0) { fclose(f); return flux_tls_str_dup(""); }
+    char *buf = (char *)flux_tls_str_alloc((size_t)sz + 1);
+    if (!buf) { fclose(f); return flux_tls_str_dup(""); }
+    size_t read_bytes = fread(buf, 1, (size_t)sz, f);
     buf[read_bytes] = '\0';
     fclose(f);
     return buf;
@@ -142,16 +143,16 @@ char *flux_std_io_write_lines_helper(const char *path, void *list, int64_t (*get
 }
 
 char *flux_std_io_read_binary_file(const char *path) {
-    if (!path || !*path) return strdup("");
+    if (!path || !*path) return flux_tls_str_dup("");
     FILE *f = fopen(path, "rb");
-    if (!f) return strdup("");
+    if (!f) return flux_tls_str_dup("");
     fseek(f, 0, SEEK_END);
     long sz = ftell(f);
     fseek(f, 0, SEEK_SET);
-    if (sz < 0) { fclose(f); return strdup(""); }
-    char *buf = (char *)malloc(sz + 1);
-    if (!buf) { fclose(f); return strdup(""); }
-    size_t n = fread(buf, 1, sz, f);
+    if (sz < 0) { fclose(f); return flux_tls_str_dup(""); }
+    char *buf = (char *)flux_tls_str_alloc((size_t)sz + 1);
+    if (!buf) { fclose(f); return flux_tls_str_dup(""); }
+    size_t n = fread(buf, 1, (size_t)sz, f);
     buf[n] = '\0';
     fclose(f);
     return buf;

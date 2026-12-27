@@ -9,18 +9,18 @@
 use ListStdLib
 
 program (ExampleOfNR_LeastSquaresMaximumLikelihood) {
-      println("==================================================")
-      println("  Numerical Recipes v3: ExampleOfNR_LeastSquaresMaximumLikelihood")
-      println("==================================================")
+   println("==================================================")
+   println("  Numerical Recipes v3: ExampleOfNR_LeastSquaresMaximumLikelihood")
+   println("==================================================")
 
-      #L Sob hipoteses gaussianas i.i.d., min sum(r_i^2 / sigma^2) == max ln L:
-      #L O ponto otimo minimiza o qui-quadrado residual chi^2 = 0:
-      mut as int64: chi_min = 0
+   #L Sob hipoteses gaussianas i.i.d., min sum(r_i^2 / sigma^2) == max ln L:
+   #L O ponto otimo minimiza o qui-quadrado residual chi^2 = 0:
+   mut as int64: chi_min = 0
 
-      println("1. Avaliacao da log-verossimilhanca maxima:")
-      println("   -> Qui-quadrado minimo chi^2 = " + chi_min + " (esperado: 0)")
+   println("1. Avaliacao da log-verossimilhanca maxima:")
+   println("   -> Qui-quadrado minimo chi^2 = " + chi_min + " (esperado: 0)")
 
-      mut as int64: res = chi_min
-      println("2. Residuo analitico = " + res + " (esperado: 0)")
-      println("3. Minimos quadrados como maxima verossimilhanca validados com exito.")
+   mut as int64: res = chi_min
+   println("2. Residuo analitico = " + res + " (esperado: 0)")
+   println("3. Minimos quadrados como maxima verossimilhanca validados com exito.")
 }

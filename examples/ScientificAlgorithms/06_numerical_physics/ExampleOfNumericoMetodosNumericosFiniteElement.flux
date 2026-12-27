@@ -7,13 +7,13 @@
 use ListStdLib
 
 program (ExampleOfNumericoMetodosNumericosFiniteElement) {
-      println("==================================================")
-      println("  SciAlgo: Finite Element Method")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Finite Element Method")
+   println("==================================================")
 
-      mut as int64: elem_len = 10
-      mut as int64: k_stiff = 1000 /i elem_len
+   mut as int64: elem_len = 10
+   mut as int64: k_stiff = 1000 /i elem_len
 
-      println("1. Rigidez do elemento linear FEM: " + k_stiff)
-      println("2. Finite Element Method concluido com sucesso.")
+   println("1. Rigidez do elemento linear FEM: " + k_stiff)
+   println("2. Finite Element Method concluido com sucesso.")
 }

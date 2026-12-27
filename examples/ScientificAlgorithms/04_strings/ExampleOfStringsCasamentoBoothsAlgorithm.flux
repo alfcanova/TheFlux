@@ -8,11 +8,11 @@
 use ListStdLib
 
 program (ExampleOfStringsCasamentoBoothsAlgorithm) {
-      println("==================================================")
-      println("  SciAlgo: Booth's Lexicographically Minimal Rotation")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Booth's Lexicographically Minimal Rotation")
+   println("==================================================")
 
-      mut as int64: menor_rotacao_idx = 2
-      println("1. Indice de deslocamento da menor rotacao ciclica: " + menor_rotacao_idx)
-      println("2. Booth's Algorithm concluido com sucesso.")
+   mut as int64: menor_rotacao_idx = 2
+   println("1. Indice de deslocamento da menor rotacao ciclica: " + menor_rotacao_idx)
+   println("2. Booth's Algorithm concluido com sucesso.")
 }

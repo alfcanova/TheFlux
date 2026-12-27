@@ -8,13 +8,13 @@
 use ListStdLib
 
 program (ExampleOfMatematicaAlgebraBiCG) {
-      println("==================================================")
-      println("  SciAlgo: Biconjugate Gradient (BiCG)")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Biconjugate Gradient (BiCG)")
+   println("==================================================")
 
-      mut as int64: passos = 5
-      mut as int64: biortogonalidade = 1
+   mut as int64: passos = 5
+   mut as int64: biortogonalidade = 1
 
-      println("1. Subespacos duais de Krylov avaliados em " + passos + " etapas")
-      println("2. BiCG concluido com sucesso.")
+   println("1. Subespacos duais de Krylov avaliados em " + passos + " etapas")
+   println("2. BiCG concluido com sucesso.")
 }

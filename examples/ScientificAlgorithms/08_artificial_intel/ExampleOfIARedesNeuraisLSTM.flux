@@ -7,12 +7,12 @@
 use ListStdLib
 
 program (ExampleOfIARedesNeuraisLSTM) {
-      println("=== Algoritmo: LSTM Gating Unit ===")
-      mut as int64: cPrev = 50
-      mut as int64: forgetGate = 80
-      mut as int64: inputGate = 60
-      mut as int64: cCand = 40
-      mut as int64: cNew = (cPrev * forgetGate + inputGate * cCand) /i 100
-      println("1. Novo estado celular de memoria C_t: " + cNew)
-      println("Teste concluido com sucesso.")
+   println("=== Algoritmo: LSTM Gating Unit ===")
+   mut as int64: cPrev = 50
+   mut as int64: forgetGate = 80
+   mut as int64: inputGate = 60
+   mut as int64: cCand = 40
+   mut as int64: cNew = (cPrev * forgetGate + inputGate * cCand) /i 100
+   println("1. Novo estado celular de memoria C_t: " + cNew)
+   println("Teste concluido com sucesso.")
 }

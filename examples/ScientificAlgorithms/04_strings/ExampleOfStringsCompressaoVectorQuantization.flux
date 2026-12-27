@@ -8,15 +8,15 @@
 use ListStdLib
 
 program (ExampleOfStringsCompressaoVectorQuantization) {
-      println("==================================================")
-      println("  SciAlgo: Vector Quantization (Codebook Model)")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Vector Quantization (Codebook Model)")
+   println("==================================================")
 
-      mut as int64: codebook_size = 16
-      mut as int64: dimensao_vetor = 4
-      mut as int64: indice_centroide = 3
+   mut as int64: codebook_size = 16
+   mut as int64: dimensao_vetor = 4
+   mut as int64: indice_centroide = 3
 
-      println("1. Dimensoes do codebook: " + codebook_size + " vetores de tam " + dimensao_vetor)
-      println("2. Indice mais proximo quantizado: " + indice_centroide)
-      println("3. Vector Quantization concluido com sucesso.")
+   println("1. Dimensoes do codebook: " + codebook_size + " vetores de tam " + dimensao_vetor)
+   println("2. Indice mais proximo quantizado: " + indice_centroide)
+   println("3. Vector Quantization concluido com sucesso.")
 }

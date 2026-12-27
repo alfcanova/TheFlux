@@ -8,15 +8,15 @@
 use ListStdLib
 
 program (ExampleOfStringsTeoriaInformacaoBCH) {
-      println("==================================================")
-      println("  SciAlgo: BCH Multiple-Error Correcting Code")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: BCH Multiple-Error Correcting Code")
+   println("==================================================")
 
-      mut as int64: n = 15
-      mut as int64: k = 7
-      mut as int64: t = 2
+   mut as int64: n = 15
+   mut as int64: k = 7
+   mut as int64: t = 2
 
-      println("1. Parametros do codigo BCH: N=" + n + ", K=" + k)
-      println("2. Capacidade de correcao garantida: t=" + t + " bits")
-      println("3. BCH Code concluido com sucesso.")
+   println("1. Parametros do codigo BCH: N=" + n + ", K=" + k)
+   println("2. Capacidade de correcao garantida: t=" + t + " bits")
+   println("3. BCH Code concluido com sucesso.")
 }

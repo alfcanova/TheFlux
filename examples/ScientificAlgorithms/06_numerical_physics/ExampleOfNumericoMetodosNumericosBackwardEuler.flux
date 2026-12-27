@@ -7,18 +7,18 @@
 use ListStdLib
 
 program (ExampleOfNumericoMetodosNumericosBackwardEuler) {
-      println("==================================================")
-      println("  SciAlgo: Backward Euler Method")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Backward Euler Method")
+   println("==================================================")
 
-      mut as int64: y = 1000
-      mut as int64: rate_pct = 10
-      mut as int64: i = 1
-      infinite (i <= 3) {
-            y = (y * 100) /i (100 + rate_pct)
-            i = i + 1
-      }
+   mut as int64: y = 1000
+   mut as int64: rate_pct = 10
+   mut as int64: i = 1
+   infinite (i <= 3) {
+      y = (y * 100) /i (100 + rate_pct)
+      i = i + 1
+   }
 
-      println("1. Solucao estavel pelo metodo Backward Euler: " + y)
-      println("2. Backward Euler Method concluido com sucesso.")
+   println("1. Solucao estavel pelo metodo Backward Euler: " + y)
+   println("2. Backward Euler Method concluido com sucesso.")
 }

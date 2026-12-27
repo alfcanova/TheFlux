@@ -7,15 +7,15 @@
 use ListStdLib
 
 program (ExampleOfIAMLClassicoLasso) {
-      println("=== Algoritmo: Lasso L1 Soft-Thresholding ===")
-      mut as int64: rho = 35
-      mut as int64: lambdaVal = 10
-      mut as int64: softThresh = 0
-      route {
-            rho > lambdaVal ==> { softThresh = rho - lambdaVal }
-            rho < (0 - lambdaVal) ==> { softThresh = rho + lambdaVal }
-            _ ==> {}
-      }
-      println("1. Coeficiente esparso pos-limiarizacao: " + softThresh)
-      println("Teste concluido com sucesso.")
+   println("=== Algoritmo: Lasso L1 Soft-Thresholding ===")
+   mut as int64: rho = 35
+   mut as int64: lambdaVal = 10
+   mut as int64: softThresh = 0
+   route {
+      rho > lambdaVal ==> { softThresh = rho - lambdaVal }
+      rho < (0 - lambdaVal) ==> { softThresh = rho + lambdaVal }
+      _ ==> {}
+   }
+   println("1. Coeficiente esparso pos-limiarizacao: " + softThresh)
+   println("Teste concluido com sucesso.")
 }

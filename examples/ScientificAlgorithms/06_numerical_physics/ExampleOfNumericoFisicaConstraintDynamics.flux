@@ -7,14 +7,14 @@
 use ListStdLib
 
 program (ExampleOfNumericoFisicaConstraintDynamics) {
-      println("==================================================")
-      println("  SciAlgo: Lagrangian Constraint Dynamics")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Lagrangian Constraint Dynamics")
+   println("==================================================")
 
-      mut as int64: lambda_mult = 5
-      mut as int64: jacobian = 12
-      mut as int64: constraint_force = lambda_mult * jacobian
+   mut as int64: lambda_mult = 5
+   mut as int64: jacobian = 12
+   mut as int64: constraint_force = lambda_mult * jacobian
 
-      println("1. Forca de restricao de vinculo holonomo calculada: " + constraint_force)
-      println("2. Lagrangian Constraint Dynamics concluido com sucesso.")
+   println("1. Forca de restricao de vinculo holonomo calculada: " + constraint_force)
+   println("2. Lagrangian Constraint Dynamics concluido com sucesso.")
 }

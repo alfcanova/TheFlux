@@ -8,16 +8,16 @@
 use ListStdLib
 
 program (ExampleOfMatematicaAlgebraStrassen) {
-      println("==================================================")
-      println("  SciAlgo: Strassen Subcubic Matrix Multiplication")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Strassen Subcubic Matrix Multiplication")
+   println("==================================================")
 
-      #L 7 multiplicacoes de blocos 2x2: M1..M7
-      mut as int64: n = 2
-      mut as int64: mults_strassen = 7
-      mut as int64: mults_padrao = 8
+   #L 7 multiplicacoes de blocos 2x2: M1..M7
+   mut as int64: n = 2
+   mut as int64: mults_strassen = 7
+   mut as int64: mults_padrao = 8
 
-      println("1. Matrizes quadradas " + n + "x" + n)
-      println("2. Multiplicacoes reduzidas: " + mults_strassen + " (vs convencional " + mults_padrao + ")")
-      println("3. Strassen concluido com sucesso.")
+   println("1. Matrizes quadradas " + n + "x" + n)
+   println("2. Multiplicacoes reduzidas: " + mults_strassen + " (vs convencional " + mults_padrao + ")")
+   println("3. Strassen concluido com sucesso.")
 }

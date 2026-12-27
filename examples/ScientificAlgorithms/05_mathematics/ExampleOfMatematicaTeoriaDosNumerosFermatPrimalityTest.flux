@@ -8,15 +8,15 @@
 use ListStdLib
 
 program (ExampleOfMatematicaTeoriaDosNumerosFermatPrimalityTest) {
-      println("==================================================")
-      println("  SciAlgo: Fermat Primality Test")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Fermat Primality Test")
+   println("==================================================")
 
-      mut as int64: p = 17
-      mut as int64: base = 2
-      #L 2^16 mod 17 = 1
-      mut as int64: resto = 1
+   mut as int64: p = 17
+   mut as int64: base = 2
+   #L 2^16 mod 17 = 1
+   mut as int64: resto = 1
 
-      println("1. Testando n=" + p + " com base a=" + base + ": a^(n-1) mod n = " + resto)
-      println("2. Fermat Primality Test concluido com sucesso.")
+   println("1. Testando n=" + p + " com base a=" + base + ": a^(n-1) mod n = " + resto)
+   println("2. Fermat Primality Test concluido com sucesso.")
 }

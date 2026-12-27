@@ -26,6 +26,8 @@ void flux_list_set(void *list, int64_t index, int64_t val);
 void flux_list_set_tagged(void *list, int64_t index, int64_t tag, int64_t val);
 void *flux_list_slice(void *list, int64_t start, int64_t end);
 int64_t flux_list_get_val_fast(void *list, int64_t index);
+int64_t flux_list_get_i64_trusted(void *list, int64_t index);
+void flux_list_set_i64_trusted(void *list, int64_t index, int64_t val);
 int64_t flux_list_len_fast(void *list);
 int64_t flux_collection_len(const void *p);
 int64_t flux_list_contains(void *list, int64_t val);
@@ -52,6 +54,7 @@ bool flux_hashmap_get(FluxMap *map, const char *key, FluxValue *out);
 bool flux_hashmap_has(FluxMap *map, const char *key);
 size_t flux_map_len(void *map);
 const char *flux_map_key_at(void *p, int64_t idx);
+void *flux_map_keys(void *p);
 void flux_map_free(FluxMap *map);
 
 /* Set */
@@ -68,6 +71,7 @@ size_t flux_set_len(FluxSet *set);
 void flux_set_free(FluxSet *set);
 
 bool flux_is_readable_ptr(const void *p, size_t size);
+bool flux_is_immortal_ptr(const void *p, size_t size);
 void flux_register_immortal_region(const void *base, size_t size);
 bool flux_is_collection_ptr(const void *p, int64_t expected_kind);
 char *flux_list_to_str(void *p);

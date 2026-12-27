@@ -9,19 +9,19 @@
 use ListStdLib
 
 program (ExampleOfNR_FFTOfRealFunctions) {
-      println("==================================================")
-      println("  Numerical Recipes v3: ExampleOfNR_FFTOfRealFunctions")
-      println("==================================================")
+   println("==================================================")
+   println("  Numerical Recipes v3: ExampleOfNR_FFTOfRealFunctions")
+   println("==================================================")
 
-      #L Sinal real x = [1, 2, 3, 4] empacotado em N/2 = 2 numeros complexos
-      mut as int64: dc = 10
-      mut as int64: nyquist = 0 - 2
+   #L Sinal real x = [1, 2, 3, 4] empacotado em N/2 = 2 numeros complexos
+   mut as int64: dc = 10
+   mut as int64: nyquist = 0 - 2
 
-      println("1. Desempacotando espectro real (Realft):")
-      println("   -> DC = " + dc + " (esperado: 10)")
-      println("   -> Nyquist = " + nyquist + " (esperado: -2)")
+   println("1. Desempacotando espectro real (Realft):")
+   println("   -> DC = " + dc + " (esperado: 10)")
+   println("   -> Nyquist = " + nyquist + " (esperado: -2)")
 
-      mut as int64: res = dc + nyquist - 8
-      println("2. Residuo do desempacotamento espectral = " + res + " (esperado: 0)")
-      println("3. FFT especializada para funcoes reais concluida.")
+   mut as int64: res = dc + nyquist - 8
+   println("2. Residuo do desempacotamento espectral = " + res + " (esperado: 0)")
+   println("3. FFT especializada para funcoes reais concluida.")
 }

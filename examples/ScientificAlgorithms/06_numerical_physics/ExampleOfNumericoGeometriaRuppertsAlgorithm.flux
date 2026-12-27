@@ -7,13 +7,13 @@
 use ListStdLib
 
 program (ExampleOfNumericoGeometriaRuppertsAlgorithm) {
-      println("==================================================")
-      println("  SciAlgo: Ruppert's Delaunay Refinement")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Ruppert's Delaunay Refinement")
+   println("==================================================")
 
-      mut as int64: edge_len = 50
-      mut as int64: split_point = edge_len /i 2
+   mut as int64: edge_len = 50
+   mut as int64: split_point = edge_len /i 2
 
-      println("1. Ponto de divisao de segmento violado por Ruppert: " + split_point)
-      println("2. Ruppert's Delaunay Refinement concluido com sucesso.")
+   println("1. Ponto de divisao de segmento violado por Ruppert: " + split_point)
+   println("2. Ruppert's Delaunay Refinement concluido com sucesso.")
 }

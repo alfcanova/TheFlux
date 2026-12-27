@@ -8,13 +8,13 @@
 use ListStdLib
 
 program (ExampleOfMatematicaTeoriaDosNumerosSpecialNumberFieldSieve) {
-      println("==================================================")
-      println("  SciAlgo: Special Number Field Sieve (SNFS)")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Special Number Field Sieve (SNFS)")
+   println("==================================================")
 
-      mut as int64: base_forma_especial = 2
-      mut as int64: potencia = 128
+   mut as int64: base_forma_especial = 2
+   mut as int64: potencia = 128
 
-      println("1. Forma especial N = r^e - s: base=" + base_forma_especial + "^" + potencia)
-      println("2. SNFS concluido com sucesso.")
+   println("1. Forma especial N = r^e - s: base=" + base_forma_especial + "^" + potencia)
+   println("2. SNFS concluido com sucesso.")
 }

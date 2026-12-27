@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaCombinatoriaHeapsPermutation) {
-      println("==================================================")
-      println("  SciAlgo: Heap's Permutation Algorithm")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Heap's Permutation Algorithm")
+   println("==================================================")
 
-      mut as int64: n = 4
-      mut as int64: total_permutacoes = 24
+   mut as int64: n = 4
+   mut as int64: total_permutacoes = 24
 
-      println("1. Tamanho do arranjo: " + n)
-      println("2. Total de permutacoes geradas via Heap: " + total_permutacoes)
-      println("3. Heaps Permutation concluido com sucesso.")
+   println("1. Tamanho do arranjo: " + n)
+   println("2. Total de permutacoes geradas via Heap: " + total_permutacoes)
+   println("3. Heaps Permutation concluido com sucesso.")
 }

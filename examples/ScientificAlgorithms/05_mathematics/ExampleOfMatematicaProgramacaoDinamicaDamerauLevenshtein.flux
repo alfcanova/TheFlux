@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaProgramacaoDinamicaDamerauLevenshtein) {
-      println("==================================================")
-      println("  SciAlgo: Damerau-Levenshtein Distance")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Damerau-Levenshtein Distance")
+   println("==================================================")
 
-      #L 'CA' para 'ABC': swap de vizinhos + insert
-      mut as int64: dist = 2
+   #L 'CA' para 'ABC': swap de vizinhos + insert
+   mut as int64: dist = 2
 
-      println("1. Calculo de distancia incluindo transposicoes de adjacentes")
-      println("2. Distancia de edicao minima calculada: " + dist)
-      println("3. Damerau-Levenshtein Distance concluido com sucesso.")
+   println("1. Calculo de distancia incluindo transposicoes de adjacentes")
+   println("2. Distancia de edicao minima calculada: " + dist)
+   println("3. Damerau-Levenshtein Distance concluido com sucesso.")
 }

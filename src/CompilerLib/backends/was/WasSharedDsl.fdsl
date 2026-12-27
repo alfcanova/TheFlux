@@ -1,0 +1,1826 @@
+#L TheFlux Compiler - Shared Wasm DSL Engine (Tier 1 Pure Wasm)
+#L Lexer, Parser/Diagnosticos, AST/Folding/Dump, Evaluators (Calc/Rule/Asm/Logo) & x86-64 Asm/Disasm.
+#L Zero imports flux_host: execucao 100% em linear memory compativel com was-1.0, was-2.0 e was-3.0.
+
+contract (WasSharedDslContract) {
+      op wasShCollectDslPool (as map: pool) as map
+      op wasShEmitDslFuncs (as map: st, as map: pool) as map
+}
+
+agent (CompilerLib) impl WasSharedDslContract {
+      op wasShCollectDslPool (as map: pool) as map ==> {
+            emit(nice, wasShInternList(pool, [
+                  "__FLUX_DSL_CFG_BUF_0000000000000",
+                  "", " ", "\n", ":", ": ", ", ", "(", ")", "; ", "^", " | ", "     | ", "\n   ",
+                  "NUM", "ID", "SOMA", "PLUS", "SUB", "MINUS", "MUL", "STAR", "DIV", "SLASH",
+                  "CMD_FRENTE", "CMD_TRAS", "CMD_GIRAR", "MNEMONIC", "REG", "SE", "ENTAO",
+                  "OP_CMP", "ASSIGN", "SEMI", "COMMA", "LPAREN", "RPAREN", "LBRACE", "PLACEHOLDER", "PUNCT", "INVALID",
+                  "FRENTE", "AVANCAR", "TRAS", "GIRAR", "DIREITA", "ESQUERDA",
+                  "mov", "add", "sub", "imul", "mul", "xor", "nop", "ret", "rdtsc",
+                  "rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi", "rdi",
+                  "eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi",
+                  "ax", "cx", "dx", "bx", "al", "cl", "dl", "bl",
+                  "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15",
+                  "se", "entao", "NORTE", "LESTE", "SUL", "OESTE",
+                  "+", "-", "*", "/", ">", ">=", "<", "<=", "==", "!=",
+                  "patterns", "token_names", "lexer", "rules", "timeout", "instr_limit", "mem_limit",
+                  "indice", "tipo", "valor", "linha", "coluna", "mensagem", "esperado", "encontrado",
+                  "Program", "Root", "no", "filhos", "BinOp", "op", "arch", "bits",
+                  "id_humano", "id_hardware", "x", "y", "direcao", "passos_totais", "status",
+                  "resultado", "3", "ok", "aprovado", "rejeitado",
+                  "Linha ", ", Coluna ", "Token inesperado '", "'",
+                  "Operadores consecutivos invalidos '", "' e '", "token_valido", "operando",
+                  "Parentese de fechamento inesperado", "Parentese nao fechado",
+                  "Program(", "BinaryOp", "Literal", "Ident", "x86_64"
+            ]), "ok")
+      }
+
+      op wasDslSetLit (as map: pool, as map: rt, as int64: m_loc, as string: k, as string: v) as list of data ==> {
+            mut as int64: fn_map_set = rt["fn_map_set"] as int64
+            mut as list of data: seq = [wasShI("local.get", m_loc, 0, 0)]
+            seq = wat30AppendAll(seq, wasShMkStr(pool, rt, k))
+            seq = wat30AppendAll(seq, wasShMkStr(pool, rt, v))
+            seq = stdListPushBack(seq, wasShI("call", fn_map_set, 0, 0))
+            emit(nice, seq, "ok")
+      }
+
+      op wasDslSetI64 (as map: pool, as map: rt, as int64: m_loc, as string: k, as int64: n) as list of data ==> {
+            mut as int64: fn_map_set = rt["fn_map_set"] as int64
+            mut as int64: fn_box_i64 = rt["fn_box_i64"] as int64
+            mut as list of data: seq = [wasShI("local.get", m_loc, 0, 0)]
+            seq = wat30AppendAll(seq, wasShMkStr(pool, rt, k))
+            seq = stdListPushBack(seq, wasShI("i64.const", n, 0, 0))
+            seq = stdListPushBack(seq, wasShI("call", fn_box_i64, 0, 0))
+            seq = stdListPushBack(seq, wasShI("call", fn_map_set, 0, 0))
+            emit(nice, seq, "ok")
+      }
+
+      op wasDslSetLoc (as map: pool, as map: rt, as int64: m_loc, as string: k, as int64: v_loc) as list of data ==> {
+            mut as int64: fn_map_set = rt["fn_map_set"] as int64
+            mut as list of data: seq = [wasShI("local.get", m_loc, 0, 0)]
+            seq = wat30AppendAll(seq, wasShMkStr(pool, rt, k))
+            seq = stdListPushBack(seq, wasShI("local.get", v_loc, 0, 0))
+            seq = stdListPushBack(seq, wasShI("call", fn_map_set, 0, 0))
+            emit(nice, seq, "ok")
+      }
+
+      op wasDslGetToLoc (as map: pool, as map: rt, as int64: m_loc, as string: k, as int64: dst_loc) as list of data ==> {
+            mut as int64: fn_map_get = rt["fn_map_get"] as int64
+            mut as list of data: seq = [wasShI("local.get", m_loc, 0, 0)]
+            seq = wat30AppendAll(seq, wasShMkStr(pool, rt, k))
+            seq = stdListPushBack(seq, wasShI("call", fn_map_get, 0, 0))
+            seq = stdListPushBack(seq, wasShI("local.set", dst_loc, 0, 0))
+            emit(nice, seq, "ok")
+      }
+
+      op wasDslEqLit (as map: pool, as map: rt, as int64: s_loc, as string: lit) as list of data ==> {
+            mut as int64: fn_str_cmp = rt["fn_str_cmp"] as int64
+            mut as list of data: seq = [wasShI("local.get", s_loc, 0, 0)]
+            seq = wat30AppendAll(seq, wasShMkStr(pool, rt, lit))
+            seq = stdListPushBack(seq, wasShI("call", fn_str_cmp, 0, 0))
+            seq = stdListPushBack(seq, wasShI("i32.eqz", 0, 0, 0))
+            emit(nice, seq, "ok")
+      }
+
+      op wasShEmitDslFuncs (as map: st, as map: pool) as map ==> {
+            mut as map: cur = st
+            mut as map: rt0 = cur["rt"]
+            mut as map: pm = pool["map"]
+            mut as int64: cfg_ptr = pm["__FLUX_DSL_CFG_BUF_0000000000000"] as int64
+            mut as int64: fn_alloc = rt0["fn_alloc"] as int64
+            mut as int64: fn_str_from_mem = rt0["fn_str_from_mem"] as int64
+            mut as int64: fn_val_to_str = rt0["fn_val_to_str"] as int64
+            mut as int64: fn_str_cmp = rt0["fn_str_cmp"] as int64
+            mut as int64: fn_str_concat = rt0["fn_str_concat"] as int64
+            mut as int64: fn_str_concat3 = rt0["fn_str_concat3"] as int64
+            mut as int64: fn_i64_to_str = rt0["fn_i64_to_str"] as int64
+            mut as int64: fn_parse_str_i64 = rt0["fn_parse_str_i64"] as int64
+            mut as int64: fn_box_i64 = rt0["fn_box_i64"] as int64
+            mut as int64: fn_unbox_i64 = rt0["fn_unbox_i64"] as int64
+            mut as int64: fn_box_bool = rt0["fn_box_bool"] as int64
+            mut as int64: fn_list_new = rt0["fn_list_new"] as int64
+            mut as int64: fn_list_push = rt0["fn_list_push"] as int64
+            mut as int64: fn_map_new = rt0["fn_map_new"] as int64
+            mut as int64: fn_map_get = rt0["fn_map_get"] as int64
+            mut as int64: fn_map_set = rt0["fn_map_set"] as int64
+            mut as int64: fn_map_has = rt0["fn_map_has"] as int64
+
+            #L 1. flux_dsl_ensure_str(x: i32) -> i32
+            cur = wasShAddFn(cur, "fn_dsl_ensure_str", "flux_dsl_ensure_str", ["i32"], ["$x"], ["i32"], [], wat30AppendAll([
+                  wasShI("local.get", 0, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("if", "i32", wasShMkStr(pool, rt0, ""), [
+                        wasShI("local.get", 0, 0, 0), wasShI("i32.load", 0, 0, 2), wasShI("i32.const", 3, 0, 0), wasShI("i32.eq", 0, 0, 0),
+                        wasShI("if", "i32", [wasShI("local.get", 0, 0, 0)], [
+                              wasShI("local.get", 0, 0, 0), wasShI("call", fn_val_to_str, 0, 0)
+                        ])
+                  ])
+            ], []))
+            mut as int64: fn_ensure_str = cur["rt"]["fn_dsl_ensure_str"] as int64
+
+            #L 2. flux_dsl_is_num_str(s: i32) -> i32
+            cur = wasShAddFn(cur, "fn_dsl_is_num_str", "flux_dsl_is_num_str", ["i32"], ["$s"], ["i32"], [wasShLoc("$len", "i32"), wasShLoc("$i", "i32"), wasShLoc("$ch", "i32")], [
+                  wasShI("local.get", 0, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i32.const", 0, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 0, 0, 0), wasShI("i32.load", 0, 0, 2), wasShI("i32.const", 3, 0, 0), wasShI("i32.ne", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i32.const", 0, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 0, 0, 0), wasShI("i32.load", 0, 4, 2), wasShI("local.tee", 1, 0, 0),
+                  wasShI("i32.const", 0, 0, 0), wasShI("i32.le_s", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i32.const", 0, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("i32.const", 0, 0, 0), wasShI("local.set", 2, 0, 0),
+                  wasShI("local.get", 0, 0, 0), wasShI("i32.load8_u", 0, 8, 0), wasShI("i32.const", 45, 0, 0), wasShI("i32.eq", 0, 0, 0),
+                  wasShI("if", "empty", [
+                        wasShI("local.get", 1, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.le_s", 0, 0, 0),
+                        wasShI("if", "empty", [wasShI("i32.const", 0, 0, 0), wasShI("return", 0, 0, 0)], []),
+                        wasShI("i32.const", 1, 0, 0), wasShI("local.set", 2, 0, 0)
+                  ], []),
+                  wasShI("block", "empty", [
+                        wasShI("loop", "empty", [
+                              wasShI("local.get", 2, 0, 0), wasShI("local.get", 1, 0, 0), wasShI("i32.ge_s", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                              wasShI("local.get", 0, 0, 0), wasShI("local.get", 2, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.load8_u", 0, 8, 0), wasShI("local.tee", 3, 0, 0),
+                              wasShI("i32.const", 48, 0, 0), wasShI("i32.lt_s", 0, 0, 0),
+                              wasShI("local.get", 3, 0, 0), wasShI("i32.const", 57, 0, 0), wasShI("i32.gt_s", 0, 0, 0),
+                              wasShI("i32.or", 0, 0, 0),
+                              wasShI("if", "empty", [wasShI("i32.const", 0, 0, 0), wasShI("return", 0, 0, 0)], []),
+                              wasShI("local.get", 2, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 2, 0, 0),
+                              wasShI("br", 0, 0, 0)
+                        ], 0)
+                  ], 0),
+                  wasShI("i32.const", 1, 0, 0)
+            ])
+            mut as int64: fn_is_num_str = cur["rt"]["fn_dsl_is_num_str"] as int64
+
+            #L 3. flux_dsl_classify_word(w: i32) -> i32
+            mut as list of data: word_pairs = [
+                  ["FRENTE", "CMD_FRENTE"], ["AVANCAR", "CMD_FRENTE"], ["TRAS", "CMD_TRAS"], ["GIRAR", "CMD_GIRAR"],
+                  ["mov", "MNEMONIC"], ["add", "MNEMONIC"], ["sub", "MNEMONIC"], ["imul", "MNEMONIC"], ["mul", "MNEMONIC"],
+                  ["xor", "MNEMONIC"], ["nop", "MNEMONIC"], ["ret", "MNEMONIC"], ["rdtsc", "MNEMONIC"],
+                  ["rax", "REG"], ["rcx", "REG"], ["rdx", "REG"], ["rbx", "REG"], ["rsp", "REG"], ["rbp", "REG"], ["rsi", "REG"], ["rdi", "REG"],
+                  ["eax", "REG"], ["ecx", "REG"], ["edx", "REG"], ["ebx", "REG"], ["esp", "REG"], ["ebp", "REG"], ["esi", "REG"], ["edi", "REG"],
+                  ["se", "SE"], ["entao", "ENTAO"]
+            ]
+            mut as list of data: cw_body = []
+            mut as int64: wpi = 1
+            mut as int64: wpn = stdCollectionLength(word_pairs)
+            infinite {
+                  route {
+                        wpi > wpn ==> { break }
+                        _ ==> {
+                              mut as list of data: wp = word_pairs[wpi]
+                              mut as string: kw = "" + wp[1]
+                              mut as string: kty = "" + wp[2]
+                              cw_body = wat30AppendAll(cw_body, [
+                                    wasShI("local.get", 0, 0, 0)
+                              ])
+                              cw_body = wat30AppendAll(cw_body, wasShMkStr(pool, rt0, kw))
+                              cw_body = wat30AppendAll(cw_body, [
+                                    wasShI("call", fn_str_cmp, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                                    wasShI("if", "empty", wat30AppendAll(wasShMkStr(pool, rt0, kty), [wasShI("return", 0, 0, 0)]), [])
+                              ])
+                              wpi = wpi + 1
+                        }
+                  }
+            }
+            cw_body = wat30AppendAll(cw_body, wasShMkStr(pool, rt0, "ID"))
+            cur = wasShAddFn(cur, "fn_dsl_classify_word", "flux_dsl_classify_word", ["i32"], ["$w"], ["i32"], [], cw_body)
+            mut as int64: fn_classify = cur["rt"]["fn_dsl_classify_word"] as int64
+
+            #L 4. flux_dsl_tok_list(lexer: i32, code: i32) -> i32
+            #L params: 0=$lexer, 1=$code
+            #L locs: 2=$s, 3=$ptr, 4=$len, 5=$i, 6=$lin(i64), 7=$col(i64), 8=$idx(i64), 9=$lst, 10=$c, 11=$st, 12=$tcol(i64), 13=$tlin(i64), 14=$pat, 15=$w, 16=$ty, 17=$tok, 18=$k, 19=$ok
+            mut as list of data: tl_push = [
+                  wasShI("call", fn_map_new, 0, 0), wasShI("local.set", 17, 0, 0)
+            ]
+            tl_push = wat30AppendAll(tl_push, wat30AppendAll([wasShI("local.get", 17, 0, 0)], wat30AppendAll(wasShMkStr(pool, rt0, "indice"), [wasShI("local.get", 8, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("call", fn_map_set, 0, 0)])))
+            tl_push = wat30AppendAll(tl_push, wasDslSetLoc(pool, rt0, 17, "tipo", 16))
+            tl_push = wat30AppendAll(tl_push, wasDslSetLoc(pool, rt0, 17, "valor", 15))
+            tl_push = wat30AppendAll(tl_push, wat30AppendAll([wasShI("local.get", 17, 0, 0)], wat30AppendAll(wasShMkStr(pool, rt0, "linha"), [wasShI("local.get", 13, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("call", fn_map_set, 0, 0)])))
+            tl_push = wat30AppendAll(tl_push, wat30AppendAll([wasShI("local.get", 17, 0, 0)], wat30AppendAll(wasShMkStr(pool, rt0, "coluna"), [wasShI("local.get", 12, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("call", fn_map_set, 0, 0)])))
+            tl_push = wat30AppendAll(tl_push, [
+                  wasShI("local.get", 9, 0, 0), wasShI("local.get", 17, 0, 0), wasShI("call", fn_list_push, 0, 0), wasShI("local.set", 9, 0, 0),
+                  wasShI("local.get", 8, 0, 0), wasShI("i64.const", 1, 0, 0), wasShI("i64.add", 0, 0, 0), wasShI("local.set", 8, 0, 0)
+            ])
+
+            mut as list of data: op_plus_has = wat30AppendAll([wasShI("local.get", 14, 0, 0)], wasShMkStr(pool, rt0, "PLUS"))
+            op_plus_has = wat30AppendAll(op_plus_has, [wasShI("call", fn_map_has, 0, 0), wasShI("local.get", 14, 0, 0)])
+            op_plus_has = wat30AppendAll(op_plus_has, wasShMkStr(pool, rt0, "SOMA"))
+            op_plus_has = wat30AppendAll(op_plus_has, [
+                  wasShI("call", fn_map_has, 0, 0), wasShI("i32.eqz", 0, 0, 0), wasShI("i32.and", 0, 0, 0),
+                  wasShI("if", "empty", wat30AppendAll(wasShMkStr(pool, rt0, "PLUS"), [wasShI("local.set", 16, 0, 0)]), [])
+            ])
+            mut as list of data: op_plus = wat30AppendAll(wasShMkStr(pool, rt0, "SOMA"), [wasShI("local.set", 16, 0, 0)])
+            op_plus = wat30AppendAll(op_plus, [
+                  wasShI("local.get", 14, 0, 0),
+                  wasShI("if", "empty", op_plus_has, []),
+                  wasShI("local.get", 5, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 5, 0, 0),
+                  wasShI("local.get", 7, 0, 0), wasShI("i64.const", 1, 0, 0), wasShI("i64.add", 0, 0, 0), wasShI("local.set", 7, 0, 0)
+            ])
+
+            #L Helper macro for 1-char punctuation dispatch inside tok_list
+            mut as list of data: tl_scan_num = [
+                  wasShI("block", "empty", [
+                        wasShI("loop", "empty", [
+                              wasShI("local.get", 5, 0, 0), wasShI("local.get", 4, 0, 0), wasShI("i32.ge_s", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                              wasShI("local.get", 3, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.load8_u", 0, 0, 0), wasShI("local.tee", 18, 0, 0),
+                              wasShI("i32.const", 48, 0, 0), wasShI("i32.lt_s", 0, 0, 0),
+                              wasShI("local.get", 18, 0, 0), wasShI("i32.const", 57, 0, 0), wasShI("i32.gt_s", 0, 0, 0),
+                              wasShI("i32.or", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                              wasShI("local.get", 5, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 5, 0, 0),
+                              wasShI("local.get", 7, 0, 0), wasShI("i64.const", 1, 0, 0), wasShI("i64.add", 0, 0, 0), wasShI("local.set", 7, 0, 0),
+                              wasShI("br", 0, 0, 0)
+                        ], 0)
+                  ], 0)
+            ]
+            tl_scan_num = wat30AppendAll(tl_scan_num, wasShMkStr(pool, rt0, "NUM"))
+            tl_scan_num = stdListPushBack(tl_scan_num, wasShI("local.set", 16, 0, 0))
+
+            mut as list of data: tl_scan_id = [
+                  wasShI("block", "empty", [
+                        wasShI("loop", "empty", [
+                              wasShI("local.get", 5, 0, 0), wasShI("local.get", 4, 0, 0), wasShI("i32.ge_s", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                              wasShI("local.get", 3, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.load8_u", 0, 0, 0), wasShI("local.tee", 18, 0, 0),
+                              wasShI("i32.const", 65, 0, 0), wasShI("i32.ge_s", 0, 0, 0), wasShI("local.get", 18, 0, 0), wasShI("i32.const", 90, 0, 0), wasShI("i32.le_s", 0, 0, 0), wasShI("i32.and", 0, 0, 0),
+                              wasShI("local.get", 18, 0, 0), wasShI("i32.const", 97, 0, 0), wasShI("i32.ge_s", 0, 0, 0), wasShI("local.get", 18, 0, 0), wasShI("i32.const", 122, 0, 0), wasShI("i32.le_s", 0, 0, 0), wasShI("i32.and", 0, 0, 0), wasShI("i32.or", 0, 0, 0),
+                              wasShI("local.get", 18, 0, 0), wasShI("i32.const", 48, 0, 0), wasShI("i32.ge_s", 0, 0, 0), wasShI("local.get", 18, 0, 0), wasShI("i32.const", 57, 0, 0), wasShI("i32.le_s", 0, 0, 0), wasShI("i32.and", 0, 0, 0), wasShI("i32.or", 0, 0, 0),
+                              wasShI("local.get", 18, 0, 0), wasShI("i32.const", 95, 0, 0), wasShI("i32.eq", 0, 0, 0), wasShI("i32.or", 0, 0, 0),
+                              wasShI("i32.eqz", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                              wasShI("local.get", 5, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 5, 0, 0),
+                              wasShI("local.get", 7, 0, 0), wasShI("i64.const", 1, 0, 0), wasShI("i64.add", 0, 0, 0), wasShI("local.set", 7, 0, 0),
+                              wasShI("br", 0, 0, 0)
+                        ], 0)
+                  ], 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("local.get", 11, 0, 0), wasShI("i32.add", 0, 0, 0),
+                  wasShI("local.get", 5, 0, 0), wasShI("local.get", 11, 0, 0), wasShI("i32.sub", 0, 0, 0),
+                  wasShI("call", fn_str_from_mem, 0, 0), wasShI("local.tee", 15, 0, 0),
+                  wasShI("call", fn_classify, 0, 0), wasShI("local.set", 16, 0, 0)
+            ]
+
+            mut as list of data: tl_scan_brace = [
+                  wasShI("local.get", 5, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 18, 0, 0),
+                  wasShI("i32.const", 0, 0, 0), wasShI("local.set", 19, 0, 0),
+                  wasShI("block", "empty", [
+                        wasShI("loop", "empty", [
+                              wasShI("local.get", 18, 0, 0), wasShI("local.get", 4, 0, 0), wasShI("i32.ge_s", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                              wasShI("local.get", 3, 0, 0), wasShI("local.get", 18, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.load8_u", 0, 0, 0), wasShI("local.tee", 10, 0, 0),
+                              wasShI("i32.const", 48, 0, 0), wasShI("i32.lt_s", 0, 0, 0),
+                              wasShI("local.get", 10, 0, 0), wasShI("i32.const", 57, 0, 0), wasShI("i32.gt_s", 0, 0, 0),
+                              wasShI("i32.or", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                              wasShI("local.get", 18, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 18, 0, 0),
+                              wasShI("br", 0, 0, 0)
+                        ], 0)
+                  ], 0),
+                  wasShI("local.get", 18, 0, 0), wasShI("local.get", 11, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.gt_s", 0, 0, 0),
+                  wasShI("local.get", 18, 0, 0), wasShI("local.get", 4, 0, 0), wasShI("i32.lt_s", 0, 0, 0), wasShI("i32.and", 0, 0, 0),
+                  wasShI("if", "empty", [
+                        wasShI("local.get", 3, 0, 0), wasShI("local.get", 18, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.load8_u", 0, 0, 0),
+                        wasShI("i32.const", 125, 0, 0), wasShI("i32.eq", 0, 0, 0),
+                        wasShI("if", "empty", [
+                              wasShI("i32.const", 1, 0, 0), wasShI("local.set", 19, 0, 0),
+                              wasShI("local.get", 18, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 5, 0, 0),
+                              wasShI("local.get", 7, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("local.get", 11, 0, 0), wasShI("i32.sub", 0, 0, 0), wasShI("i64.extend_i32_s", 0, 0, 0), wasShI("i64.add", 0, 0, 0), wasShI("local.set", 7, 0, 0)
+                        ], [])
+                  ], []),
+                  wasShI("local.get", 19, 0, 0),
+                  wasShI("if", "empty", wat30AppendAll(wasShMkStr(pool, rt0, "PLACEHOLDER"), [wasShI("local.set", 16, 0, 0)]), wat30AppendAll([
+                        wasShI("local.get", 5, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 5, 0, 0),
+                        wasShI("local.get", 7, 0, 0), wasShI("i64.const", 1, 0, 0), wasShI("i64.add", 0, 0, 0), wasShI("local.set", 7, 0, 0)
+                  ], wat30AppendAll(wasShMkStr(pool, rt0, "LBRACE"), [wasShI("local.set", 16, 0, 0)])))
+            ]
+
+            mut as list of data: tl_punct_else = wat30AppendAll([
+                  wasShI("local.get", 5, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 5, 0, 0),
+                  wasShI("local.get", 7, 0, 0), wasShI("i64.const", 1, 0, 0), wasShI("i64.add", 0, 0, 0), wasShI("local.set", 7, 0, 0),
+                  wasShI("local.get", 10, 0, 0), wasShI("i32.const", 45, 0, 0), wasShI("i32.eq", 0, 0, 0),
+                  wasShI("if", "empty", wat30AppendAll(wasShMkStr(pool, rt0, "SUB"), [wasShI("local.set", 16, 0, 0)]), [
+                        wasShI("local.get", 10, 0, 0), wasShI("i32.const", 42, 0, 0), wasShI("i32.eq", 0, 0, 0),
+                        wasShI("if", "empty", wat30AppendAll(wasShMkStr(pool, rt0, "MUL"), [wasShI("local.set", 16, 0, 0)]), [
+                              wasShI("local.get", 10, 0, 0), wasShI("i32.const", 47, 0, 0), wasShI("i32.eq", 0, 0, 0),
+                              wasShI("if", "empty", wat30AppendAll(wasShMkStr(pool, rt0, "DIV"), [wasShI("local.set", 16, 0, 0)]), [
+                                    wasShI("local.get", 10, 0, 0), wasShI("i32.const", 59, 0, 0), wasShI("i32.eq", 0, 0, 0),
+                                    wasShI("if", "empty", wat30AppendAll(wasShMkStr(pool, rt0, "SEMI"), [wasShI("local.set", 16, 0, 0)]), [
+                                          wasShI("local.get", 10, 0, 0), wasShI("i32.const", 44, 0, 0), wasShI("i32.eq", 0, 0, 0),
+                                          wasShI("if", "empty", wat30AppendAll(wasShMkStr(pool, rt0, "COMMA"), [wasShI("local.set", 16, 0, 0)]), [
+                                                wasShI("local.get", 10, 0, 0), wasShI("i32.const", 40, 0, 0), wasShI("i32.eq", 0, 0, 0),
+                                                wasShI("if", "empty", wat30AppendAll(wasShMkStr(pool, rt0, "LPAREN"), [wasShI("local.set", 16, 0, 0)]), [
+                                                      wasShI("local.get", 10, 0, 0), wasShI("i32.const", 41, 0, 0), wasShI("i32.eq", 0, 0, 0),
+                                                      wasShI("if", "empty", wat30AppendAll(wasShMkStr(pool, rt0, "RPAREN"), [wasShI("local.set", 16, 0, 0)]), [
+                                                            wasShI("local.get", 10, 0, 0), wasShI("i32.const", 61, 0, 0), wasShI("i32.eq", 0, 0, 0),
+                                                            wasShI("local.get", 10, 0, 0), wasShI("i32.const", 62, 0, 0), wasShI("i32.eq", 0, 0, 0), wasShI("i32.or", 0, 0, 0),
+                                                            wasShI("local.get", 10, 0, 0), wasShI("i32.const", 60, 0, 0), wasShI("i32.eq", 0, 0, 0), wasShI("i32.or", 0, 0, 0),
+                                                            wasShI("if", "empty", [
+                                                                  wasShI("local.get", 5, 0, 0), wasShI("local.get", 4, 0, 0), wasShI("i32.lt_s", 0, 0, 0),
+                                                                  wasShI("if", "empty", [
+                                                                        wasShI("local.get", 3, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.load8_u", 0, 0, 0), wasShI("i32.const", 61, 0, 0), wasShI("i32.eq", 0, 0, 0),
+                                                                        wasShI("if", "empty", [
+                                                                              wasShI("local.get", 5, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 5, 0, 0),
+                                                                              wasShI("local.get", 7, 0, 0), wasShI("i64.const", 1, 0, 0), wasShI("i64.add", 0, 0, 0), wasShI("local.set", 7, 0, 0),
+                                                                              wasShI("i32.const", 1, 0, 0), wasShI("local.set", 19, 0, 0)
+                                                                        ], [])
+                                                                  ], []),
+                                                                  wasShI("local.get", 10, 0, 0), wasShI("i32.const", 61, 0, 0), wasShI("i32.eq", 0, 0, 0),
+                                                                  wasShI("local.get", 5, 0, 0), wasShI("local.get", 11, 0, 0), wasShI("i32.sub", 0, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.eq", 0, 0, 0),
+                                                                  wasShI("i32.and", 0, 0, 0),
+                                                                  wasShI("if", "empty", wat30AppendAll(wasShMkStr(pool, rt0, "ASSIGN"), [wasShI("local.set", 16, 0, 0)]), wat30AppendAll(wasShMkStr(pool, rt0, "OP_CMP"), [wasShI("local.set", 16, 0, 0)]))
+                                                            ], [
+                                                                  wasShI("local.get", 10, 0, 0), wasShI("i32.const", 58, 0, 0), wasShI("i32.eq", 0, 0, 0),
+                                                                  wasShI("local.get", 10, 0, 0), wasShI("i32.const", 91, 0, 0), wasShI("i32.eq", 0, 0, 0), wasShI("i32.or", 0, 0, 0),
+                                                                  wasShI("local.get", 10, 0, 0), wasShI("i32.const", 93, 0, 0), wasShI("i32.eq", 0, 0, 0), wasShI("i32.or", 0, 0, 0),
+                                                                  wasShI("local.get", 10, 0, 0), wasShI("i32.const", 46, 0, 0), wasShI("i32.eq", 0, 0, 0), wasShI("i32.or", 0, 0, 0),
+                                                                  wasShI("local.get", 10, 0, 0), wasShI("i32.const", 125, 0, 0), wasShI("i32.eq", 0, 0, 0), wasShI("i32.or", 0, 0, 0),
+                                                                  wasShI("if", "empty", wat30AppendAll(wasShMkStr(pool, rt0, "PUNCT"), [wasShI("local.set", 16, 0, 0)]), wat30AppendAll(wasShMkStr(pool, rt0, "INVALID"), [wasShI("local.set", 16, 0, 0)]))
+                                                            ])
+                                                      ])
+                                                ])
+                                          ])
+                                    ])
+                              ])
+                        ])
+                  ])
+            ], [])
+
+            mut as list of data: tl_slice_push = wat30AppendAll([
+                  wasShI("local.get", 3, 0, 0), wasShI("local.get", 11, 0, 0), wasShI("i32.add", 0, 0, 0),
+                  wasShI("local.get", 5, 0, 0), wasShI("local.get", 11, 0, 0), wasShI("i32.sub", 0, 0, 0),
+                  wasShI("call", fn_str_from_mem, 0, 0), wasShI("local.set", 15, 0, 0)
+            ], tl_push)
+
+            mut as list of data: tl_body = [
+                  wasShI("local.get", 1, 0, 0), wasShI("call", fn_ensure_str, 0, 0), wasShI("local.tee", 2, 0, 0),
+                  wasShI("i32.const", 8, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 3, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("i32.load", 0, 4, 2), wasShI("local.set", 4, 0, 0),
+                  wasShI("i32.const", 0, 0, 0), wasShI("local.set", 5, 0, 0),
+                  wasShI("i64.const", 1, 0, 0), wasShI("local.set", 6, 0, 0),
+                  wasShI("i64.const", 1, 0, 0), wasShI("local.set", 7, 0, 0),
+                  wasShI("i64.const", 1, 0, 0), wasShI("local.set", 8, 0, 0),
+                  wasShI("call", fn_list_new, 0, 0), wasShI("local.set", 9, 0, 0),
+                  wasShI("i32.const", 0, 0, 0), wasShI("local.set", 14, 0, 0),
+                  wasShI("local.get", 0, 0, 0),
+                  wasShI("if", "empty", [
+                        wasShI("local.get", 0, 0, 0), wasShI("i32.load", 0, 0, 2), wasShI("i32.const", 5, 0, 0), wasShI("i32.eq", 0, 0, 0),
+                        wasShI("if", "empty", wat30AppendAll(wat30AppendAll([wasShI("local.get", 0, 0, 0)], wasShMkStr(pool, rt0, "patterns")), [
+                              wasShI("call", fn_map_has, 0, 0),
+                              wasShI("if", "empty", wasDslGetToLoc(pool, rt0, 0, "patterns", 14), [])
+                        ]), [])
+                  ], []),
+                  wasShI("block", "empty", [
+                        wasShI("loop", "empty", [
+                              wasShI("local.get", 5, 0, 0), wasShI("local.get", 4, 0, 0), wasShI("i32.ge_s", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                              wasShI("local.get", 3, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.load8_u", 0, 0, 0), wasShI("local.tee", 10, 0, 0),
+                              wasShI("i32.const", 10, 0, 0), wasShI("i32.eq", 0, 0, 0),
+                              wasShI("if", "empty", [
+                                    wasShI("local.get", 6, 0, 0), wasShI("i64.const", 1, 0, 0), wasShI("i64.add", 0, 0, 0), wasShI("local.set", 6, 0, 0),
+                                    wasShI("i64.const", 1, 0, 0), wasShI("local.set", 7, 0, 0),
+                                    wasShI("local.get", 5, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 5, 0, 0),
+                                    wasShI("br", 1, 0, 0)
+                              ], []),
+                              wasShI("local.get", 10, 0, 0), wasShI("i32.const", 32, 0, 0), wasShI("i32.eq", 0, 0, 0),
+                              wasShI("local.get", 10, 0, 0), wasShI("i32.const", 9, 0, 0), wasShI("i32.eq", 0, 0, 0), wasShI("i32.or", 0, 0, 0),
+                              wasShI("local.get", 10, 0, 0), wasShI("i32.const", 13, 0, 0), wasShI("i32.eq", 0, 0, 0), wasShI("i32.or", 0, 0, 0),
+                              wasShI("if", "empty", [
+                                    wasShI("local.get", 7, 0, 0), wasShI("i64.const", 1, 0, 0), wasShI("i64.add", 0, 0, 0), wasShI("local.set", 7, 0, 0),
+                                    wasShI("local.get", 5, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 5, 0, 0),
+                                    wasShI("br", 1, 0, 0)
+                              ], []),
+                              wasShI("local.get", 5, 0, 0), wasShI("local.set", 11, 0, 0),
+                              wasShI("local.get", 7, 0, 0), wasShI("local.set", 12, 0, 0),
+                              wasShI("local.get", 6, 0, 0), wasShI("local.set", 13, 0, 0),
+                              wasShI("local.get", 10, 0, 0), wasShI("i32.const", 48, 0, 0), wasShI("i32.ge_s", 0, 0, 0),
+                              wasShI("local.get", 10, 0, 0), wasShI("i32.const", 57, 0, 0), wasShI("i32.le_s", 0, 0, 0), wasShI("i32.and", 0, 0, 0),
+                              wasShI("if", "empty", wat30AppendAll(tl_scan_num, tl_slice_push), [
+                                    wasShI("local.get", 10, 0, 0), wasShI("i32.const", 65, 0, 0), wasShI("i32.ge_s", 0, 0, 0), wasShI("local.get", 10, 0, 0), wasShI("i32.const", 90, 0, 0), wasShI("i32.le_s", 0, 0, 0), wasShI("i32.and", 0, 0, 0),
+                                    wasShI("local.get", 10, 0, 0), wasShI("i32.const", 97, 0, 0), wasShI("i32.ge_s", 0, 0, 0), wasShI("local.get", 10, 0, 0), wasShI("i32.const", 122, 0, 0), wasShI("i32.le_s", 0, 0, 0), wasShI("i32.and", 0, 0, 0), wasShI("i32.or", 0, 0, 0),
+                                    wasShI("local.get", 10, 0, 0), wasShI("i32.const", 95, 0, 0), wasShI("i32.eq", 0, 0, 0), wasShI("i32.or", 0, 0, 0),
+                                    wasShI("if", "empty", wat30AppendAll(tl_scan_id, tl_push), [
+                                          wasShI("local.get", 10, 0, 0), wasShI("i32.const", 123, 0, 0), wasShI("i32.eq", 0, 0, 0),
+                                          wasShI("if", "empty", wat30AppendAll(tl_scan_brace, tl_slice_push), [
+                                                wasShI("local.get", 10, 0, 0), wasShI("i32.const", 43, 0, 0), wasShI("i32.eq", 0, 0, 0),
+                                                wasShI("if", "empty", wat30AppendAll(op_plus, tl_slice_push), wat30AppendAll(tl_punct_else, tl_slice_push))
+                                          ])
+                                    ])
+                              ]),
+                              wasShI("br", 0, 0, 0)
+                        ], 0)
+                  ], 0),
+                  wasShI("local.get", 9, 0, 0)
+            ]
+            cur = wasShAddFn(cur, "fn_dsl_tok_list", "flux_dsl_tok_list", ["i32", "i32"], ["$lexer", "$code"], ["i32"], [
+                  wasShLoc("$s", "i32"), wasShLoc("$ptr", "i32"), wasShLoc("$len", "i32"), wasShLoc("$i", "i32"),
+                  wasShLoc("$lin", "i64"), wasShLoc("$col", "i64"), wasShLoc("$idx", "i64"), wasShLoc("$lst", "i32"),
+                  wasShLoc("$c", "i32"), wasShLoc("$st", "i32"), wasShLoc("$tcol", "i64"), wasShLoc("$tlin", "i64"),
+                  wasShLoc("$pat", "i32"), wasShLoc("$w", "i32"), wasShLoc("$ty", "i32"), wasShLoc("$tok", "i32"),
+                  wasShLoc("$k", "i32"), wasShLoc("$ok", "i32")
+            ], tl_body)
+            mut as int64: fn_tok_list = cur["rt"]["fn_dsl_tok_list"] as int64
+
+            #L 5. flux_dsl_resolve_tok(tok: i32, ctx: i32, regs: i32) -> i64
+            #L params: 0=$tok, 1=$ctx, 2=$regs
+            #L locs: 3=$ty, 4=$val, 5=$k
+            mut as list of data: rtok_body = wat30AppendAll(wasDslGetToLoc(pool, rt0, 0, "tipo", 3), wat30AppendAll(wasDslGetToLoc(pool, rt0, 0, "valor", 4), [
+                  wasShI("local.get", 4, 0, 0), wasShI("call", fn_is_num_str, 0, 0),
+                  wasShI("if", "empty", [wasShI("local.get", 4, 0, 0), wasShI("call", fn_parse_str_i64, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 3, 0, 0)
+            ]))
+            rtok_body = wat30AppendAll(rtok_body, wat30AppendAll(wasShMkStr(pool, rt0, "PLACEHOLDER"), [
+                  wasShI("call", fn_str_cmp, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("if", "empty", [
+                        wasShI("local.get", 4, 0, 0), wasShI("i32.const", 9, 0, 0), wasShI("i32.add", 0, 0, 0),
+                        wasShI("local.get", 4, 0, 0), wasShI("i32.load", 0, 4, 2), wasShI("i32.const", 2, 0, 0), wasShI("i32.sub", 0, 0, 0),
+                        wasShI("call", fn_str_from_mem, 0, 0), wasShI("local.set", 5, 0, 0),
+                        wasShI("local.get", 1, 0, 0),
+                        wasShI("if", "empty", [
+                              wasShI("local.get", 1, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("call", fn_map_has, 0, 0),
+                              wasShI("if", "empty", [
+                                    wasShI("local.get", 1, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("call", fn_map_get, 0, 0),
+                                    wasShI("call", fn_unbox_i64, 0, 0), wasShI("return", 0, 0, 0)
+                              ], [])
+                        ], []),
+                        wasShI("i64.const", 0, 0, 0), wasShI("return", 0, 0, 0)
+                  ], []),
+                  wasShI("local.get", 2, 0, 0),
+                  wasShI("if", "empty", [
+                        wasShI("local.get", 2, 0, 0), wasShI("local.get", 4, 0, 0), wasShI("call", fn_map_has, 0, 0),
+                        wasShI("if", "empty", [
+                              wasShI("local.get", 2, 0, 0), wasShI("local.get", 4, 0, 0), wasShI("call", fn_map_get, 0, 0),
+                              wasShI("call", fn_unbox_i64, 0, 0), wasShI("return", 0, 0, 0)
+                        ], [])
+                  ], []),
+                  wasShI("local.get", 1, 0, 0),
+                  wasShI("if", "empty", [
+                        wasShI("local.get", 1, 0, 0), wasShI("local.get", 4, 0, 0), wasShI("call", fn_map_has, 0, 0),
+                        wasShI("if", "empty", [
+                              wasShI("local.get", 1, 0, 0), wasShI("local.get", 4, 0, 0), wasShI("call", fn_map_get, 0, 0),
+                              wasShI("call", fn_unbox_i64, 0, 0), wasShI("return", 0, 0, 0)
+                        ], [])
+                  ], []),
+                  wasShI("i64.const", 0, 0, 0)
+            ]))
+            cur = wasShAddFn(cur, "fn_dsl_resolve_tok", "flux_dsl_resolve_tok", ["i32", "i32", "i32"], ["$tok", "$ctx", "$regs"], ["i64"], [
+                  wasShLoc("$ty", "i32"), wasShLoc("$val", "i32"), wasShLoc("$k", "i32")
+            ], rtok_body)
+            mut as int64: fn_resolve_tok = cur["rt"]["fn_dsl_resolve_tok"] as int64
+
+            #L 6-8. Mutual recursive expression evaluator (eval_expr, eval_term, eval_factor)
+            #L params: 0=$dp, 1=$pos_ptr, 2=$end_i, 3=$ctx -> i64
+            mut as int64: fn_ev_expr = wat10NextFuncIdx(cur["module"])
+            mut as int64: fn_ev_term = fn_ev_expr + 1
+            mut as int64: fn_ev_fact = fn_ev_expr + 2
+            mut as map: cur_rt_ev = cur["rt"]
+            cur_rt_ev["fn_dsl_eval_expr"] = fn_ev_expr
+            cur_rt_ev["fn_dsl_eval_term"] = fn_ev_term
+            cur_rt_ev["fn_dsl_eval_factor"] = fn_ev_fact
+            cur["rt"] = cur_rt_ev
+
+            #L eval_expr: locs 4=$lhs(i64), 5=$tok, 6=$op, 7=$rhs(i64), 8=$idx(i32)
+            mut as list of data: ev_expr_loop_body = wat30AppendAll([
+                  wasShI("local.get", 1, 0, 0), wasShI("i32.load", 0, 0, 2), wasShI("local.tee", 8, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("i32.ge_s", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                  wasShI("local.get", 0, 0, 0), wasShI("local.get", 8, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("i32.add", 0, 0, 0),
+                  wasShI("i32.load", 0, 0, 2), wasShI("local.set", 5, 0, 0)
+            ], wat30AppendAll(wasDslGetToLoc(pool, rt0, 5, "valor", 6), wat30AppendAll(wasDslEqLit(pool, rt0, 6, "+"), [
+                  wasShI("if", "empty", [
+                        wasShI("local.get", 1, 0, 0), wasShI("local.get", 8, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.store", 0, 0, 2),
+                        wasShI("local.get", 4, 0, 0),
+                        wasShI("local.get", 0, 0, 0), wasShI("local.get", 1, 0, 0), wasShI("local.get", 2, 0, 0), wasShI("local.get", 3, 0, 0),
+                        wasShI("call", fn_ev_term, 0, 0), wasShI("i64.add", 0, 0, 0), wasShI("local.set", 4, 0, 0),
+                        wasShI("br", 1, 0, 0)
+                  ], []),
+            ])))
+            ev_expr_loop_body = wat30AppendAll(ev_expr_loop_body, wat30AppendAll(wasDslEqLit(pool, rt0, 6, "-"), [
+                  wasShI("if", "empty", [
+                        wasShI("local.get", 1, 0, 0), wasShI("local.get", 8, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.store", 0, 0, 2),
+                        wasShI("local.get", 4, 0, 0),
+                        wasShI("local.get", 0, 0, 0), wasShI("local.get", 1, 0, 0), wasShI("local.get", 2, 0, 0), wasShI("local.get", 3, 0, 0),
+                        wasShI("call", fn_ev_term, 0, 0), wasShI("i64.sub", 0, 0, 0), wasShI("local.set", 4, 0, 0),
+                        wasShI("br", 1, 0, 0)
+                  ], []),
+                  wasShI("br", 1, 0, 0)
+            ]))
+            cur = wasShAddFn(cur, "fn_dsl_eval_expr", "flux_dsl_eval_expr", ["i32", "i32", "i32", "i32"], ["$dp", "$posp", "$end", "$ctx"], ["i64"], [
+                  wasShLoc("$lhs", "i64"), wasShLoc("$tok", "i32"), wasShLoc("$op", "i32"), wasShLoc("$rhs", "i64"), wasShLoc("$idx", "i32")
+            ], [
+                  wasShI("local.get", 0, 0, 0), wasShI("local.get", 1, 0, 0), wasShI("local.get", 2, 0, 0), wasShI("local.get", 3, 0, 0),
+                  wasShI("call", fn_ev_term, 0, 0), wasShI("local.set", 4, 0, 0),
+                  wasShI("block", "empty", [wasShI("loop", "empty", ev_expr_loop_body, 0)], 0),
+                  wasShI("local.get", 4, 0, 0)
+            ])
+
+            #L eval_term
+            mut as list of data: ev_term_loop = wat30AppendAll([
+                  wasShI("local.get", 1, 0, 0), wasShI("i32.load", 0, 0, 2), wasShI("local.tee", 8, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("i32.ge_s", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                  wasShI("local.get", 0, 0, 0), wasShI("local.get", 8, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("i32.add", 0, 0, 0),
+                  wasShI("i32.load", 0, 0, 2), wasShI("local.set", 5, 0, 0)
+            ], wat30AppendAll(wasDslGetToLoc(pool, rt0, 5, "valor", 6), wat30AppendAll(wasDslEqLit(pool, rt0, 6, "*"), [
+                  wasShI("if", "empty", [
+                        wasShI("local.get", 1, 0, 0), wasShI("local.get", 8, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.store", 0, 0, 2),
+                        wasShI("local.get", 4, 0, 0),
+                        wasShI("local.get", 0, 0, 0), wasShI("local.get", 1, 0, 0), wasShI("local.get", 2, 0, 0), wasShI("local.get", 3, 0, 0),
+                        wasShI("call", fn_ev_fact, 0, 0), wasShI("i64.mul", 0, 0, 0), wasShI("local.set", 4, 0, 0),
+                        wasShI("br", 1, 0, 0)
+                  ], [])
+            ])))
+            ev_term_loop = wat30AppendAll(ev_term_loop, wat30AppendAll(wasDslEqLit(pool, rt0, 6, "/"), [
+                  wasShI("if", "empty", [
+                        wasShI("local.get", 1, 0, 0), wasShI("local.get", 8, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.store", 0, 0, 2),
+                        wasShI("local.get", 0, 0, 0), wasShI("local.get", 1, 0, 0), wasShI("local.get", 2, 0, 0), wasShI("local.get", 3, 0, 0),
+                        wasShI("call", fn_ev_fact, 0, 0), wasShI("local.tee", 7, 0, 0),
+                        wasShI("i64.eqz", 0, 0, 0),
+                        wasShI("if", "empty", [wasShI("i64.const", 0, 0, 0), wasShI("local.set", 4, 0, 0)], [
+                              wasShI("local.get", 4, 0, 0), wasShI("local.get", 7, 0, 0), wasShI("i64.div_s", 0, 0, 0), wasShI("local.set", 4, 0, 0)
+                        ]),
+                        wasShI("br", 1, 0, 0)
+                  ], []),
+                  wasShI("br", 1, 0, 0)
+            ]))
+            cur = wasShAddFn(cur, "fn_dsl_eval_term", "flux_dsl_eval_term", ["i32", "i32", "i32", "i32"], ["$dp", "$posp", "$end", "$ctx"], ["i64"], [
+                  wasShLoc("$lhs", "i64"), wasShLoc("$tok", "i32"), wasShLoc("$op", "i32"), wasShLoc("$rhs", "i64"), wasShLoc("$idx", "i32")
+            ], [
+                  wasShI("local.get", 0, 0, 0), wasShI("local.get", 1, 0, 0), wasShI("local.get", 2, 0, 0), wasShI("local.get", 3, 0, 0),
+                  wasShI("call", fn_ev_fact, 0, 0), wasShI("local.set", 4, 0, 0),
+                  wasShI("block", "empty", [wasShI("loop", "empty", ev_term_loop, 0)], 0),
+                  wasShI("local.get", 4, 0, 0)
+            ])
+
+            #L eval_factor: locs 4=$idx, 5=$tok, 6=$v_s, 7=$res(i64)
+            mut as list of data: ev_fact_body = [
+                  wasShI("local.get", 1, 0, 0), wasShI("i32.load", 0, 0, 2), wasShI("local.tee", 4, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("i32.ge_s", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i64.const", 0, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 0, 0, 0), wasShI("local.get", 4, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("i32.add", 0, 0, 0),
+                  wasShI("i32.load", 0, 0, 2), wasShI("local.set", 5, 0, 0)
+            ]
+            ev_fact_body = wat30AppendAll(ev_fact_body, wasDslGetToLoc(pool, rt0, 5, "valor", 6))
+            ev_fact_body = wat30AppendAll(ev_fact_body, wat30AppendAll(wasDslEqLit(pool, rt0, 6, "("), [
+                  wasShI("if", "empty", [
+                        wasShI("local.get", 1, 0, 0), wasShI("local.get", 4, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.store", 0, 0, 2),
+                        wasShI("local.get", 0, 0, 0), wasShI("local.get", 1, 0, 0), wasShI("local.get", 2, 0, 0), wasShI("local.get", 3, 0, 0),
+                        wasShI("call", fn_ev_expr, 0, 0), wasShI("local.set", 7, 0, 0),
+                        wasShI("local.get", 1, 0, 0), wasShI("i32.load", 0, 0, 2), wasShI("local.tee", 4, 0, 0),
+                        wasShI("local.get", 2, 0, 0), wasShI("i32.lt_s", 0, 0, 0),
+                        wasShI("if", "empty", [
+                              wasShI("local.get", 1, 0, 0), wasShI("local.get", 4, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.store", 0, 0, 2)
+                        ], []),
+                        wasShI("local.get", 7, 0, 0), wasShI("return", 0, 0, 0)
+                  ], [])
+            ]))
+            ev_fact_body = wat30AppendAll(ev_fact_body, wat30AppendAll(wasDslEqLit(pool, rt0, 6, "-"), [
+                  wasShI("if", "empty", [
+                        wasShI("local.get", 1, 0, 0), wasShI("local.get", 4, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.store", 0, 0, 2),
+                        wasShI("i64.const", 0, 0, 0),
+                        wasShI("local.get", 0, 0, 0), wasShI("local.get", 1, 0, 0), wasShI("local.get", 2, 0, 0), wasShI("local.get", 3, 0, 0),
+                        wasShI("call", fn_ev_fact, 0, 0), wasShI("i64.sub", 0, 0, 0), wasShI("return", 0, 0, 0)
+                  ], []),
+                  wasShI("local.get", 1, 0, 0), wasShI("local.get", 4, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.store", 0, 0, 2),
+                  wasShI("local.get", 5, 0, 0), wasShI("local.get", 3, 0, 0), wasShI("i32.const", 0, 0, 0),
+                  wasShI("call", fn_resolve_tok, 0, 0)
+            ]))
+            cur = wasShAddFn(cur, "fn_dsl_eval_factor", "flux_dsl_eval_factor", ["i32", "i32", "i32", "i32"], ["$dp", "$posp", "$end", "$ctx"], ["i64"], [
+                  wasShLoc("$idx", "i32"), wasShLoc("$tok", "i32"), wasShLoc("$v_s", "i32"), wasShLoc("$res", "i64")
+            ], ev_fact_body)
+
+            #L 9-11. Recursive AST parser (parse_expr, parse_term, parse_factor)
+            #L params: 0=$dp, 1=$posp, 2=$end -> i32
+            mut as int64: fn_pa_expr = wat10NextFuncIdx(cur["module"])
+            mut as int64: fn_pa_term = fn_pa_expr + 1
+            mut as int64: fn_pa_fact = fn_pa_expr + 2
+            mut as map: cur_rt_pa = cur["rt"]
+            cur_rt_pa["fn_dsl_parse_expr"] = fn_pa_expr
+            cur_rt_pa["fn_dsl_parse_term"] = fn_pa_term
+            cur_rt_pa["fn_dsl_parse_factor"] = fn_pa_fact
+            cur["rt"] = cur_rt_pa
+
+            #L Helper to emit BinOp map for parse_expr / parse_term
+            #L params: 0=$dp, 1=$posp, 2=$end; locs: 3=$lhs, 4=$tok, 5=$op, 6=$rhs, 7=$idx, 8=$bn, 9=$fl
+            mut as list of data: pa_expr_loop = wat30AppendAll([
+                  wasShI("local.get", 1, 0, 0), wasShI("i32.load", 0, 0, 2), wasShI("local.tee", 7, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("i32.ge_s", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                  wasShI("local.get", 0, 0, 0), wasShI("local.get", 7, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("i32.add", 0, 0, 0),
+                  wasShI("i32.load", 0, 0, 2), wasShI("local.set", 4, 0, 0)
+            ], wat30AppendAll(wasDslGetToLoc(pool, rt0, 4, "valor", 5), wat30AppendAll(wasDslEqLit(pool, rt0, 5, "+"), wat30AppendAll(wasDslEqLit(pool, rt0, 5, "-"), [
+                  wasShI("i32.or", 0, 0, 0),
+                  wasShI("if", "empty", wat30AppendAll([
+                        wasShI("local.get", 1, 0, 0), wasShI("local.get", 7, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.store", 0, 0, 2),
+                        wasShI("local.get", 0, 0, 0), wasShI("local.get", 1, 0, 0), wasShI("local.get", 2, 0, 0), wasShI("call", fn_pa_term, 0, 0), wasShI("local.set", 6, 0, 0),
+                        wasShI("call", fn_list_new, 0, 0),
+                        wasShI("local.get", 3, 0, 0), wasShI("call", fn_list_push, 0, 0),
+                        wasShI("local.get", 6, 0, 0), wasShI("call", fn_list_push, 0, 0), wasShI("local.set", 9, 0, 0),
+                        wasShI("call", fn_map_new, 0, 0), wasShI("local.set", 8, 0, 0)
+                  ], wat30AppendAll(wasDslSetLit(pool, rt0, 8, "tipo", "BinOp"), wat30AppendAll(wasDslSetLoc(pool, rt0, 8, "op", 5), wat30AppendAll(wasDslSetLoc(pool, rt0, 8, "filhos", 9), [
+                        wasShI("local.get", 8, 0, 0), wasShI("local.set", 3, 0, 0),
+                        wasShI("br", 1, 0, 0)
+                  ])))), [wasShI("br", 2, 0, 0)])
+            ]))))
+            cur = wasShAddFn(cur, "fn_dsl_parse_expr", "flux_dsl_parse_expr", ["i32", "i32", "i32"], ["$dp", "$posp", "$end"], ["i32"], [
+                  wasShLoc("$lhs", "i32"), wasShLoc("$tok", "i32"), wasShLoc("$op", "i32"), wasShLoc("$rhs", "i32"),
+                  wasShLoc("$idx", "i32"), wasShLoc("$bn", "i32"), wasShLoc("$fl", "i32")
+            ], [
+                  wasShI("local.get", 0, 0, 0), wasShI("local.get", 1, 0, 0), wasShI("local.get", 2, 0, 0), wasShI("call", fn_pa_term, 0, 0), wasShI("local.set", 3, 0, 0),
+                  wasShI("block", "empty", [wasShI("loop", "empty", pa_expr_loop, 0)], 0),
+                  wasShI("local.get", 3, 0, 0)
+            ])
+
+            mut as list of data: pa_term_loop = wat30AppendAll([
+                  wasShI("local.get", 1, 0, 0), wasShI("i32.load", 0, 0, 2), wasShI("local.tee", 7, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("i32.ge_s", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                  wasShI("local.get", 0, 0, 0), wasShI("local.get", 7, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("i32.add", 0, 0, 0),
+                  wasShI("i32.load", 0, 0, 2), wasShI("local.set", 4, 0, 0)
+            ], wat30AppendAll(wasDslGetToLoc(pool, rt0, 4, "valor", 5), wat30AppendAll(wasDslEqLit(pool, rt0, 5, "*"), wat30AppendAll(wasDslEqLit(pool, rt0, 5, "/"), [
+                  wasShI("i32.or", 0, 0, 0),
+                  wasShI("if", "empty", wat30AppendAll([
+                        wasShI("local.get", 1, 0, 0), wasShI("local.get", 7, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.store", 0, 0, 2),
+                        wasShI("local.get", 0, 0, 0), wasShI("local.get", 1, 0, 0), wasShI("local.get", 2, 0, 0), wasShI("call", fn_pa_fact, 0, 0), wasShI("local.set", 6, 0, 0),
+                        wasShI("call", fn_list_new, 0, 0),
+                        wasShI("local.get", 3, 0, 0), wasShI("call", fn_list_push, 0, 0),
+                        wasShI("local.get", 6, 0, 0), wasShI("call", fn_list_push, 0, 0), wasShI("local.set", 9, 0, 0),
+                        wasShI("call", fn_map_new, 0, 0), wasShI("local.set", 8, 0, 0)
+                  ], wat30AppendAll(wasDslSetLit(pool, rt0, 8, "tipo", "BinOp"), wat30AppendAll(wasDslSetLoc(pool, rt0, 8, "op", 5), wat30AppendAll(wasDslSetLoc(pool, rt0, 8, "filhos", 9), [
+                        wasShI("local.get", 8, 0, 0), wasShI("local.set", 3, 0, 0),
+                        wasShI("br", 1, 0, 0)
+                  ])))), [wasShI("br", 2, 0, 0)])
+            ]))))
+            cur = wasShAddFn(cur, "fn_dsl_parse_term", "flux_dsl_parse_term", ["i32", "i32", "i32"], ["$dp", "$posp", "$end"], ["i32"], [
+                  wasShLoc("$lhs", "i32"), wasShLoc("$tok", "i32"), wasShLoc("$op", "i32"), wasShLoc("$rhs", "i32"),
+                  wasShLoc("$idx", "i32"), wasShLoc("$bn", "i32"), wasShLoc("$fl", "i32")
+            ], [
+                  wasShI("local.get", 0, 0, 0), wasShI("local.get", 1, 0, 0), wasShI("local.get", 2, 0, 0), wasShI("call", fn_pa_fact, 0, 0), wasShI("local.set", 3, 0, 0),
+                  wasShI("block", "empty", [wasShI("loop", "empty", pa_term_loop, 0)], 0),
+                  wasShI("local.get", 3, 0, 0)
+            ])
+
+            #L parse_factor: locs 3=$idx, 4=$tok, 5=$v_s, 6=$ty_s, 7=$node
+            mut as list of data: pa_fact_body = [
+                  wasShI("local.get", 1, 0, 0), wasShI("i32.load", 0, 0, 2), wasShI("local.tee", 3, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("i32.ge_s", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("call", fn_map_new, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 0, 0, 0), wasShI("local.get", 3, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("i32.add", 0, 0, 0),
+                  wasShI("i32.load", 0, 0, 2), wasShI("local.set", 4, 0, 0)
+            ]
+            pa_fact_body = wat30AppendAll(pa_fact_body, wasDslGetToLoc(pool, rt0, 4, "valor", 5))
+            pa_fact_body = wat30AppendAll(pa_fact_body, wasDslGetToLoc(pool, rt0, 4, "tipo", 6))
+            pa_fact_body = wat30AppendAll(pa_fact_body, wat30AppendAll(wasDslEqLit(pool, rt0, 5, "("), [
+                  wasShI("if", "empty", [
+                        wasShI("local.get", 1, 0, 0), wasShI("local.get", 3, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.store", 0, 0, 2),
+                        wasShI("local.get", 0, 0, 0), wasShI("local.get", 1, 0, 0), wasShI("local.get", 2, 0, 0), wasShI("call", fn_pa_expr, 0, 0), wasShI("local.set", 7, 0, 0),
+                        wasShI("local.get", 1, 0, 0), wasShI("i32.load", 0, 0, 2), wasShI("local.tee", 3, 0, 0),
+                        wasShI("local.get", 2, 0, 0), wasShI("i32.lt_s", 0, 0, 0),
+                        wasShI("if", "empty", [
+                              wasShI("local.get", 1, 0, 0), wasShI("local.get", 3, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.store", 0, 0, 2)
+                        ], []),
+                        wasShI("local.get", 7, 0, 0), wasShI("return", 0, 0, 0)
+                  ], []),
+                  wasShI("local.get", 1, 0, 0), wasShI("local.get", 3, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.store", 0, 0, 2),
+                  wasShI("call", fn_map_new, 0, 0), wasShI("local.set", 7, 0, 0)
+            ]))
+            pa_fact_body = wat30AppendAll(pa_fact_body, wasDslSetLoc(pool, rt0, 7, "tipo", 6))
+            pa_fact_body = wat30AppendAll(pa_fact_body, wasDslSetLoc(pool, rt0, 7, "valor", 5))
+            pa_fact_body = stdListPushBack(pa_fact_body, wasShI("local.get", 7, 0, 0))
+            cur = wasShAddFn(cur, "fn_dsl_parse_factor", "flux_dsl_parse_factor", ["i32", "i32", "i32"], ["$dp", "$posp", "$end"], ["i32"], [
+                  wasShLoc("$idx", "i32"), wasShLoc("$tok", "i32"), wasShLoc("$v_s", "i32"), wasShLoc("$ty_s", "i32"), wasShLoc("$node", "i32")
+            ], pa_fact_body)
+
+            #L 12. flux_dsl_find_rec(node: i32, ty: i32, out: i32) -> void
+            mut as int64: fn_find_rec = wat10NextFuncIdx(cur["module"])
+            mut as list of data: frec_body = [
+                  wasShI("local.get", 0, 0, 0), wasShI("i32.eqz", 0, 0, 0), wasShI("if", "empty", [wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 0, 0, 0), wasShI("i32.load", 0, 0, 2), wasShI("i32.const", 5, 0, 0), wasShI("i32.ne", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("return", 0, 0, 0)], [])
+            ]
+            frec_body = wat30AppendAll(frec_body, wat30AppendAll([wasShI("local.get", 0, 0, 0)], wat30AppendAll(wasShMkStr(pool, rt0, "tipo"), [
+                  wasShI("call", fn_map_has, 0, 0),
+                  wasShI("if", "empty", wat30AppendAll(wasDslGetToLoc(pool, rt0, 0, "tipo", 3), [
+                        wasShI("local.get", 3, 0, 0), wasShI("local.get", 1, 0, 0), wasShI("call", fn_str_cmp, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                        wasShI("if", "empty", [wasShI("local.get", 2, 0, 0), wasShI("local.get", 0, 0, 0), wasShI("call", fn_list_push, 0, 0), wasShI("drop", 0, 0, 0)], [])
+                  ]), [])
+            ])))
+            frec_body = wat30AppendAll(frec_body, wat30AppendAll([wasShI("local.get", 0, 0, 0)], wat30AppendAll(wasShMkStr(pool, rt0, "filhos"), [
+                  wasShI("call", fn_map_has, 0, 0),
+                  wasShI("if", "empty", wat30AppendAll(wasDslGetToLoc(pool, rt0, 0, "filhos", 4), [
+                        wasShI("local.get", 4, 0, 0), wasShI("i32.eqz", 0, 0, 0), wasShI("if", "empty", [wasShI("return", 0, 0, 0)], []),
+                        wasShI("local.get", 4, 0, 0), wasShI("i32.load", 0, 0, 2), wasShI("i32.const", 4, 0, 0), wasShI("i32.ne", 0, 0, 0), wasShI("if", "empty", [wasShI("return", 0, 0, 0)], []),
+                        wasShI("local.get", 4, 0, 0), wasShI("i32.load", 0, 4, 2), wasShI("local.set", 5, 0, 0),
+                        wasShI("local.get", 4, 0, 0), wasShI("i32.load", 0, 12, 2), wasShI("local.set", 6, 0, 0),
+                        wasShI("i32.const", 0, 0, 0), wasShI("local.set", 7, 0, 0),
+                        wasShI("block", "empty", [
+                              wasShI("loop", "empty", [
+                                    wasShI("local.get", 7, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("i32.ge_s", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                                    wasShI("local.get", 6, 0, 0), wasShI("local.get", 7, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("i32.add", 0, 0, 0),
+                                    wasShI("i32.load", 0, 0, 2),
+                                    wasShI("local.get", 1, 0, 0), wasShI("local.get", 2, 0, 0),
+                                    wasShI("call", fn_find_rec, 0, 0),
+                                    wasShI("local.get", 7, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 7, 0, 0),
+                                    wasShI("br", 0, 0, 0)
+                              ], 0)
+                        ], 0)
+                  ]), [])
+            ])))
+            cur = wasShAddFn(cur, "fn_dsl_find_rec", "flux_dsl_find_rec", ["i32", "i32", "i32"], ["$node", "$ty", "$out"], [], [
+                  wasShLoc("$nty", "i32"), wasShLoc("$fl", "i32"), wasShLoc("$n", "i32"), wasShLoc("$dp", "i32"), wasShLoc("$i", "i32")
+            ], frec_body)
+
+            #L 13. flux_dsl_transform_rec(node: i32) -> i32
+            #L Clones and constant-folds BinOp(op, NUM, NUM) -> NUM
+            mut as int64: fn_tr_rec = wat10NextFuncIdx(cur["module"])
+            mut as list of data: copy_keys = ["tipo", "no", "op", "valor"]
+            mut as int64: cki = 1
+            mut as list of data: fold_ret_seq = [wasShI("call", fn_map_new, 0, 0), wasShI("local.set", 18, 0, 0)]
+            fold_ret_seq = wat30AppendAll(fold_ret_seq, wasDslSetLit(pool, rt0, 18, "tipo", "NUM"))
+            fold_ret_seq = wat30AppendAll(fold_ret_seq, wat30AppendAll([wasShI("local.get", 18, 0, 0)], wat30AppendAll(wasShMkStr(pool, rt0, "valor"), [
+                  wasShI("local.get", 17, 0, 0), wasShI("call", fn_i64_to_str, 0, 0), wasShI("call", fn_map_set, 0, 0),
+                  wasShI("local.get", 18, 0, 0), wasShI("return", 0, 0, 0)
+            ])))
+            mut as list of data: tr_body_prefix = [
+                  wasShI("local.get", 0, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("local.get", 0, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 0, 0, 0), wasShI("i32.load", 0, 0, 2), wasShI("i32.const", 5, 0, 0), wasShI("i32.ne", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("local.get", 0, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("call", fn_map_new, 0, 0), wasShI("local.set", 1, 0, 0)
+            ]
+            cki = 1
+            infinite {
+                  route {
+                        cki > stdCollectionLength(copy_keys) ==> { break }
+                        _ ==> {
+                              mut as string: ckey = "" + copy_keys[cki]
+                              tr_body_prefix = wat30AppendAll(tr_body_prefix, wat30AppendAll([wasShI("local.get", 0, 0, 0)], wat30AppendAll(wasShMkStr(pool, rt0, ckey), [
+                                    wasShI("call", fn_map_has, 0, 0),
+                                    wasShI("if", "empty", wat30AppendAll(wasDslGetToLoc(pool, rt0, 0, ckey, 2), wasDslSetLoc(pool, rt0, 1, ckey, 2)), [])
+                              ])))
+                              cki = cki + 1
+                        }
+                  }
+            }
+            tr_body_prefix = wat30AppendAll(tr_body_prefix, wat30AppendAll([wasShI("local.get", 0, 0, 0)], wat30AppendAll(wasShMkStr(pool, rt0, "filhos"), [
+                  wasShI("call", fn_map_has, 0, 0),
+                  wasShI("if", "empty", wat30AppendAll(wasDslGetToLoc(pool, rt0, 0, "filhos", 3), [
+                        wasShI("local.get", 3, 0, 0), wasShI("i32.eqz", 0, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                        wasShI("local.get", 3, 0, 0), wasShI("i32.load", 0, 0, 2), wasShI("i32.const", 4, 0, 0), wasShI("i32.eq", 0, 0, 0),
+                        wasShI("i32.and", 0, 0, 0),
+                        wasShI("if", "empty", wat30AppendAll([
+                              wasShI("call", fn_list_new, 0, 0), wasShI("local.set", 4, 0, 0),
+                              wasShI("local.get", 3, 0, 0), wasShI("i32.load", 0, 4, 2), wasShI("local.set", 5, 0, 0),
+                              wasShI("local.get", 3, 0, 0), wasShI("i32.load", 0, 12, 2), wasShI("local.set", 6, 0, 0),
+                              wasShI("i32.const", 0, 0, 0), wasShI("local.set", 7, 0, 0),
+                              wasShI("block", "empty", [
+                                    wasShI("loop", "empty", [
+                                          wasShI("local.get", 7, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("i32.ge_s", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                                          wasShI("local.get", 4, 0, 0),
+                                          wasShI("local.get", 6, 0, 0), wasShI("local.get", 7, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("i32.add", 0, 0, 0),
+                                          wasShI("i32.load", 0, 0, 2), wasShI("call", fn_tr_rec, 0, 0),
+                                          wasShI("call", fn_list_push, 0, 0), wasShI("local.set", 4, 0, 0),
+                                          wasShI("local.get", 7, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 7, 0, 0),
+                                          wasShI("br", 0, 0, 0)
+                                    ], 0)
+                              ], 0)
+                        ], wasDslSetLoc(pool, rt0, 1, "filhos", 4)), [])
+                  ]), [])
+            ])))
+            tr_body_prefix = wat30AppendAll(tr_body_prefix, wat30AppendAll([wasShI("local.get", 1, 0, 0)], wat30AppendAll(wasShMkStr(pool, rt0, "tipo"), [
+                  wasShI("call", fn_map_has, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("local.get", 1, 0, 0), wasShI("return", 0, 0, 0)], [])
+            ])))
+            tr_body_prefix = wat30AppendAll(tr_body_prefix, wat30AppendAll(wasDslGetToLoc(pool, rt0, 1, "tipo", 2), wat30AppendAll(wasDslEqLit(pool, rt0, 2, "BinOp"), [
+                  wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("local.get", 1, 0, 0), wasShI("return", 0, 0, 0)], [])
+            ])))
+            tr_body_prefix = wat30AppendAll(tr_body_prefix, wat30AppendAll([wasShI("local.get", 1, 0, 0)], wat30AppendAll(wasShMkStr(pool, rt0, "filhos"), [
+                  wasShI("call", fn_map_has, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("local.get", 1, 0, 0), wasShI("return", 0, 0, 0)], [])
+            ])))
+            tr_body_prefix = wat30AppendAll(tr_body_prefix, wat30AppendAll(wasDslGetToLoc(pool, rt0, 1, "filhos", 4), [
+                  wasShI("local.get", 4, 0, 0), wasShI("i32.load", 0, 4, 2), wasShI("i32.const", 2, 0, 0), wasShI("i32.lt_s", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("local.get", 1, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 4, 0, 0), wasShI("i32.load", 0, 12, 2), wasShI("local.tee", 6, 0, 0),
+                  wasShI("i32.load", 0, 0, 2), wasShI("local.set", 8, 0, 0),
+                  wasShI("local.get", 6, 0, 0), wasShI("i32.load", 0, 4, 2), wasShI("local.set", 9, 0, 0)
+            ]))
+            tr_body_prefix = wat30AppendAll(tr_body_prefix, wat30AppendAll(wasDslGetToLoc(pool, rt0, 8, "tipo", 10), wat30AppendAll(wasDslGetToLoc(pool, rt0, 9, "tipo", 11), wat30AppendAll(wasDslEqLit(pool, rt0, 10, "NUM"), wat30AppendAll(wasDslEqLit(pool, rt0, 11, "NUM"), [
+                  wasShI("i32.and", 0, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("local.get", 1, 0, 0), wasShI("return", 0, 0, 0)], [])
+            ])))))
+            tr_body_prefix = wat30AppendAll(tr_body_prefix, wat30AppendAll(wasDslGetToLoc(pool, rt0, 8, "valor", 12), wat30AppendAll(wasDslGetToLoc(pool, rt0, 9, "valor", 13), wat30AppendAll(wasDslGetToLoc(pool, rt0, 1, "op", 14), wat30AppendAll([
+                  wasShI("local.get", 12, 0, 0), wasShI("call", fn_parse_str_i64, 0, 0), wasShI("local.set", 15, 0, 0),
+                  wasShI("local.get", 13, 0, 0), wasShI("call", fn_parse_str_i64, 0, 0), wasShI("local.set", 16, 0, 0),
+                  wasShI("i64.const", 0, 0, 0), wasShI("local.set", 17, 0, 0)
+            ], wat30AppendAll(wasDslEqLit(pool, rt0, 14, "+"), wat30AppendAll([
+                  wasShI("if", "empty", [wasShI("local.get", 15, 0, 0), wasShI("local.get", 16, 0, 0), wasShI("i64.add", 0, 0, 0), wasShI("local.set", 17, 0, 0)], wat30AppendAll(wasDslEqLit(pool, rt0, 14, "-"), [
+                        wasShI("if", "empty", [wasShI("local.get", 15, 0, 0), wasShI("local.get", 16, 0, 0), wasShI("i64.sub", 0, 0, 0), wasShI("local.set", 17, 0, 0)], wat30AppendAll(wasDslEqLit(pool, rt0, 14, "*"), [
+                              wasShI("if", "empty", [wasShI("local.get", 15, 0, 0), wasShI("local.get", 16, 0, 0), wasShI("i64.mul", 0, 0, 0), wasShI("local.set", 17, 0, 0)], [
+                                    wasShI("local.get", 16, 0, 0), wasShI("i64.const", 0, 0, 0), wasShI("i64.ne", 0, 0, 0),
+                                    wasShI("if", "empty", [wasShI("local.get", 15, 0, 0), wasShI("local.get", 16, 0, 0), wasShI("i64.div_s", 0, 0, 0), wasShI("local.set", 17, 0, 0)], [])
+                              ])
+                        ]))
+                  ]))
+            ], fold_ret_seq)))))))
+            cur = wasShAddFn(cur, "fn_dsl_transform_rec", "flux_dsl_transform_rec", ["i32"], ["$node"], ["i32"], [
+                  wasShLoc("$res", "i32"), wasShLoc("$tmp", "i32"), wasShLoc("$fl", "i32"), wasShLoc("$nfl", "i32"),
+                  wasShLoc("$n", "i32"), wasShLoc("$dp", "i32"), wasShLoc("$i", "i32"),
+                  wasShLoc("$c0", "i32"), wasShLoc("$c1", "i32"), wasShLoc("$t0", "i32"), wasShLoc("$t1", "i32"),
+                  wasShLoc("$v0s", "i32"), wasShLoc("$v1s", "i32"), wasShLoc("$op", "i32"),
+                  wasShLoc("$a", "i64"), wasShLoc("$b", "i64"), wasShLoc("$rv", "i64"), wasShLoc("$fn", "i32")
+            ], tr_body_prefix)
+
+            #L 14. flux_dsl_count_nodes(node: i32) -> i64
+            mut as int64: fn_cnt_nodes = wat10NextFuncIdx(cur["module"])
+            mut as list of data: cnt_body = wat30AppendAll([
+                  wasShI("local.get", 0, 0, 0), wasShI("i32.eqz", 0, 0, 0), wasShI("if", "empty", [wasShI("i64.const", 0, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("i64.const", 1, 0, 0), wasShI("local.set", 1, 0, 0),
+                  wasShI("local.get", 0, 0, 0), wasShI("i32.load", 0, 0, 2), wasShI("i32.const", 5, 0, 0), wasShI("i32.ne", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("local.get", 1, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 0, 0, 0)
+            ], wat30AppendAll(wasShMkStr(pool, rt0, "filhos"), [
+                  wasShI("call", fn_map_has, 0, 0),
+                  wasShI("if", "empty", wat30AppendAll(wasDslGetToLoc(pool, rt0, 0, "filhos", 2), [
+                        wasShI("local.get", 2, 0, 0), wasShI("i32.load", 0, 4, 2), wasShI("local.set", 3, 0, 0),
+                        wasShI("local.get", 2, 0, 0), wasShI("i32.load", 0, 12, 2), wasShI("local.set", 4, 0, 0),
+                        wasShI("i32.const", 0, 0, 0), wasShI("local.set", 5, 0, 0),
+                        wasShI("block", "empty", [
+                              wasShI("loop", "empty", [
+                                    wasShI("local.get", 5, 0, 0), wasShI("local.get", 3, 0, 0), wasShI("i32.ge_s", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                                    wasShI("local.get", 1, 0, 0),
+                                    wasShI("local.get", 4, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("i32.add", 0, 0, 0),
+                                    wasShI("i32.load", 0, 0, 2), wasShI("call", fn_cnt_nodes, 0, 0), wasShI("i64.add", 0, 0, 0), wasShI("local.set", 1, 0, 0),
+                                    wasShI("local.get", 5, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 5, 0, 0),
+                                    wasShI("br", 0, 0, 0)
+                              ], 0)
+                        ], 0)
+                  ]), []),
+                  wasShI("local.get", 1, 0, 0)
+            ]))
+            cur = wasShAddFn(cur, "fn_dsl_count_nodes", "flux_dsl_count_nodes", ["i32"], ["$node"], ["i64"], [
+                  wasShLoc("$c", "i64"), wasShLoc("$fl", "i32"), wasShLoc("$n", "i32"), wasShLoc("$dp", "i32"), wasShLoc("$i", "i32")
+            ], cnt_body)
+
+            #L 15. flux_dsl_dump_node(node: i32) -> i32
+            mut as int64: fn_dump_node = wat10NextFuncIdx(cur["module"])
+            mut as list of data: dmp_binop_seq = wat30AppendAll(wasDslGetToLoc(pool, rt0, 0, "op", 7), wat30AppendAll(wasDslGetToLoc(pool, rt0, 0, "filhos", 3), wat30AppendAll(wasShMkStr(pool, rt0, "BinaryOp("), wat30AppendAll([wasShI("local.set", 2, 0, 0), wasShI("local.get", 2, 0, 0), wasShI("local.get", 7, 0, 0)], wat30AppendAll(wasShMkStr(pool, rt0, ", "), wat30AppendAll([
+                  wasShI("call", fn_str_concat3, 0, 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("i32.load", 0, 12, 2), wasShI("local.tee", 5, 0, 0),
+                  wasShI("i32.load", 0, 0, 2), wasShI("call", fn_dump_node, 0, 0), wasShI("call", fn_str_concat, 0, 0)
+            ], wat30AppendAll(wasShMkStr(pool, rt0, ", "), wat30AppendAll([wasShI("call", fn_str_concat, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("i32.load", 0, 4, 2), wasShI("call", fn_dump_node, 0, 0)], wat30AppendAll(wasShMkStr(pool, rt0, ")"), [wasShI("call", fn_str_concat3, 0, 0), wasShI("return", 0, 0, 0)])))))))))
+            mut as list of data: dmp_prog_loop = [
+                  wasShI("block", "empty", [
+                        wasShI("loop", "empty", wat30AppendAll([
+                              wasShI("local.get", 6, 0, 0), wasShI("local.get", 4, 0, 0), wasShI("i32.ge_s", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                              wasShI("local.get", 6, 0, 0), wasShI("i32.const", 0, 0, 0), wasShI("i32.gt_s", 0, 0, 0),
+                              wasShI("if", "empty", wat30AppendAll([wasShI("local.get", 2, 0, 0)], wat30AppendAll(wasShMkStr(pool, rt0, "; "), [wasShI("call", fn_str_concat, 0, 0), wasShI("local.set", 2, 0, 0)])), []),
+                              wasShI("local.get", 2, 0, 0),
+                              wasShI("local.get", 5, 0, 0), wasShI("local.get", 6, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("i32.add", 0, 0, 0),
+                              wasShI("i32.load", 0, 0, 2), wasShI("call", fn_dump_node, 0, 0), wasShI("call", fn_str_concat, 0, 0), wasShI("local.set", 2, 0, 0),
+                              wasShI("local.get", 6, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 6, 0, 0),
+                              wasShI("br", 0, 0, 0)
+                        ], []), 0)
+                  ], 0)
+            ]
+            mut as list of data: dmp_prog_then = wat30AppendAll(wasShMkStr(pool, rt0, "Program("), [wasShI("local.set", 2, 0, 0), wasShI("local.get", 0, 0, 0)])
+            dmp_prog_then = wat30AppendAll(dmp_prog_then, wasShMkStr(pool, rt0, "filhos"))
+            dmp_prog_then = wat30AppendAll(dmp_prog_then, [
+                  wasShI("call", fn_map_has, 0, 0),
+                  wasShI("if", "empty", wat30AppendAll(wasDslGetToLoc(pool, rt0, 0, "filhos", 3), wat30AppendAll([
+                        wasShI("local.get", 3, 0, 0), wasShI("i32.load", 0, 4, 2), wasShI("local.set", 4, 0, 0),
+                        wasShI("local.get", 3, 0, 0), wasShI("i32.load", 0, 12, 2), wasShI("local.set", 5, 0, 0),
+                        wasShI("i32.const", 0, 0, 0), wasShI("local.set", 6, 0, 0)
+                  ], dmp_prog_loop)), []),
+                  wasShI("local.get", 2, 0, 0)
+            ])
+            dmp_prog_then = wat30AppendAll(dmp_prog_then, wasShMkStr(pool, rt0, ")"))
+            dmp_prog_then = wat30AppendAll(dmp_prog_then, [wasShI("call", fn_str_concat, 0, 0), wasShI("return", 0, 0, 0)])
+
+            mut as list of data: dmp_body_clean = [
+                  wasShI("local.get", 0, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("if", "empty", wat30AppendAll(wasShMkStr(pool, rt0, ""), [wasShI("return", 0, 0, 0)]), []),
+                  wasShI("local.get", 0, 0, 0), wasShI("i32.load", 0, 0, 2), wasShI("i32.const", 5, 0, 0), wasShI("i32.ne", 0, 0, 0),
+                  wasShI("if", "empty", wat30AppendAll(wasShMkStr(pool, rt0, ""), [wasShI("return", 0, 0, 0)]), [])
+            ]
+            dmp_body_clean = wat30AppendAll(dmp_body_clean, wasDslGetToLoc(pool, rt0, 0, "tipo", 1))
+            dmp_body_clean = wat30AppendAll(dmp_body_clean, wasDslEqLit(pool, rt0, 1, "Program"))
+            dmp_body_clean = stdListPushBack(dmp_body_clean, wasShI("if", "empty", dmp_prog_then, []))
+            dmp_body_clean = wat30AppendAll(dmp_body_clean, wasDslEqLit(pool, rt0, 1, "BinOp"))
+            dmp_body_clean = stdListPushBack(dmp_body_clean, wasShI("if", "empty", dmp_binop_seq, []))
+            dmp_body_clean = wat30AppendAll(dmp_body_clean, wasDslGetToLoc(pool, rt0, 0, "valor", 7))
+            dmp_body_clean = wat30AppendAll(dmp_body_clean, wasDslEqLit(pool, rt0, 1, "NUM"))
+            dmp_body_clean = wat30AppendAll(dmp_body_clean, [
+                  wasShI("if", "empty", wat30AppendAll(wasShMkStr(pool, rt0, "Literal("), wat30AppendAll([wasShI("local.get", 7, 0, 0)], wat30AppendAll(wasShMkStr(pool, rt0, ")"), [wasShI("call", fn_str_concat3, 0, 0), wasShI("return", 0, 0, 0)]))), []),
+                  wasShI("local.get", 1, 0, 0), wasShI("local.get", 7, 0, 0), wasShI("call", fn_str_concat, 0, 0)
+            ])
+            cur = wasShAddFn(cur, "fn_dsl_dump_node", "flux_dsl_dump_node", ["i32"], ["$node"], ["i32"], [
+                  wasShLoc("$ty", "i32"), wasShLoc("$acc", "i32"), wasShLoc("$fl", "i32"),
+                  wasShLoc("$n", "i32"), wasShLoc("$dp", "i32"), wasShLoc("$i", "i32"), wasShLoc("$tmp", "i32")
+            ], dmp_body_clean)
+
+            #L 16. flux_dsl_reg_hw(name: i32) -> i32 (0..7, -1 unknown) & flux_dsl_reg_valid(name: i32) -> i32
+            mut as list of data: rh_body = []
+            mut as list of data: reg_hw_list = [
+                  ["rax", 0], ["rcx", 1], ["rdx", 2], ["rbx", 3], ["rsp", 4], ["rbp", 5], ["rsi", 6], ["rdi", 7],
+                  ["eax", 0], ["ecx", 1], ["edx", 2], ["ebx", 3], ["esp", 4], ["ebp", 5], ["esi", 6], ["edi", 7]
+            ]
+            mut as int64: rhi = 1
+            infinite {
+                  route {
+                        rhi > stdCollectionLength(reg_hw_list) ==> { break }
+                        _ ==> {
+                              mut as list of data: rpair = reg_hw_list[rhi]
+                              rh_body = wat30AppendAll(rh_body, wat30AppendAll([wasShI("local.get", 0, 0, 0)], wat30AppendAll(wasShMkStr(pool, rt0, "" + rpair[1]), [
+                                    wasShI("call", fn_str_cmp, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                                    wasShI("if", "empty", [wasShI("i32.const", rpair[2] as int64, 0, 0), wasShI("return", 0, 0, 0)], [])
+                              ])))
+                              rhi = rhi + 1
+                        }
+                  }
+            }
+            rh_body = stdListPushBack(rh_body, wasShI("i32.const", -1, 0, 0))
+            cur = wasShAddFn(cur, "fn_dsl_reg_hw", "flux_dsl_reg_hw", ["i32"], ["$reg"], ["i32"], [], rh_body)
+            mut as int64: fn_reg_hw = cur["rt"]["fn_dsl_reg_hw"] as int64
+
+            mut as list of data: rv_body = [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_reg_hw, 0, 0), wasShI("i32.const", 0, 0, 0), wasShI("i32.ge_s", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i32.const", 1, 0, 0), wasShI("return", 0, 0, 0)], [])
+            ]
+            mut as list of data: extra_regs = ["ax", "cx", "dx", "bx", "al", "cl", "dl", "bl", "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15"]
+            mut as int64: eri = 1
+            infinite {
+                  route {
+                        eri > stdCollectionLength(extra_regs) ==> { break }
+                        _ ==> {
+                              rv_body = wat30AppendAll(rv_body, wat30AppendAll([wasShI("local.get", 0, 0, 0)], wat30AppendAll(wasShMkStr(pool, rt0, "" + extra_regs[eri]), [
+                                    wasShI("call", fn_str_cmp, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                                    wasShI("if", "empty", [wasShI("i32.const", 1, 0, 0), wasShI("return", 0, 0, 0)], [])
+                              ])))
+                              eri = eri + 1
+                        }
+                  }
+            }
+            rv_body = stdListPushBack(rv_body, wasShI("i32.const", 0, 0, 0))
+            cur = wasShAddFn(cur, "fn_dsl_reg_valid", "flux_dsl_reg_valid", ["i32"], ["$reg"], ["i32"], [], rv_body)
+            mut as int64: fn_reg_valid = cur["rt"]["fn_dsl_reg_valid"] as int64
+
+            #L 17. Exported 21 stdDsl* Intrinsics
+
+            #L (a) stdDslCreateLexer(patterns: i32) -> i32
+            mut as list of data: cl_body = [
+                  wasShI("call", fn_map_new, 0, 0), wasShI("local.set", 1, 0, 0),
+                  wasShI("call", fn_list_new, 0, 0), wasShI("local.set", 2, 0, 0),
+                  wasShI("local.get", 0, 0, 0), wasShI("i32.eqz", 0, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("local.get", 0, 0, 0), wasShI("i32.load", 0, 0, 2), wasShI("i32.const", 5, 0, 0), wasShI("i32.eq", 0, 0, 0),
+                  wasShI("i32.and", 0, 0, 0),
+                  wasShI("if", "empty", [
+                        wasShI("local.get", 0, 0, 0), wasShI("i32.load", 0, 4, 2), wasShI("local.set", 3, 0, 0),
+                        wasShI("local.get", 0, 0, 0), wasShI("i32.load", 0, 12, 2), wasShI("local.set", 4, 0, 0),
+                        wasShI("i32.const", 0, 0, 0), wasShI("local.set", 5, 0, 0),
+                        wasShI("block", "empty", [
+                              wasShI("loop", "empty", [
+                                    wasShI("local.get", 5, 0, 0), wasShI("local.get", 3, 0, 0), wasShI("i32.ge_s", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                                    wasShI("local.get", 2, 0, 0),
+                                    wasShI("local.get", 4, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("i32.const", 8, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("i32.add", 0, 0, 0),
+                                    wasShI("i32.load", 0, 0, 2),
+                                    wasShI("call", fn_list_push, 0, 0), wasShI("local.set", 2, 0, 0),
+                                    wasShI("local.get", 5, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 5, 0, 0),
+                                    wasShI("br", 0, 0, 0)
+                              ], 0)
+                        ], 0)
+                  ], [])
+            ]
+            cl_body = wat30AppendAll(cl_body, wasDslSetLoc(pool, rt0, 1, "patterns", 0))
+            cl_body = wat30AppendAll(cl_body, wasDslSetLoc(pool, rt0, 1, "token_names", 2))
+            cl_body = stdListPushBack(cl_body, wasShI("local.get", 1, 0, 0))
+            cur = wasShAddFn(cur, "fn_stdDslCreateLexer", "flux_std_dsl_create_lexer", ["i32"], ["$pat"], ["i32"], [
+                  wasShLoc("$m", "i32"), wasShLoc("$names", "i32"), wasShLoc("$n", "i32"), wasShLoc("$kv", "i32"), wasShLoc("$i", "i32")
+            ], cl_body)
+
+            #L (b) stdDslGetLexerTokens(lexer: i32) -> i32
+            mut as list of data: glt_body = [
+                  wasShI("local.get", 0, 0, 0), wasShI("i32.eqz", 0, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("local.get", 0, 0, 0), wasShI("i32.load", 0, 0, 2), wasShI("i32.const", 5, 0, 0), wasShI("i32.eq", 0, 0, 0),
+                  wasShI("i32.and", 0, 0, 0),
+                  wasShI("if", "empty", wat30AppendAll([wasShI("local.get", 0, 0, 0)], wat30AppendAll(wasShMkStr(pool, rt0, "token_names"), [
+                        wasShI("call", fn_map_has, 0, 0),
+                        wasShI("if", "empty", wat30AppendAll(wasDslGetToLoc(pool, rt0, 0, "token_names", 1), [wasShI("local.get", 1, 0, 0), wasShI("return", 0, 0, 0)]), [])
+                  ])), []),
+                  wasShI("call", fn_list_new, 0, 0)
+            ]
+            glt_body = wat30AppendAll(glt_body, wasShMkStr(pool, rt0, "NUM"))
+            glt_body = stdListPushBack(glt_body, wasShI("call", fn_list_push, 0, 0))
+            cur = wasShAddFn(cur, "fn_stdDslGetLexerTokens", "flux_std_dsl_get_lexer_tokens", ["i32"], ["$lex"], ["i32"], [wasShLoc("$tn", "i32")], glt_body)
+
+            #L (c) stdDslTokenize(lexer: i32, code: i32) -> i32
+            cur = wasShAddFn(cur, "fn_stdDslTokenize", "flux_std_dsl_tokenize", ["i32", "i32"], ["$lex", "$code"], ["i32"], [], [
+                  wasShI("local.get", 0, 0, 0), wasShI("local.get", 1, 0, 0), wasShI("call", fn_tok_list, 0, 0)
+            ])
+
+            #L (d) stdDslCreateParser(lexer: i32, rules: i32) -> i32
+            mut as list of data: cp_body = [wasShI("call", fn_map_new, 0, 0), wasShI("local.set", 2, 0, 0)]
+            cp_body = wat30AppendAll(cp_body, wasDslSetLoc(pool, rt0, 2, "lexer", 0))
+            cp_body = wat30AppendAll(cp_body, wasDslSetLoc(pool, rt0, 2, "rules", 1))
+            cp_body = stdListPushBack(cp_body, wasShI("local.get", 2, 0, 0))
+            cur = wasShAddFn(cur, "fn_stdDslCreateParser", "flux_std_dsl_create_parser", ["i32", "i32"], ["$lex", "$rules"], ["i32"], [wasShLoc("$p", "i32")], cp_body)
+
+            #L (e) stdDslGetErrors(parser: i32, code: i32) -> i32
+            #L params: 0=$parser, 1=$code
+            #L locs: 2=$lex, 3=$toks, 4=$n, 5=$dp, 6=$i, 7=$errs, 8=$tok, 9=$ty, 10=$val, 11=$prev_op, 12=$pdepth, 13=$em, 14=$msg
+            mut as list of data: ge_add_err = [wasShI("call", fn_map_new, 0, 0), wasShI("local.set", 13, 0, 0)]
+            ge_add_err = wat30AppendAll(ge_add_err, wasDslGetToLoc(pool, rt0, 8, "linha", 2))
+            ge_add_err = wat30AppendAll(ge_add_err, wasDslGetToLoc(pool, rt0, 8, "coluna", 15))
+            ge_add_err = wat30AppendAll(ge_add_err, wasDslSetLoc(pool, rt0, 13, "linha", 2))
+            ge_add_err = wat30AppendAll(ge_add_err, wasDslSetLoc(pool, rt0, 13, "coluna", 15))
+
+            mut as list of data: ge_inv = wat30AppendAll(wat30AppendAll([], ge_add_err), wat30AppendAll(wasShMkStr(pool, rt0, "Token inesperado '"), wat30AppendAll([
+                  wasShI("local.get", 10, 0, 0)
+            ], wat30AppendAll(wasShMkStr(pool, rt0, "'"), [
+                  wasShI("call", fn_str_concat3, 0, 0), wasShI("local.set", 14, 0, 0)
+            ]))))
+            ge_inv = wat30AppendAll(ge_inv, wasDslSetLoc(pool, rt0, 13, "mensagem", 14))
+            ge_inv = wat30AppendAll(ge_inv, wasDslSetLit(pool, rt0, 13, "esperado", "token_valido"))
+            ge_inv = wat30AppendAll(ge_inv, wasDslSetLoc(pool, rt0, 13, "encontrado", 10))
+            ge_inv = wat30AppendAll(ge_inv, [
+                  wasShI("local.get", 7, 0, 0), wasShI("local.get", 13, 0, 0), wasShI("call", fn_list_push, 0, 0), wasShI("local.set", 7, 0, 0)
+            ])
+
+            mut as list of data: ge_consec = wat30AppendAll(wat30AppendAll([], ge_add_err), wat30AppendAll(wasShMkStr(pool, rt0, "Operadores consecutivos invalidos '"), wat30AppendAll([
+                  wasShI("local.get", 11, 0, 0)
+            ], wat30AppendAll(wasShMkStr(pool, rt0, "' e '"), wat30AppendAll([
+                  wasShI("call", fn_str_concat3, 0, 0),
+                  wasShI("local.get", 10, 0, 0)
+            ], wat30AppendAll(wasShMkStr(pool, rt0, "'"), [
+                  wasShI("call", fn_str_concat3, 0, 0), wasShI("local.set", 14, 0, 0)
+            ]))))))
+            ge_consec = wat30AppendAll(ge_consec, wasDslSetLoc(pool, rt0, 13, "mensagem", 14))
+            ge_consec = wat30AppendAll(ge_consec, wasDslSetLit(pool, rt0, 13, "esperado", "operando"))
+            ge_consec = wat30AppendAll(ge_consec, wasDslSetLoc(pool, rt0, 13, "encontrado", 10))
+            ge_consec = wat30AppendAll(ge_consec, [
+                  wasShI("local.get", 7, 0, 0), wasShI("local.get", 13, 0, 0), wasShI("call", fn_list_push, 0, 0), wasShI("local.set", 7, 0, 0)
+            ])
+
+            mut as list of data: ge_is_binop = wat30AppendAll(wasDslEqLit(pool, rt0, 10, "+"), wat30AppendAll(wasDslEqLit(pool, rt0, 10, "-"), [
+                  wasShI("i32.or", 0, 0, 0)
+            ]))
+            ge_is_binop = wat30AppendAll(ge_is_binop, wat30AppendAll(wasDslEqLit(pool, rt0, 10, "*"), [
+                  wasShI("i32.or", 0, 0, 0)
+            ]))
+            ge_is_binop = wat30AppendAll(ge_is_binop, wat30AppendAll(wasDslEqLit(pool, rt0, 10, "/"), [
+                  wasShI("i32.or", 0, 0, 0)
+            ]))
+
+            mut as list of data: ge_loop_clean = wat30AppendAll([
+                  wasShI("local.get", 6, 0, 0), wasShI("local.get", 4, 0, 0), wasShI("i32.ge_s", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                  wasShI("local.get", 5, 0, 0), wasShI("local.get", 6, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("i32.add", 0, 0, 0),
+                  wasShI("i32.load", 0, 0, 2), wasShI("local.set", 8, 0, 0)
+            ], wat30AppendAll(wasDslGetToLoc(pool, rt0, 8, "tipo", 9), wat30AppendAll(wasDslGetToLoc(pool, rt0, 8, "valor", 10), wat30AppendAll(wasDslEqLit(pool, rt0, 9, "INVALID"), [
+                  wasShI("if", "empty", wat30AppendAll(wat30AppendAll([], ge_inv), [wasShI("i32.const", 0, 0, 0), wasShI("local.set", 11, 0, 0)]), wat30AppendAll(wat30AppendAll([], ge_is_binop), [
+                        wasShI("if", "empty", [
+                              wasShI("local.get", 11, 0, 0),
+                              wasShI("if", "empty", ge_consec, []),
+                              wasShI("local.get", 10, 0, 0), wasShI("local.set", 11, 0, 0)
+                        ], [
+                              wasShI("i32.const", 0, 0, 0), wasShI("local.set", 11, 0, 0)
+                        ])
+                  ])),
+                  wasShI("local.get", 6, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 6, 0, 0),
+                  wasShI("br", 0, 0, 0)
+            ]))))
+            mut as list of data: ge_body = [
+                  wasShI("i32.const", 0, 0, 0), wasShI("local.set", 2, 0, 0),
+                  wasShI("local.get", 0, 0, 0), wasShI("i32.eqz", 0, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("local.get", 0, 0, 0), wasShI("i32.load", 0, 0, 2), wasShI("i32.const", 5, 0, 0), wasShI("i32.eq", 0, 0, 0),
+                  wasShI("i32.and", 0, 0, 0),
+                  wasShI("if", "empty", wat30AppendAll([wasShI("local.get", 0, 0, 0)], wat30AppendAll(wasShMkStr(pool, rt0, "lexer"), [
+                        wasShI("call", fn_map_has, 0, 0),
+                        wasShI("if", "empty", wasDslGetToLoc(pool, rt0, 0, "lexer", 2), [])
+                  ])), []),
+                  wasShI("local.get", 2, 0, 0), wasShI("local.get", 1, 0, 0), wasShI("call", fn_tok_list, 0, 0), wasShI("local.set", 3, 0, 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("i32.load", 0, 4, 2), wasShI("local.set", 4, 0, 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("i32.load", 0, 12, 2), wasShI("local.set", 5, 0, 0),
+                  wasShI("i32.const", 0, 0, 0), wasShI("local.set", 6, 0, 0),
+                  wasShI("call", fn_list_new, 0, 0), wasShI("local.set", 7, 0, 0),
+                  wasShI("i32.const", 0, 0, 0), wasShI("local.set", 11, 0, 0),
+                  wasShI("i32.const", 0, 0, 0), wasShI("local.set", 12, 0, 0),
+                  wasShI("block", "empty", [wasShI("loop", "empty", ge_loop_clean, 0)], 0),
+                  wasShI("local.get", 7, 0, 0)
+            ]
+            cur = wasShAddFn(cur, "fn_stdDslGetErrors", "flux_std_dsl_get_errors", ["i32", "i32"], ["$parser", "$code"], ["i32"], [
+                  wasShLoc("$lex", "i32"), wasShLoc("$toks", "i32"), wasShLoc("$n", "i32"), wasShLoc("$dp", "i32"),
+                  wasShLoc("$i", "i32"), wasShLoc("$errs", "i32"), wasShLoc("$tok", "i32"), wasShLoc("$ty", "i32"),
+                  wasShLoc("$val", "i32"), wasShLoc("$prev_op", "i32"), wasShLoc("$pdepth", "i32"), wasShLoc("$em", "i32"),
+                  wasShLoc("$msg", "i32"), wasShLoc("$colbox", "i32")
+            ], ge_body)
+            mut as int64: fn_get_errors = cur["rt"]["fn_stdDslGetErrors"] as int64
+
+            #L (f) stdDslIsValidSyntax(parser: i32, code: i32) -> i32
+            cur = wasShAddFn(cur, "fn_stdDslIsValidSyntax", "flux_std_dsl_is_valid_syntax", ["i32", "i32"], ["$parser", "$code"], ["i32"], [], [
+                  wasShI("local.get", 0, 0, 0), wasShI("local.get", 1, 0, 0), wasShI("call", fn_get_errors, 0, 0),
+                  wasShI("i32.load", 0, 4, 2), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("call", fn_box_bool, 0, 0)
+            ])
+
+            #L (g) stdDslFormatErrors(errors: i32, code: i32) -> i32
+            #L params: 0=$errors, 1=$code
+            #L locs: 2=$cs, 3=$cptr, 4=$clen, 5=$out, 6=$dp, 7=$n, 8=$i, 9=$e, 10=$lin(i64), 11=$col(i64), 12=$msg, 13=$lcur(i64), 14=$lst, 15=$pos, 16=$line_s, 17=$spaces, 18=$k(i64), 19=$lstr
+            mut as list of data: fe_find_line = [
+                  wasShI("i64.const", 1, 0, 0), wasShI("local.set", 13, 0, 0),
+                  wasShI("i32.const", 0, 0, 0), wasShI("local.set", 15, 0, 0),
+                  wasShI("block", "empty", [
+                        wasShI("loop", "empty", [
+                              wasShI("local.get", 13, 0, 0), wasShI("local.get", 10, 0, 0), wasShI("i64.ge_s", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                              wasShI("local.get", 15, 0, 0), wasShI("local.get", 4, 0, 0), wasShI("i32.ge_s", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                              wasShI("local.get", 3, 0, 0), wasShI("local.get", 15, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.load8_u", 0, 0, 0),
+                              wasShI("i32.const", 10, 0, 0), wasShI("i32.eq", 0, 0, 0),
+                              wasShI("if", "empty", [wasShI("local.get", 13, 0, 0), wasShI("i64.const", 1, 0, 0), wasShI("i64.add", 0, 0, 0), wasShI("local.set", 13, 0, 0)], []),
+                              wasShI("local.get", 15, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 15, 0, 0),
+                              wasShI("br", 0, 0, 0)
+                        ], 0)
+                  ], 0),
+                  wasShI("local.get", 15, 0, 0), wasShI("local.set", 14, 0, 0),
+                  wasShI("block", "empty", [
+                        wasShI("loop", "empty", [
+                              wasShI("local.get", 15, 0, 0), wasShI("local.get", 4, 0, 0), wasShI("i32.ge_s", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                              wasShI("local.get", 3, 0, 0), wasShI("local.get", 15, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.load8_u", 0, 0, 0),
+                              wasShI("i32.const", 10, 0, 0), wasShI("i32.eq", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                              wasShI("local.get", 3, 0, 0), wasShI("local.get", 15, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.load8_u", 0, 0, 0),
+                              wasShI("i32.const", 13, 0, 0), wasShI("i32.eq", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                              wasShI("local.get", 15, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 15, 0, 0),
+                              wasShI("br", 0, 0, 0)
+                        ], 0)
+                  ], 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("local.get", 14, 0, 0), wasShI("i32.add", 0, 0, 0),
+                  wasShI("local.get", 15, 0, 0), wasShI("local.get", 14, 0, 0), wasShI("i32.sub", 0, 0, 0),
+                  wasShI("call", fn_str_from_mem, 0, 0), wasShI("local.set", 16, 0, 0)
+            ]
+            mut as list of data: fe_spaces = wat30AppendAll(wasShMkStr(pool, rt0, ""), [
+                  wasShI("local.set", 17, 0, 0),
+                  wasShI("i64.const", 1, 0, 0), wasShI("local.set", 18, 0, 0),
+                  wasShI("block", "empty", [
+                        wasShI("loop", "empty", [
+                              wasShI("local.get", 18, 0, 0), wasShI("local.get", 11, 0, 0), wasShI("i64.ge_s", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                              wasShI("local.get", 17, 0, 0)
+                        ], 0)
+                  ], 0)
+            ])
+            #L Rebuild spaces loop without broken nesting:
+            fe_spaces = wat30AppendAll(wasShMkStr(pool, rt0, ""), [
+                  wasShI("local.set", 17, 0, 0),
+                  wasShI("i64.const", 1, 0, 0), wasShI("local.set", 18, 0, 0),
+                  wasShI("block", "empty", [
+                        wasShI("loop", "empty", wat30AppendAll([
+                              wasShI("local.get", 18, 0, 0), wasShI("local.get", 11, 0, 0), wasShI("i64.ge_s", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                              wasShI("local.get", 17, 0, 0)
+                        ], wat30AppendAll(wasShMkStr(pool, rt0, " "), [
+                              wasShI("call", fn_str_concat, 0, 0), wasShI("local.set", 17, 0, 0),
+                              wasShI("local.get", 18, 0, 0), wasShI("i64.const", 1, 0, 0), wasShI("i64.add", 0, 0, 0), wasShI("local.set", 18, 0, 0),
+                              wasShI("br", 0, 0, 0)
+                        ])), 0)
+                  ], 0)
+            ])
+            mut as list of data: fe_item = wat30AppendAll([
+                  wasShI("local.get", 8, 0, 0), wasShI("local.get", 7, 0, 0), wasShI("i32.ge_s", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                  wasShI("local.get", 8, 0, 0), wasShI("i32.const", 0, 0, 0), wasShI("i32.gt_s", 0, 0, 0),
+                  wasShI("if", "empty", wat30AppendAll([wasShI("local.get", 5, 0, 0)], wat30AppendAll(wasShMkStr(pool, rt0, "\n"), [wasShI("call", fn_str_concat, 0, 0), wasShI("local.set", 5, 0, 0)])), []),
+                  wasShI("local.get", 6, 0, 0), wasShI("local.get", 8, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("i32.add", 0, 0, 0),
+                  wasShI("i32.load", 0, 0, 2), wasShI("local.set", 9, 0, 0)
+            ], wat30AppendAll(wasDslGetToLoc(pool, rt0, 9, "linha", 19), wat30AppendAll([
+                  wasShI("local.get", 19, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("local.set", 10, 0, 0)
+            ], wat30AppendAll(wasDslGetToLoc(pool, rt0, 9, "coluna", 19), wat30AppendAll([
+                  wasShI("local.get", 19, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("local.set", 11, 0, 0)
+            ], wat30AppendAll(wasDslGetToLoc(pool, rt0, 9, "mensagem", 12), wat30AppendAll(fe_find_line, wat30AppendAll(fe_spaces, wat30AppendAll([
+                  wasShI("local.get", 10, 0, 0), wasShI("call", fn_i64_to_str, 0, 0), wasShI("local.set", 19, 0, 0),
+                  wasShI("local.get", 5, 0, 0)
+            ], wat30AppendAll(wasShMkStr(pool, rt0, "Linha "), wat30AppendAll([
+                  wasShI("local.get", 19, 0, 0), wasShI("call", fn_str_concat3, 0, 0)
+            ], wat30AppendAll(wasShMkStr(pool, rt0, ", Coluna "), wat30AppendAll([
+                  wasShI("local.get", 11, 0, 0), wasShI("call", fn_i64_to_str, 0, 0), wasShI("call", fn_str_concat3, 0, 0)
+            ], wat30AppendAll(wasShMkStr(pool, rt0, ": "), wat30AppendAll([
+                  wasShI("local.get", 12, 0, 0), wasShI("call", fn_str_concat3, 0, 0)
+            ], wat30AppendAll(wasShMkStr(pool, rt0, "\n   "), wat30AppendAll([
+                  wasShI("local.get", 19, 0, 0), wasShI("call", fn_str_concat3, 0, 0)
+            ], wat30AppendAll(wasShMkStr(pool, rt0, " | "), wat30AppendAll([
+                  wasShI("local.get", 16, 0, 0), wasShI("call", fn_str_concat3, 0, 0)
+            ], wat30AppendAll(wasShMkStr(pool, rt0, "\n"), wat30AppendAll(wasShMkStr(pool, rt0, "     | "), wat30AppendAll([
+                  wasShI("call", fn_str_concat3, 0, 0),
+                  wasShI("local.get", 17, 0, 0)
+            ], wat30AppendAll(wasShMkStr(pool, rt0, "^"), [
+                  wasShI("call", fn_str_concat3, 0, 0), wasShI("local.set", 5, 0, 0),
+                  wasShI("local.get", 8, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 8, 0, 0),
+                  wasShI("br", 0, 0, 0)
+            ])))))))))))))))))))))))
+            mut as list of data: fe_body = wat30AppendAll([
+                  wasShI("local.get", 1, 0, 0), wasShI("call", fn_ensure_str, 0, 0), wasShI("local.tee", 2, 0, 0),
+                  wasShI("i32.const", 8, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 3, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("i32.load", 0, 4, 2), wasShI("local.set", 4, 0, 0)
+            ], wat30AppendAll(wasShMkStr(pool, rt0, ""), [
+                  wasShI("local.set", 5, 0, 0),
+                  wasShI("local.get", 0, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("local.get", 5, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 0, 0, 0), wasShI("i32.load", 0, 4, 2), wasShI("local.set", 7, 0, 0),
+                  wasShI("local.get", 0, 0, 0), wasShI("i32.load", 0, 12, 2), wasShI("local.set", 6, 0, 0),
+                  wasShI("i32.const", 0, 0, 0), wasShI("local.set", 8, 0, 0),
+                  wasShI("block", "empty", [wasShI("loop", "empty", fe_item, 0)], 0),
+                  wasShI("local.get", 5, 0, 0)
+            ]))
+            cur = wasShAddFn(cur, "fn_stdDslFormatErrors", "flux_std_dsl_format_errors", ["i32", "i32"], ["$errors", "$code"], ["i32"], [
+                  wasShLoc("$cs", "i32"), wasShLoc("$cptr", "i32"), wasShLoc("$clen", "i32"), wasShLoc("$out", "i32"),
+                  wasShLoc("$dp", "i32"), wasShLoc("$n", "i32"), wasShLoc("$i", "i32"), wasShLoc("$e", "i32"),
+                  wasShLoc("$lin", "i64"), wasShLoc("$col", "i64"), wasShLoc("$msg", "i32"), wasShLoc("$lcur", "i64"),
+                  wasShLoc("$lst", "i32"), wasShLoc("$pos", "i32"), wasShLoc("$line_s", "i32"), wasShLoc("$spaces", "i32"),
+                  wasShLoc("$k", "i64"), wasShLoc("$lstr", "i32")
+            ], fe_body)
+
+            #L (h) stdDslGenerateAst(parser: i32, code: i32) -> i32
+            mut as list of data: ga_body = [
+                  wasShI("i32.const", 0, 0, 0), wasShI("local.set", 2, 0, 0),
+                  wasShI("local.get", 0, 0, 0), wasShI("i32.eqz", 0, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("local.get", 0, 0, 0), wasShI("i32.load", 0, 0, 2), wasShI("i32.const", 5, 0, 0), wasShI("i32.eq", 0, 0, 0),
+                  wasShI("i32.and", 0, 0, 0),
+                  wasShI("if", "empty", wat30AppendAll([wasShI("local.get", 0, 0, 0)], wat30AppendAll(wasShMkStr(pool, rt0, "lexer"), [
+                        wasShI("call", fn_map_has, 0, 0),
+                        wasShI("if", "empty", wasDslGetToLoc(pool, rt0, 0, "lexer", 2), [])
+                  ])), []),
+                  wasShI("local.get", 2, 0, 0), wasShI("local.get", 1, 0, 0), wasShI("call", fn_tok_list, 0, 0), wasShI("local.set", 3, 0, 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("i32.load", 0, 4, 2), wasShI("local.set", 4, 0, 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("i32.load", 0, 12, 2), wasShI("local.set", 5, 0, 0),
+                  wasShI("i32.const", 4, 0, 0), wasShI("call", fn_alloc, 0, 0), wasShI("local.tee", 6, 0, 0),
+                  wasShI("i32.const", 0, 0, 0), wasShI("i32.store", 0, 0, 2),
+                  wasShI("call", fn_list_new, 0, 0), wasShI("local.set", 7, 0, 0),
+                  wasShI("local.get", 4, 0, 0), wasShI("i32.const", 0, 0, 0), wasShI("i32.gt_s", 0, 0, 0),
+                  wasShI("if", "empty", [
+                        wasShI("local.get", 7, 0, 0),
+                        wasShI("local.get", 5, 0, 0), wasShI("local.get", 6, 0, 0), wasShI("local.get", 4, 0, 0), wasShI("call", fn_pa_expr, 0, 0),
+                        wasShI("call", fn_list_push, 0, 0), wasShI("local.set", 7, 0, 0)
+                  ], []),
+                  wasShI("call", fn_map_new, 0, 0), wasShI("local.set", 8, 0, 0)
+            ]
+            ga_body = wat30AppendAll(ga_body, wasDslSetLit(pool, rt0, 8, "tipo", "Program"))
+            ga_body = wat30AppendAll(ga_body, wasDslSetLit(pool, rt0, 8, "no", "Root"))
+            ga_body = wat30AppendAll(ga_body, wasDslSetLoc(pool, rt0, 8, "filhos", 7))
+            ga_body = stdListPushBack(ga_body, wasShI("local.get", 8, 0, 0))
+            cur = wasShAddFn(cur, "fn_stdDslGenerateAst", "flux_std_dsl_generate_ast", ["i32", "i32"], ["$parser", "$code"], ["i32"], [
+                  wasShLoc("$lex", "i32"), wasShLoc("$toks", "i32"), wasShLoc("$n", "i32"), wasShLoc("$dp", "i32"),
+                  wasShLoc("$posp", "i32"), wasShLoc("$fl", "i32"), wasShLoc("$root", "i32")
+            ], ga_body)
+
+            #L (i) stdDslDumpAst(ast: i32) -> i32
+            cur = wasShAddFn(cur, "fn_stdDslDumpAst", "flux_std_dsl_dump_ast", ["i32"], ["$ast"], ["i32"], [], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_dump_node, 0, 0)
+            ])
+
+            #L (j) stdDslFindAstNodes(ast: i32, node_type: i32) -> i32
+            cur = wasShAddFn(cur, "fn_stdDslFindAstNodes", "flux_std_dsl_find_ast_nodes", ["i32", "i32"], ["$ast", "$ty"], ["i32"], [wasShLoc("$out", "i32")], [
+                  wasShI("call", fn_list_new, 0, 0), wasShI("local.set", 2, 0, 0),
+                  wasShI("local.get", 0, 0, 0), wasShI("local.get", 1, 0, 0), wasShI("local.get", 2, 0, 0),
+                  wasShI("call", fn_find_rec, 0, 0),
+                  wasShI("local.get", 2, 0, 0)
+            ])
+
+            #L (k) stdDslTransformAst(ast: i32, rules: i32) -> i32
+            cur = wasShAddFn(cur, "fn_stdDslTransformAst", "flux_std_dsl_transform_ast", ["i32", "i32"], ["$ast", "$rules"], ["i32"], [], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_tr_rec, 0, 0)
+            ])
+
+            #L (l) stdDslCompile(ast: i32, target: i32) -> i32
+            cur = wasShAddFn(cur, "fn_stdDslCompile", "flux_std_dsl_compile", ["i32", "i32"], ["$ast", "$target"], ["i32"], [wasShLoc("$c", "i64")], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_cnt_nodes, 0, 0), wasShI("local.tee", 2, 0, 0),
+                  wasShI("i64.const", 1, 0, 0), wasShI("i64.lt_s", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i64.const", 1, 0, 0), wasShI("local.set", 2, 0, 0)], []),
+                  wasShI("local.get", 2, 0, 0), wasShI("call", fn_box_i64, 0, 0)
+            ])
+
+            #L (m) stdDslExecuteInline(parser: i32, code: i32, context: i32) -> i32
+            #L params: 0=$parser, 1=$code, 2=$context
+            #L locs: 3=$ctx, 4=$toks, 5=$n, 6=$dp, 7=$t0, 8=$ty0, 9=$posp, 10=$res(i64), 11=$lhs_k,
+            #L       12=$i, 13=$tk, 14=$tty, 15=$tv, 16=$tk2, 17=$regs, 18=$dx(i64), 19=$dy(i64),
+            #L       20=$px(i64), 21=$py(i64), 22=$steps(i64), 23=$amt(i64), 24=$op_s, 25=$v2s
+            #L Logo evaluator branch
+            mut as list of data: logo_frente_then = wat30AppendAll([
+                  wasShI("local.get", 6, 0, 0), wasShI("local.get", 12, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("i32.add", 0, 0, 0),
+                  wasShI("i32.load", 0, 0, 2), wasShI("local.set", 16, 0, 0)
+            ], wat30AppendAll(wasDslGetToLoc(pool, rt0, 16, "valor", 15), [
+                  wasShI("local.get", 15, 0, 0), wasShI("call", fn_parse_str_i64, 0, 0), wasShI("local.set", 23, 0, 0),
+                  wasShI("local.get", 20, 0, 0), wasShI("local.get", 18, 0, 0), wasShI("local.get", 23, 0, 0), wasShI("i64.mul", 0, 0, 0), wasShI("i64.add", 0, 0, 0), wasShI("local.set", 20, 0, 0),
+                  wasShI("local.get", 21, 0, 0), wasShI("local.get", 19, 0, 0), wasShI("local.get", 23, 0, 0), wasShI("i64.mul", 0, 0, 0), wasShI("i64.add", 0, 0, 0), wasShI("local.set", 21, 0, 0),
+                  wasShI("local.get", 22, 0, 0), wasShI("local.get", 23, 0, 0), wasShI("i64.add", 0, 0, 0), wasShI("local.set", 22, 0, 0),
+                  wasShI("local.get", 12, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 12, 0, 0)
+            ]))
+            mut as list of data: logo_tras_then = wat30AppendAll([
+                  wasShI("local.get", 6, 0, 0), wasShI("local.get", 12, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("i32.add", 0, 0, 0),
+                  wasShI("i32.load", 0, 0, 2), wasShI("local.set", 16, 0, 0)
+            ], wat30AppendAll(wasDslGetToLoc(pool, rt0, 16, "valor", 15), [
+                  wasShI("local.get", 15, 0, 0), wasShI("call", fn_parse_str_i64, 0, 0), wasShI("local.set", 23, 0, 0),
+                  wasShI("local.get", 20, 0, 0), wasShI("local.get", 18, 0, 0), wasShI("local.get", 23, 0, 0), wasShI("i64.mul", 0, 0, 0), wasShI("i64.sub", 0, 0, 0), wasShI("local.set", 20, 0, 0),
+                  wasShI("local.get", 21, 0, 0), wasShI("local.get", 19, 0, 0), wasShI("local.get", 23, 0, 0), wasShI("i64.mul", 0, 0, 0), wasShI("i64.sub", 0, 0, 0), wasShI("local.set", 21, 0, 0),
+                  wasShI("local.get", 22, 0, 0), wasShI("local.get", 23, 0, 0), wasShI("i64.add", 0, 0, 0), wasShI("local.set", 22, 0, 0),
+                  wasShI("local.get", 12, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 12, 0, 0)
+            ]))
+            mut as list of data: logo_girar_then = wat30AppendAll([
+                  wasShI("local.get", 6, 0, 0), wasShI("local.get", 12, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("i32.add", 0, 0, 0),
+                  wasShI("i32.load", 0, 0, 2), wasShI("local.set", 16, 0, 0)
+            ], wat30AppendAll(wasDslGetToLoc(pool, rt0, 16, "valor", 15), wat30AppendAll(wasDslEqLit(pool, rt0, 15, "ESQUERDA"), [
+                  wasShI("if", "empty", [
+                        wasShI("local.get", 18, 0, 0), wasShI("local.set", 23, 0, 0),
+                        wasShI("i64.const", 0, 0, 0), wasShI("local.get", 19, 0, 0), wasShI("i64.sub", 0, 0, 0), wasShI("local.set", 18, 0, 0),
+                        wasShI("local.get", 23, 0, 0), wasShI("local.set", 19, 0, 0)
+                  ], [
+                        wasShI("local.get", 18, 0, 0), wasShI("local.set", 23, 0, 0),
+                        wasShI("local.get", 19, 0, 0), wasShI("local.set", 18, 0, 0),
+                        wasShI("i64.const", 0, 0, 0), wasShI("local.get", 23, 0, 0), wasShI("i64.sub", 0, 0, 0), wasShI("local.set", 19, 0, 0)
+                  ]),
+                  wasShI("local.get", 12, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 12, 0, 0)
+            ])))
+            mut as list of data: logo_loop = [
+                  wasShI("local.get", 12, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("i32.ge_s", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                  wasShI("local.get", 6, 0, 0), wasShI("local.get", 12, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("i32.add", 0, 0, 0),
+                  wasShI("i32.load", 0, 0, 2), wasShI("local.set", 13, 0, 0)
+            ]
+            logo_loop = wat30AppendAll(logo_loop, wasDslGetToLoc(pool, rt0, 13, "tipo", 14))
+            logo_loop = wat30AppendAll(logo_loop, wasDslEqLit(pool, rt0, 14, "CMD_FRENTE"))
+            logo_loop = stdListPushBack(logo_loop, wasShI("if", "empty", [
+                  wasShI("local.get", 12, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("i32.lt_s", 0, 0, 0),
+                  wasShI("if", "empty", logo_frente_then, [])
+            ], []))
+            logo_loop = wat30AppendAll(logo_loop, wasDslEqLit(pool, rt0, 14, "CMD_TRAS"))
+            logo_loop = stdListPushBack(logo_loop, wasShI("if", "empty", [
+                  wasShI("local.get", 12, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("i32.lt_s", 0, 0, 0),
+                  wasShI("if", "empty", logo_tras_then, [])
+            ], []))
+            logo_loop = wat30AppendAll(logo_loop, wasDslEqLit(pool, rt0, 14, "CMD_GIRAR"))
+            logo_loop = stdListPushBack(logo_loop, wasShI("if", "empty", [
+                  wasShI("local.get", 12, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("i32.lt_s", 0, 0, 0),
+                  wasShI("if", "empty", logo_girar_then, [])
+            ], []))
+            logo_loop = wat30AppendAll(logo_loop, [
+                  wasShI("local.get", 12, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 12, 0, 0),
+                  wasShI("br", 0, 0, 0)
+            ])
+            mut as list of data: ei_logo = wat30AppendAll([
+                  wasShI("i64.const", 0, 0, 0), wasShI("local.set", 20, 0, 0),
+                  wasShI("i64.const", 0, 0, 0), wasShI("local.set", 21, 0, 0),
+                  wasShI("i64.const", 0, 0, 0), wasShI("local.set", 18, 0, 0),
+                  wasShI("i64.const", 1, 0, 0), wasShI("local.set", 19, 0, 0),
+                  wasShI("i64.const", 0, 0, 0), wasShI("local.set", 22, 0, 0),
+                  wasShI("i32.const", 0, 0, 0), wasShI("local.set", 12, 0, 0),
+                  wasShI("block", "empty", [
+                        wasShI("loop", "empty", logo_loop, 0)
+                  ], 0)
+            ], wat30AppendAll([
+                  wasShI("local.get", 3, 0, 0)
+            ], wat30AppendAll(wasShMkStr(pool, rt0, "x"), [
+                  wasShI("local.get", 20, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("call", fn_map_set, 0, 0),
+                  wasShI("local.get", 3, 0, 0)
+            ])))
+            ei_logo = wat30AppendAll(ei_logo, wat30AppendAll(wasShMkStr(pool, rt0, "y"), [
+                  wasShI("local.get", 21, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("call", fn_map_set, 0, 0),
+                  wasShI("local.get", 3, 0, 0)
+            ]))
+            ei_logo = wat30AppendAll(ei_logo, wat30AppendAll(wasShMkStr(pool, rt0, "passos_totais"), [
+                  wasShI("local.get", 22, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("call", fn_map_set, 0, 0)
+            ]))
+            ei_logo = wat30AppendAll(ei_logo, wasDslSetLit(pool, rt0, 3, "direcao", "NORTE"))
+            ei_logo = wat30AppendAll(ei_logo, [
+                  wasShI("local.get", 18, 0, 0), wasShI("i64.const", 1, 0, 0), wasShI("i64.eq", 0, 0, 0),
+                  wasShI("if", "empty", wasDslSetLit(pool, rt0, 3, "direcao", "LESTE"), [
+                        wasShI("local.get", 18, 0, 0), wasShI("i64.const", -1, 0, 0), wasShI("i64.eq", 0, 0, 0),
+                        wasShI("if", "empty", wasDslSetLit(pool, rt0, 3, "direcao", "OESTE"), [
+                              wasShI("local.get", 19, 0, 0), wasShI("i64.const", -1, 0, 0), wasShI("i64.eq", 0, 0, 0),
+                              wasShI("if", "empty", wasDslSetLit(pool, rt0, 3, "direcao", "SUL"), [])
+                        ])
+                  ])
+            ])
+            ei_logo = wat30AppendAll(ei_logo, wasDslSetLit(pool, rt0, 3, "status", "ok"))
+            ei_logo = stdListPushBack(ei_logo, wasShI("local.get", 3, 0, 0))
+            ei_logo = stdListPushBack(ei_logo, wasShI("return", 0, 0, 0))
+
+            #L Asm inline evaluator branch (MNEMONIC)
+            mut as list of data: ei_asm_write = wat30AppendAll(wasDslGetToLoc(pool, rt0, 13, "tipo", 14), wat30AppendAll(wasDslGetToLoc(pool, rt0, 13, "valor", 15), wat30AppendAll(wasDslEqLit(pool, rt0, 14, "PLACEHOLDER"), [
+                  wasShI("if", "empty", [
+                        wasShI("local.get", 15, 0, 0), wasShI("i32.const", 9, 0, 0), wasShI("i32.add", 0, 0, 0),
+                        wasShI("local.get", 15, 0, 0), wasShI("i32.load", 0, 4, 2), wasShI("i32.const", 2, 0, 0), wasShI("i32.sub", 0, 0, 0),
+                        wasShI("call", fn_str_from_mem, 0, 0), wasShI("local.set", 11, 0, 0),
+                        wasShI("local.get", 3, 0, 0), wasShI("local.get", 11, 0, 0), wasShI("local.get", 10, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("call", fn_map_set, 0, 0)
+                  ], [
+                        wasShI("local.get", 17, 0, 0), wasShI("local.get", 15, 0, 0), wasShI("local.get", 10, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("call", fn_map_set, 0, 0)
+                  ])
+            ])))
+            mut as list of data: ei_asm_loop = wat30AppendAll([
+                  wasShI("local.get", 12, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("i32.ge_s", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                  wasShI("local.get", 6, 0, 0), wasShI("local.get", 12, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("i32.add", 0, 0, 0),
+                  wasShI("i32.load", 0, 0, 2), wasShI("local.set", 13, 0, 0)
+            ], wat30AppendAll(wasDslGetToLoc(pool, rt0, 13, "tipo", 14), wat30AppendAll(wasDslGetToLoc(pool, rt0, 13, "valor", 24), wat30AppendAll(wasDslEqLit(pool, rt0, 14, "MNEMONIC"), [
+                  wasShI("if", "empty", [
+                        wasShI("local.get", 12, 0, 0), wasShI("i32.const", 3, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("i32.lt_s", 0, 0, 0),
+                        wasShI("if", "empty", wat30AppendAll([
+                              wasShI("local.get", 6, 0, 0), wasShI("local.get", 12, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("i32.add", 0, 0, 0),
+                              wasShI("i32.load", 0, 0, 2), wasShI("local.set", 13, 0, 0),
+                              wasShI("local.get", 6, 0, 0), wasShI("local.get", 12, 0, 0), wasShI("i32.const", 3, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("i32.add", 0, 0, 0),
+                              wasShI("i32.load", 0, 0, 2), wasShI("local.set", 16, 0, 0),
+                              wasShI("local.get", 13, 0, 0), wasShI("local.get", 3, 0, 0), wasShI("local.get", 17, 0, 0), wasShI("call", fn_resolve_tok, 0, 0), wasShI("local.set", 22, 0, 0),
+                              wasShI("local.get", 16, 0, 0), wasShI("local.get", 3, 0, 0), wasShI("local.get", 17, 0, 0), wasShI("call", fn_resolve_tok, 0, 0), wasShI("local.set", 23, 0, 0)
+                        ], wat30AppendAll(wasDslEqLit(pool, rt0, 24, "mov"), wat30AppendAll([
+                              wasShI("if", "empty", [wasShI("local.get", 23, 0, 0), wasShI("local.set", 10, 0, 0)], wat30AppendAll(wasDslEqLit(pool, rt0, 24, "add"), [
+                                    wasShI("if", "empty", [wasShI("local.get", 22, 0, 0), wasShI("local.get", 23, 0, 0), wasShI("i64.add", 0, 0, 0), wasShI("local.set", 10, 0, 0)], wat30AppendAll(wasDslEqLit(pool, rt0, 24, "sub"), [
+                                          wasShI("if", "empty", [wasShI("local.get", 22, 0, 0), wasShI("local.get", 23, 0, 0), wasShI("i64.sub", 0, 0, 0), wasShI("local.set", 10, 0, 0)], wat30AppendAll(wasDslEqLit(pool, rt0, 24, "imul"), wat30AppendAll(wasDslEqLit(pool, rt0, 24, "mul"), [
+                                                wasShI("i32.or", 0, 0, 0),
+                                                wasShI("if", "empty", [wasShI("local.get", 22, 0, 0), wasShI("local.get", 23, 0, 0), wasShI("i64.mul", 0, 0, 0), wasShI("local.set", 10, 0, 0)], wat30AppendAll(wasDslEqLit(pool, rt0, 24, "xor"), [
+                                                      wasShI("if", "empty", [wasShI("local.get", 22, 0, 0), wasShI("local.get", 23, 0, 0), wasShI("i64.xor", 0, 0, 0), wasShI("local.set", 10, 0, 0)], [])
+                                                ]))
+                                          ])))
+                                    ]))
+                              ]))
+                        ], wat30AppendAll(ei_asm_write, [
+                              wasShI("local.get", 12, 0, 0), wasShI("i32.const", 3, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 12, 0, 0)
+                        ])))), [])
+                  ], []),
+                  wasShI("local.get", 12, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 12, 0, 0),
+                  wasShI("br", 0, 0, 0)
+            ]))))
+            mut as list of data: ei_asm = [
+                  wasShI("call", fn_map_new, 0, 0), wasShI("local.set", 17, 0, 0),
+                  wasShI("i64.const", 0, 0, 0), wasShI("local.set", 10, 0, 0),
+                  wasShI("i32.const", 0, 0, 0), wasShI("local.set", 12, 0, 0),
+                  wasShI("block", "empty", [wasShI("loop", "empty", ei_asm_loop, 0)], 0),
+                  wasShI("local.get", 3, 0, 0)
+            ]
+            ei_asm = wat30AppendAll(ei_asm, wat30AppendAll(wasShMkStr(pool, rt0, "resultado"), [
+                  wasShI("local.get", 10, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("call", fn_map_set, 0, 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("return", 0, 0, 0)
+            ]))
+
+            #L Rule branch (SE / se): scans OP_CMP between toks
+            mut as list of data: rule_cmp_do = [
+                  wasShI("local.get", 16, 0, 0), wasShI("local.get", 3, 0, 0), wasShI("i32.const", 0, 0, 0), wasShI("call", fn_resolve_tok, 0, 0), wasShI("local.set", 22, 0, 0),
+                  wasShI("local.get", 6, 0, 0), wasShI("local.get", 12, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("i32.add", 0, 0, 0),
+                  wasShI("i32.load", 0, 0, 2), wasShI("local.get", 3, 0, 0), wasShI("i32.const", 0, 0, 0), wasShI("call", fn_resolve_tok, 0, 0), wasShI("local.set", 23, 0, 0)
+            ]
+            rule_cmp_do = wat30AppendAll(rule_cmp_do, wat30AppendAll(wasDslEqLit(pool, rt0, 24, ">"), [
+                  wasShI("if", "empty", [wasShI("local.get", 22, 0, 0), wasShI("local.get", 23, 0, 0), wasShI("i64.gt_s", 0, 0, 0), wasShI("i64.extend_i32_s", 0, 0, 0), wasShI("local.set", 10, 0, 0)], [])
+            ]))
+            rule_cmp_do = wat30AppendAll(rule_cmp_do, wat30AppendAll(wasDslEqLit(pool, rt0, 24, ">="), [
+                  wasShI("if", "empty", [wasShI("local.get", 22, 0, 0), wasShI("local.get", 23, 0, 0), wasShI("i64.ge_s", 0, 0, 0), wasShI("i64.extend_i32_s", 0, 0, 0), wasShI("local.set", 10, 0, 0)], [])
+            ]))
+            rule_cmp_do = wat30AppendAll(rule_cmp_do, wat30AppendAll(wasDslEqLit(pool, rt0, 24, "<"), [
+                  wasShI("if", "empty", [wasShI("local.get", 22, 0, 0), wasShI("local.get", 23, 0, 0), wasShI("i64.lt_s", 0, 0, 0), wasShI("i64.extend_i32_s", 0, 0, 0), wasShI("local.set", 10, 0, 0)], [])
+            ]))
+            rule_cmp_do = wat30AppendAll(rule_cmp_do, wat30AppendAll(wasDslEqLit(pool, rt0, 24, "<="), [
+                  wasShI("if", "empty", [wasShI("local.get", 22, 0, 0), wasShI("local.get", 23, 0, 0), wasShI("i64.le_s", 0, 0, 0), wasShI("i64.extend_i32_s", 0, 0, 0), wasShI("local.set", 10, 0, 0)], [])
+            ]))
+            rule_cmp_do = wat30AppendAll(rule_cmp_do, wat30AppendAll(wasDslEqLit(pool, rt0, 24, "=="), [
+                  wasShI("if", "empty", [wasShI("local.get", 22, 0, 0), wasShI("local.get", 23, 0, 0), wasShI("i64.eq", 0, 0, 0), wasShI("i64.extend_i32_s", 0, 0, 0), wasShI("local.set", 10, 0, 0)], [])
+            ]))
+            rule_cmp_do = wat30AppendAll(rule_cmp_do, wat30AppendAll(wasDslEqLit(pool, rt0, 24, "!="), [
+                  wasShI("if", "empty", [wasShI("local.get", 22, 0, 0), wasShI("local.get", 23, 0, 0), wasShI("i64.ne", 0, 0, 0), wasShI("i64.extend_i32_s", 0, 0, 0), wasShI("local.set", 10, 0, 0)], [])
+            ]))
+            mut as list of data: rule_cmp_then = [
+                  wasShI("local.get", 6, 0, 0), wasShI("local.get", 12, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.sub", 0, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("i32.add", 0, 0, 0),
+                  wasShI("i32.load", 0, 0, 2), wasShI("local.set", 16, 0, 0)
+            ]
+            rule_cmp_then = wat30AppendAll(rule_cmp_then, wasDslGetToLoc(pool, rt0, 16, "valor", 25))
+            rule_cmp_then = wat30AppendAll(rule_cmp_then, [
+                  wasShI("local.get", 3, 0, 0), wasShI("local.get", 25, 0, 0), wasShI("call", fn_map_has, 0, 0),
+                  wasShI("if", "empty", rule_cmp_do, []),
+                  wasShI("br", 2, 0, 0)
+            ])
+            mut as list of data: rule_loop = [
+                  wasShI("local.get", 12, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("i32.ge_s", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                  wasShI("local.get", 6, 0, 0), wasShI("local.get", 12, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("i32.add", 0, 0, 0),
+                  wasShI("i32.load", 0, 0, 2), wasShI("local.set", 13, 0, 0)
+            ]
+            rule_loop = wat30AppendAll(rule_loop, wasDslGetToLoc(pool, rt0, 13, "tipo", 14))
+            rule_loop = wat30AppendAll(rule_loop, wasDslGetToLoc(pool, rt0, 13, "valor", 24))
+            rule_loop = wat30AppendAll(rule_loop, wasDslEqLit(pool, rt0, 14, "OP_CMP"))
+            rule_loop = wat30AppendAll(rule_loop, [
+                  wasShI("if", "empty", rule_cmp_then, []),
+                  wasShI("local.get", 12, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 12, 0, 0),
+                  wasShI("br", 0, 0, 0)
+            ])
+            mut as list of data: ei_rule = [
+                  wasShI("i64.const", 1, 0, 0), wasShI("local.set", 10, 0, 0),
+                  wasShI("i32.const", 1, 0, 0), wasShI("local.set", 12, 0, 0),
+                  wasShI("block", "empty", [
+                        wasShI("loop", "empty", rule_loop, 0)
+                  ], 0),
+                  wasShI("local.get", 10, 0, 0), wasShI("i64.const", 0, 0, 0), wasShI("i64.ne", 0, 0, 0),
+                  wasShI("if", "empty", wasDslSetLit(pool, rt0, 3, "status", "aprovado"), wasDslSetLit(pool, rt0, 3, "status", "rejeitado")),
+                  wasShI("local.get", 3, 0, 0), wasShI("return", 0, 0, 0)
+            ]
+
+            #L Calculator / Expr default branch
+            mut as list of data: ei_calc = [
+                  wasShI("i32.const", 4, 0, 0), wasShI("call", fn_alloc, 0, 0), wasShI("local.tee", 9, 0, 0),
+                  wasShI("i32.const", 0, 0, 0), wasShI("i32.store", 0, 0, 2),
+                  wasShI("i32.const", 0, 0, 0), wasShI("local.set", 11, 0, 0),
+                  wasShI("local.get", 5, 0, 0), wasShI("i32.const", 2, 0, 0), wasShI("i32.ge_s", 0, 0, 0),
+                  wasShI("if", "empty", wat30AppendAll([
+                        wasShI("local.get", 6, 0, 0), wasShI("i32.load", 0, 4, 2), wasShI("local.set", 16, 0, 0)
+                  ], wat30AppendAll(wasDslGetToLoc(pool, rt0, 16, "tipo", 14), wat30AppendAll(wasDslEqLit(pool, rt0, 14, "ASSIGN"), [
+                        wasShI("if", "empty", wat30AppendAll([
+                              wasShI("local.get", 9, 0, 0), wasShI("i32.const", 2, 0, 0), wasShI("i32.store", 0, 0, 2)
+                        ], wat30AppendAll(wasDslGetToLoc(pool, rt0, 7, "tipo", 14), wat30AppendAll(wasDslGetToLoc(pool, rt0, 7, "valor", 15), wat30AppendAll(wasDslEqLit(pool, rt0, 14, "PLACEHOLDER"), [
+                              wasShI("if", "empty", [
+                                    wasShI("local.get", 15, 0, 0), wasShI("i32.const", 9, 0, 0), wasShI("i32.add", 0, 0, 0),
+                                    wasShI("local.get", 15, 0, 0), wasShI("i32.load", 0, 4, 2), wasShI("i32.const", 2, 0, 0), wasShI("i32.sub", 0, 0, 0),
+                                    wasShI("call", fn_str_from_mem, 0, 0), wasShI("local.set", 11, 0, 0)
+                              ], [
+                                    wasShI("local.get", 15, 0, 0), wasShI("local.set", 11, 0, 0)
+                              ])
+                        ])))), [])
+                  ]))), []),
+                  wasShI("local.get", 6, 0, 0), wasShI("local.get", 9, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("local.get", 3, 0, 0),
+                  wasShI("call", fn_ev_expr, 0, 0), wasShI("local.set", 10, 0, 0),
+                  wasShI("local.get", 11, 0, 0),
+                  wasShI("if", "empty", [
+                        wasShI("local.get", 3, 0, 0), wasShI("local.get", 11, 0, 0), wasShI("local.get", 10, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("call", fn_map_set, 0, 0)
+                  ], []),
+                  wasShI("local.get", 3, 0, 0)
+            ]
+            ei_calc = wat30AppendAll(ei_calc, wat30AppendAll(wasShMkStr(pool, rt0, "resultado"), [
+                  wasShI("local.get", 10, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("call", fn_map_set, 0, 0),
+                  wasShI("local.get", 3, 0, 0)
+            ]))
+
+            mut as list of data: ei_body = wat30AppendAll([
+                  wasShI("local.get", 2, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("if", "i32", [wasShI("call", fn_map_new, 0, 0)], [
+                        wasShI("local.get", 2, 0, 0), wasShI("i32.load", 0, 0, 2), wasShI("i32.const", 5, 0, 0), wasShI("i32.eq", 0, 0, 0),
+                        wasShI("if", "i32", [wasShI("local.get", 2, 0, 0)], [wasShI("call", fn_map_new, 0, 0)])
+                  ]),
+                  wasShI("local.set", 3, 0, 0),
+                  wasShI("i32.const", 0, 0, 0), wasShI("local.get", 1, 0, 0), wasShI("call", fn_tok_list, 0, 0), wasShI("local.set", 4, 0, 0),
+                  wasShI("local.get", 4, 0, 0), wasShI("i32.load", 0, 4, 2), wasShI("local.tee", 5, 0, 0),
+                  wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("local.get", 3, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 4, 0, 0), wasShI("i32.load", 0, 12, 2), wasShI("local.tee", 6, 0, 0),
+                  wasShI("i32.load", 0, 0, 2), wasShI("local.set", 7, 0, 0)
+            ], wat30AppendAll(wasDslGetToLoc(pool, rt0, 7, "tipo", 8), wat30AppendAll(wasDslEqLit(pool, rt0, 8, "CMD_FRENTE"), wat30AppendAll(wasDslEqLit(pool, rt0, 8, "CMD_TRAS"), wat30AppendAll(wasDslEqLit(pool, rt0, 8, "CMD_GIRAR"), [
+                  wasShI("i32.or", 0, 0, 0), wasShI("i32.or", 0, 0, 0),
+                  wasShI("if", "empty", ei_logo, [])
+            ])))))
+            ei_body = wat30AppendAll(ei_body, wat30AppendAll(wasDslEqLit(pool, rt0, 8, "MNEMONIC"), [
+                  wasShI("if", "empty", ei_asm, [])
+            ]))
+            ei_body = wat30AppendAll(ei_body, wat30AppendAll(wasDslEqLit(pool, rt0, 8, "SE"), [
+                  wasShI("if", "empty", ei_rule, [])
+            ]))
+            ei_body = wat30AppendAll(ei_body, ei_calc)
+            cur = wasShAddFn(cur, "fn_stdDslExecuteInline", "flux_std_dsl_execute_inline", ["i32", "i32", "i32"], ["$parser", "$code", "$ctx"], ["i32"], [
+                  wasShLoc("$ctx_map", "i32"), wasShLoc("$toks", "i32"), wasShLoc("$n", "i32"), wasShLoc("$dp", "i32"),
+                  wasShLoc("$t0", "i32"), wasShLoc("$ty0", "i32"), wasShLoc("$posp", "i32"), wasShLoc("$res", "i64"),
+                  wasShLoc("$lhs_k", "i32"), wasShLoc("$i", "i32"), wasShLoc("$tk", "i32"), wasShLoc("$tty", "i32"),
+                  wasShLoc("$tv", "i32"), wasShLoc("$tk2", "i32"), wasShLoc("$regs", "i32"), wasShLoc("$dx", "i64"),
+                  wasShLoc("$dy", "i64"), wasShLoc("$px", "i64"), wasShLoc("$py", "i64"), wasShLoc("$steps", "i64"),
+                  wasShLoc("$amt", "i64"), wasShLoc("$op_s", "i32"), wasShLoc("$v2s", "i32")
+            ], ei_body)
+
+            #L (n) stdDslGetAsmEngine(arch: i32) -> i32
+            mut as list of data: gae_body = [wasShI("call", fn_map_new, 0, 0), wasShI("local.set", 1, 0, 0)]
+            gae_body = wat30AppendAll(gae_body, wasDslSetLoc(pool, rt0, 1, "arch", 0))
+            gae_body = wat30AppendAll(gae_body, wasDslSetI64(pool, rt0, 1, "bits", 64))
+            gae_body = stdListPushBack(gae_body, wasShI("local.get", 1, 0, 0))
+            cur = wasShAddFn(cur, "fn_stdDslGetAsmEngine", "flux_std_dsl_get_asm_engine", ["i32"], ["$arch"], ["i32"], [wasShLoc("$m", "i32")], gae_body)
+
+            #L (o) stdDslAsmGetRegisterMap(engine: i32) -> i32
+            mut as list of data: grm_body = [wasShI("call", fn_map_new, 0, 0), wasShI("local.set", 1, 0, 0)]
+            mut as list of data: gprs = ["rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi", "rdi"]
+            mut as int64: gi = 1
+            infinite {
+                  route {
+                        gi > stdCollectionLength(gprs) ==> { break }
+                        _ ==> {
+                              grm_body = wat30AppendAll(grm_body, [wasShI("call", fn_map_new, 0, 0), wasShI("local.set", 2, 0, 0)])
+                              grm_body = wat30AppendAll(grm_body, wasDslSetI64(pool, rt0, 2, "id_humano", gi))
+                              grm_body = wat30AppendAll(grm_body, wasDslSetI64(pool, rt0, 2, "id_hardware", gi - 1))
+                              grm_body = wat30AppendAll(grm_body, wasDslSetI64(pool, rt0, 2, "bits", 64))
+                              grm_body = wat30AppendAll(grm_body, wasDslSetLoc(pool, rt0, 1, "" + gprs[gi], 2))
+                              gi = gi + 1
+                        }
+                  }
+            }
+            grm_body = stdListPushBack(grm_body, wasShI("local.get", 1, 0, 0))
+            cur = wasShAddFn(cur, "fn_stdDslAsmGetRegisterMap", "flux_std_dsl_asm_reg_map", ["i32"], ["$eng"], ["i32"], [
+                  wasShLoc("$m", "i32"), wasShLoc("$inf", "i32")
+            ], grm_body)
+
+            #L (p) stdDslAsmValidateRegisters(engine: i32, regs: i32) -> i32
+            mut as list of data: vr_body = [
+                  wasShI("local.get", 1, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i32.const", 1, 0, 0), wasShI("call", fn_box_bool, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 1, 0, 0), wasShI("i32.load", 0, 4, 2), wasShI("local.set", 2, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("i32.load", 0, 12, 2), wasShI("local.set", 3, 0, 0),
+                  wasShI("i32.const", 0, 0, 0), wasShI("local.set", 4, 0, 0),
+                  wasShI("block", "empty", [
+                        wasShI("loop", "empty", [
+                              wasShI("local.get", 4, 0, 0), wasShI("local.get", 2, 0, 0), wasShI("i32.ge_s", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                              wasShI("local.get", 3, 0, 0), wasShI("local.get", 4, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("i32.add", 0, 0, 0),
+                              wasShI("i32.load", 0, 0, 2), wasShI("call", fn_ensure_str, 0, 0),
+                              wasShI("call", fn_reg_valid, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                              wasShI("if", "empty", [wasShI("i32.const", 0, 0, 0), wasShI("call", fn_box_bool, 0, 0), wasShI("return", 0, 0, 0)], []),
+                              wasShI("local.get", 4, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 4, 0, 0),
+                              wasShI("br", 0, 0, 0)
+                        ], 0)
+                  ], 0),
+                  wasShI("i32.const", 1, 0, 0), wasShI("call", fn_box_bool, 0, 0)
+            ]
+            cur = wasShAddFn(cur, "fn_stdDslAsmValidateRegisters", "flux_std_dsl_asm_validate_regs", ["i32", "i32"], ["$eng", "$regs"], ["i32"], [
+                  wasShLoc("$n", "i32"), wasShLoc("$dp", "i32"), wasShLoc("$i", "i32")
+            ], vr_body)
+
+            #L (q) stdDslAsmAssemble(engine: i32, asm_code: i32) -> i32
+            #L Real x86-64 encoder: mov/add/sub/xor r64,r64; rdtsc; nop; ret
+            #L params: 0=$eng, 1=$code
+            #L locs: 2=$toks, 3=$n, 4=$dp, 5=$i, 6=$out, 7=$tk, 8=$ty, 9=$val, 10=$opc, 11=$dst_hw, 12=$src_hw, 13=$tk2
+            mut as list of data: aa_emit_binop = [
+                  wasShI("local.get", 6, 0, 0), wasShI("i64.const", 72, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("call", fn_list_push, 0, 0), wasShI("local.set", 6, 0, 0),
+                  wasShI("local.get", 6, 0, 0), wasShI("local.get", 10, 0, 0), wasShI("i64.extend_i32_s", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("call", fn_list_push, 0, 0), wasShI("local.set", 6, 0, 0),
+                  wasShI("local.get", 6, 0, 0),
+                  wasShI("i32.const", 192, 0, 0),
+                  wasShI("local.get", 12, 0, 0), wasShI("i32.const", 3, 0, 0), wasShI("i32.shl", 0, 0, 0), wasShI("i32.or", 0, 0, 0),
+                  wasShI("local.get", 11, 0, 0), wasShI("i32.or", 0, 0, 0),
+                  wasShI("i64.extend_i32_s", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("call", fn_list_push, 0, 0), wasShI("local.set", 6, 0, 0),
+                  wasShI("local.get", 5, 0, 0), wasShI("i32.const", 3, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 5, 0, 0)
+            ]
+            mut as list of data: aa_reg_pair = wat30AppendAll([
+                  wasShI("local.get", 5, 0, 0), wasShI("i32.const", 3, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.get", 3, 0, 0), wasShI("i32.lt_s", 0, 0, 0),
+                  wasShI("if", "empty", wat30AppendAll([
+                        wasShI("local.get", 4, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("i32.add", 0, 0, 0),
+                        wasShI("i32.load", 0, 0, 2), wasShI("local.set", 13, 0, 0)
+                  ], wat30AppendAll(wasDslGetToLoc(pool, rt0, 13, "valor", 9), wat30AppendAll([
+                        wasShI("local.get", 9, 0, 0), wasShI("call", fn_reg_hw, 0, 0), wasShI("local.set", 11, 0, 0),
+                        wasShI("local.get", 4, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("i32.const", 3, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("i32.add", 0, 0, 0),
+                        wasShI("i32.load", 0, 0, 2), wasShI("local.set", 13, 0, 0)
+                  ], wat30AppendAll(wasDslGetToLoc(pool, rt0, 13, "valor", 9), [
+                        wasShI("local.get", 9, 0, 0), wasShI("call", fn_reg_hw, 0, 0), wasShI("local.set", 12, 0, 0),
+                        wasShI("local.get", 11, 0, 0), wasShI("i32.const", 0, 0, 0), wasShI("i32.ge_s", 0, 0, 0),
+                        wasShI("local.get", 12, 0, 0), wasShI("i32.const", 0, 0, 0), wasShI("i32.ge_s", 0, 0, 0),
+                        wasShI("i32.and", 0, 0, 0),
+                        wasShI("if", "empty", aa_emit_binop, [])
+                  ])))), [])
+            ], [])
+            mut as list of data: aa_loop = wat30AppendAll([
+                  wasShI("local.get", 5, 0, 0), wasShI("local.get", 3, 0, 0), wasShI("i32.ge_s", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                  wasShI("local.get", 4, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("i32.add", 0, 0, 0),
+                  wasShI("i32.load", 0, 0, 2), wasShI("local.set", 7, 0, 0)
+            ], wat30AppendAll(wasDslGetToLoc(pool, rt0, 7, "valor", 9), wat30AppendAll(wasDslEqLit(pool, rt0, 9, "rdtsc"), [
+                  wasShI("if", "empty", [
+                        wasShI("local.get", 6, 0, 0), wasShI("i64.const", 15, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("call", fn_list_push, 0, 0), wasShI("local.set", 6, 0, 0),
+                        wasShI("local.get", 6, 0, 0), wasShI("i64.const", 49, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("call", fn_list_push, 0, 0), wasShI("local.set", 6, 0, 0)
+                  ], wat30AppendAll(wasDslEqLit(pool, rt0, 9, "nop"), [
+                        wasShI("if", "empty", [
+                              wasShI("local.get", 6, 0, 0), wasShI("i64.const", 144, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("call", fn_list_push, 0, 0), wasShI("local.set", 6, 0, 0)
+                        ], wat30AppendAll(wasDslEqLit(pool, rt0, 9, "ret"), [
+                              wasShI("if", "empty", [
+                                    wasShI("local.get", 6, 0, 0), wasShI("i64.const", 195, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("call", fn_list_push, 0, 0), wasShI("local.set", 6, 0, 0)
+                              ], wat30AppendAll(wasDslEqLit(pool, rt0, 9, "mov"), [
+                                    wasShI("if", "empty", wat30AppendAll([wasShI("i32.const", 137, 0, 0), wasShI("local.set", 10, 0, 0)], aa_reg_pair), wat30AppendAll(wasDslEqLit(pool, rt0, 9, "add"), [
+                                          wasShI("if", "empty", wat30AppendAll([wasShI("i32.const", 1, 0, 0), wasShI("local.set", 10, 0, 0)], aa_reg_pair), wat30AppendAll(wasDslEqLit(pool, rt0, 9, "sub"), [
+                                                wasShI("if", "empty", wat30AppendAll([wasShI("i32.const", 41, 0, 0), wasShI("local.set", 10, 0, 0)], aa_reg_pair), wat30AppendAll(wasDslEqLit(pool, rt0, 9, "xor"), [
+                                                      wasShI("if", "empty", wat30AppendAll([wasShI("i32.const", 49, 0, 0), wasShI("local.set", 10, 0, 0)], aa_reg_pair), [])
+                                                ]))
+                                          ]))
+                                    ]))
+                              ]))
+                        ]))
+                  ])),
+                  wasShI("local.get", 5, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 5, 0, 0),
+                  wasShI("br", 0, 0, 0)
+            ])))
+            cur = wasShAddFn(cur, "fn_stdDslAsmAssemble", "flux_std_dsl_asm_assemble", ["i32", "i32"], ["$eng", "$code"], ["i32"], [
+                  wasShLoc("$toks", "i32"), wasShLoc("$n", "i32"), wasShLoc("$dp", "i32"), wasShLoc("$i", "i32"),
+                  wasShLoc("$out", "i32"), wasShLoc("$tk", "i32"), wasShLoc("$ty", "i32"), wasShLoc("$val", "i32"),
+                  wasShLoc("$opc", "i32"), wasShLoc("$dhw", "i32"), wasShLoc("$shw", "i32"), wasShLoc("$tk2", "i32")
+            ], [
+                  wasShI("i32.const", 0, 0, 0), wasShI("local.get", 1, 0, 0), wasShI("call", fn_tok_list, 0, 0), wasShI("local.set", 2, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("i32.load", 0, 4, 2), wasShI("local.set", 3, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("i32.load", 0, 12, 2), wasShI("local.set", 4, 0, 0),
+                  wasShI("i32.const", 0, 0, 0), wasShI("local.set", 5, 0, 0),
+                  wasShI("call", fn_list_new, 0, 0), wasShI("local.set", 6, 0, 0),
+                  wasShI("block", "empty", [wasShI("loop", "empty", aa_loop, 0)], 0),
+                  wasShI("local.get", 6, 0, 0)
+            ])
+
+            #L (r) stdDslAsmDisassemble(engine: i32, machine_code: i32) -> i32
+            #L Decodes [0x48, opc, ModRM], [0x0F, 0x31], [0x90], [0xC3]
+            mut as list of data: hrn_body = [
+                  wasShI("local.get", 0, 0, 0), wasShI("i32.const", 0, 0, 0), wasShI("i32.eq", 0, 0, 0), wasShI("if", "empty", wasShMkStrRet(pool, rt0, "rax"), []),
+                  wasShI("local.get", 0, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.eq", 0, 0, 0), wasShI("if", "empty", wasShMkStrRet(pool, rt0, "rcx"), []),
+                  wasShI("local.get", 0, 0, 0), wasShI("i32.const", 2, 0, 0), wasShI("i32.eq", 0, 0, 0), wasShI("if", "empty", wasShMkStrRet(pool, rt0, "rdx"), []),
+                  wasShI("local.get", 0, 0, 0), wasShI("i32.const", 3, 0, 0), wasShI("i32.eq", 0, 0, 0), wasShI("if", "empty", wasShMkStrRet(pool, rt0, "rbx"), []),
+                  wasShI("local.get", 0, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("i32.eq", 0, 0, 0), wasShI("if", "empty", wasShMkStrRet(pool, rt0, "rsp"), []),
+                  wasShI("local.get", 0, 0, 0), wasShI("i32.const", 5, 0, 0), wasShI("i32.eq", 0, 0, 0), wasShI("if", "empty", wasShMkStrRet(pool, rt0, "rbp"), []),
+                  wasShI("local.get", 0, 0, 0), wasShI("i32.const", 6, 0, 0), wasShI("i32.eq", 0, 0, 0), wasShI("if", "empty", wasShMkStrRet(pool, rt0, "rsi"), [])
+            ]
+            hrn_body = wat30AppendAll(hrn_body, wasShMkStr(pool, rt0, "rdi"))
+            cur = wasShAddFn(cur, "fn_dsl_hw_reg_name", "flux_dsl_hw_reg_name", ["i32"], ["$id"], ["i32"], [], hrn_body)
+            mut as int64: fn_hw_name = cur["rt"]["fn_dsl_hw_reg_name"] as int64
+
+            #L Disassemble params: 0=$eng, 1=$mc; locs: 2=$n, 3=$dp, 4=$i, 5=$out, 6=$b0, 7=$b1, 8=$b2, 9=$line, 10=$mn
+            mut as list of data: dis_append = [
+                  wasShI("local.get", 5, 0, 0), wasShI("i32.load", 0, 4, 2), wasShI("i32.const", 0, 0, 0), wasShI("i32.gt_s", 0, 0, 0),
+                  wasShI("if", "empty", wat30AppendAll([wasShI("local.get", 5, 0, 0)], wat30AppendAll(wasShMkStr(pool, rt0, "\n"), [wasShI("call", fn_str_concat, 0, 0), wasShI("local.set", 5, 0, 0)])), []),
+                  wasShI("local.get", 5, 0, 0), wasShI("local.get", 9, 0, 0), wasShI("call", fn_str_concat, 0, 0), wasShI("local.set", 5, 0, 0)
+            ]
+            mut as list of data: dis_mov_then = [
+                  wasShI("local.get", 3, 0, 0), wasShI("local.get", 4, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("i32.add", 0, 0, 0),
+                  wasShI("i32.load", 0, 0, 2), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0), wasShI("local.set", 7, 0, 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("local.get", 4, 0, 0), wasShI("i32.const", 2, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("i32.add", 0, 0, 0),
+                  wasShI("i32.load", 0, 0, 2), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0), wasShI("local.set", 8, 0, 0)
+            ]
+            dis_mov_then = wat30AppendAll(dis_mov_then, wasShMkStr(pool, rt0, "mov"))
+            dis_mov_then = wat30AppendAll(dis_mov_then, [
+                  wasShI("local.set", 10, 0, 0),
+                  wasShI("local.get", 7, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.eq", 0, 0, 0),
+                  wasShI("if", "empty", wat30AppendAll(wasShMkStr(pool, rt0, "add"), [wasShI("local.set", 10, 0, 0)]), [
+                        wasShI("local.get", 7, 0, 0), wasShI("i32.const", 41, 0, 0), wasShI("i32.eq", 0, 0, 0),
+                        wasShI("if", "empty", wat30AppendAll(wasShMkStr(pool, rt0, "sub"), [wasShI("local.set", 10, 0, 0)]), [
+                              wasShI("local.get", 7, 0, 0), wasShI("i32.const", 49, 0, 0), wasShI("i32.eq", 0, 0, 0),
+                              wasShI("if", "empty", wat30AppendAll(wasShMkStr(pool, rt0, "xor"), [wasShI("local.set", 10, 0, 0)]), [])
+                        ])
+                  ]),
+                  wasShI("local.get", 10, 0, 0)
+            ])
+            dis_mov_then = wat30AppendAll(dis_mov_then, wasShMkStr(pool, rt0, " "))
+            dis_mov_then = wat30AppendAll(dis_mov_then, [
+                  wasShI("local.get", 8, 0, 0), wasShI("i32.const", 7, 0, 0), wasShI("i32.and", 0, 0, 0), wasShI("call", fn_hw_name, 0, 0),
+                  wasShI("call", fn_str_concat3, 0, 0)
+            ])
+            dis_mov_then = wat30AppendAll(dis_mov_then, wasShMkStr(pool, rt0, ", "))
+            dis_mov_then = wat30AppendAll(dis_mov_then, [
+                  wasShI("local.get", 8, 0, 0), wasShI("i32.const", 3, 0, 0), wasShI("i32.shr_u", 0, 0, 0), wasShI("i32.const", 7, 0, 0), wasShI("i32.and", 0, 0, 0), wasShI("call", fn_hw_name, 0, 0),
+                  wasShI("call", fn_str_concat3, 0, 0), wasShI("local.set", 9, 0, 0)
+            ])
+            dis_mov_then = wat30AppendAll(dis_mov_then, dis_append)
+            dis_mov_then = wat30AppendAll(dis_mov_then, [
+                  wasShI("local.get", 4, 0, 0), wasShI("i32.const", 3, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 4, 0, 0),
+                  wasShI("br", 1, 0, 0)
+            ])
+
+            mut as list of data: dis_rdtsc_then = [
+                  wasShI("local.get", 3, 0, 0), wasShI("local.get", 4, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("i32.add", 0, 0, 0),
+                  wasShI("i32.load", 0, 0, 2), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0),
+                  wasShI("i32.const", 49, 0, 0), wasShI("i32.eq", 0, 0, 0),
+                  wasShI("if", "empty", wat30AppendAll(wasShMkStr(pool, rt0, "rdtsc"), wat30AppendAll([wasShI("local.set", 9, 0, 0)], wat30AppendAll(wat30AppendAll([], dis_append), [
+                        wasShI("local.get", 4, 0, 0), wasShI("i32.const", 2, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 4, 0, 0),
+                        wasShI("br", 2, 0, 0)
+                  ]))), [])
+            ]
+
+            mut as list of data: dis_loop = [
+                  wasShI("local.get", 4, 0, 0), wasShI("local.get", 2, 0, 0), wasShI("i32.ge_s", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("local.get", 4, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("i32.add", 0, 0, 0),
+                  wasShI("i32.load", 0, 0, 2), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0), wasShI("local.set", 6, 0, 0),
+                  wasShI("local.get", 6, 0, 0), wasShI("i32.const", 72, 0, 0), wasShI("i32.eq", 0, 0, 0),
+                  wasShI("local.get", 4, 0, 0), wasShI("i32.const", 2, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.get", 2, 0, 0), wasShI("i32.lt_s", 0, 0, 0),
+                  wasShI("i32.and", 0, 0, 0),
+                  wasShI("if", "empty", dis_mov_then, []),
+                  wasShI("local.get", 6, 0, 0), wasShI("i32.const", 15, 0, 0), wasShI("i32.eq", 0, 0, 0),
+                  wasShI("local.get", 4, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.get", 2, 0, 0), wasShI("i32.lt_s", 0, 0, 0),
+                  wasShI("i32.and", 0, 0, 0),
+                  wasShI("if", "empty", dis_rdtsc_then, []),
+                  wasShI("local.get", 6, 0, 0), wasShI("i32.const", 144, 0, 0), wasShI("i32.eq", 0, 0, 0),
+                  wasShI("if", "empty", wat30AppendAll(wasShMkStr(pool, rt0, "nop"), wat30AppendAll([wasShI("local.set", 9, 0, 0)], dis_append)), []),
+                  wasShI("local.get", 6, 0, 0), wasShI("i32.const", 195, 0, 0), wasShI("i32.eq", 0, 0, 0),
+                  wasShI("if", "empty", wat30AppendAll(wasShMkStr(pool, rt0, "ret"), wat30AppendAll([wasShI("local.set", 9, 0, 0)], dis_append)), []),
+                  wasShI("local.get", 4, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 4, 0, 0),
+                  wasShI("br", 0, 0, 0)
+            ]
+            cur = wasShAddFn(cur, "fn_stdDslAsmDisassemble", "flux_std_dsl_asm_disassemble", ["i32", "i32"], ["$eng", "$mc"], ["i32"], [
+                  wasShLoc("$n", "i32"), wasShLoc("$dp", "i32"), wasShLoc("$i", "i32"), wasShLoc("$out", "i32"),
+                  wasShLoc("$b0", "i32"), wasShLoc("$b1", "i32"), wasShLoc("$b2", "i32"), wasShLoc("$line", "i32"),
+                  wasShLoc("$mn", "i32")
+            ], wat30AppendAll(wasShMkStr(pool, rt0, ""), [
+                  wasShI("local.set", 5, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("local.get", 5, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 1, 0, 0), wasShI("i32.load", 0, 4, 2), wasShI("local.set", 2, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("i32.load", 0, 12, 2), wasShI("local.set", 3, 0, 0),
+                  wasShI("i32.const", 0, 0, 0), wasShI("local.set", 4, 0, 0),
+                  wasShI("block", "empty", [wasShI("loop", "empty", dis_loop, 0)], 0),
+                  wasShI("local.get", 5, 0, 0)
+            ]))
+
+            #L (s-u) stdDslSetTimeout / SetInstructionLimit / SetMemoryLimit
+            mut as list of data: sb_specs = [
+                  ["fn_stdDslSetTimeout", "flux_std_dsl_set_timeout", "timeout", 0],
+                  ["fn_stdDslSetInstructionLimit", "flux_std_dsl_set_instr_limit", "instr_limit", 8],
+                  ["fn_stdDslSetMemoryLimit", "flux_std_dsl_set_mem_limit", "mem_limit", 16]
+            ]
+            mut as int64: sbi = 1
+            infinite {
+                  route {
+                        sbi > stdCollectionLength(sb_specs) ==> { break }
+                        _ ==> {
+                              mut as list of data: sbs = sb_specs[sbi]
+                              mut as string: rt_k = "" + sbs[1]
+                              mut as string: fn_nm = "" + sbs[2]
+                              mut as string: map_k = "" + sbs[3]
+                              mut as int64: mem_off = sbs[4] as int64
+                              mut as list of data: sb_body = [
+                                    wasShI("i32.const", cfg_ptr + mem_off, 0, 0),
+                                    wasShI("local.get", 1, 0, 0), wasShI("call", fn_unbox_i64, 0, 0),
+                                    wasShI("i64.store", 0, 0, 3),
+                                    wasShI("local.get", 0, 0, 0), wasShI("i32.eqz", 0, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                                    wasShI("local.get", 0, 0, 0), wasShI("i32.load", 0, 0, 2), wasShI("i32.const", 5, 0, 0), wasShI("i32.eq", 0, 0, 0),
+                                    wasShI("i32.and", 0, 0, 0),
+                                    wasShI("if", "empty", wasDslSetLoc(pool, rt0, 0, map_k, 1), []),
+                                    wasShI("i32.const", 1, 0, 0), wasShI("call", fn_box_bool, 0, 0)
+                              ]
+                              cur = wasShAddFn(cur, rt_k, fn_nm, ["i32", "i32"], ["$eng", "$val"], ["i32"], [], sb_body)
+                              sbi = sbi + 1
+                        }
+                  }
+            }
+
+            emit(nice, cur, "ok")
+      }
+}

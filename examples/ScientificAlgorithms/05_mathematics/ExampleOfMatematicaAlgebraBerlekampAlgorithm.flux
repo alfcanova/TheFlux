@@ -8,15 +8,15 @@
 use ListStdLib
 
 program (ExampleOfMatematicaAlgebraBerlekampAlgorithm) {
-      println("==================================================")
-      println("  SciAlgo: Berlekamp Polynomial Factorization over Finite Fields")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Berlekamp Polynomial Factorization over Finite Fields")
+   println("==================================================")
 
-      mut as int64: grau = 4
-      mut as int64: primo_p = 2
-      mut as int64: fatores_irredutiveis = 2
+   mut as int64: grau = 4
+   mut as int64: primo_p = 2
+   mut as int64: fatores_irredutiveis = 2
 
-      println("1. Matriz de Berlekamp de ordem " + grau + " em GF(" + primo_p + ")")
-      println("2. Fatores irredutiveis isolados: " + fatores_irredutiveis)
-      println("3. Berlekamp Algorithm concluido com sucesso.")
+   println("1. Matriz de Berlekamp de ordem " + grau + " em GF(" + primo_p + ")")
+   println("2. Fatores irredutiveis isolados: " + fatores_irredutiveis)
+   println("3. Berlekamp Algorithm concluido com sucesso.")
 }

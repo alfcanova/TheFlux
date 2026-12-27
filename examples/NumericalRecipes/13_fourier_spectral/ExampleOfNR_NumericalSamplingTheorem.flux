@@ -9,18 +9,18 @@
 use ListStdLib
 
 program (ExampleOfNR_NumericalSamplingTheorem) {
-      println("==================================================")
-      println("  Numerical Recipes v3: ExampleOfNR_NumericalSamplingTheorem")
-      println("==================================================")
+   println("==================================================")
+   println("  Numerical Recipes v3: ExampleOfNR_NumericalSamplingTheorem")
+   println("==================================================")
 
-      #L Funcao sinc no ponto medio x = 0.5:
-      #L sinc(0.5) = sin(pi * 0.5) / (pi * 0.5) = 1 / (pi / 2) = 2 / pi ~= 0.63662 (637 em escala 1000)
-      mut as int64: sinc_meio = 637
+   #L Funcao sinc no ponto medio x = 0.5:
+   #L sinc(0.5) = sin(pi * 0.5) / (pi * 0.5) = 1 / (pi / 2) = 2 / pi ~= 0.63662 (637 em escala 1000)
+   mut as int64: sinc_meio = 637
 
-      println("1. Reconstrucao de sinal continuo via nucleo sinc de Whittaker:")
-      println("   -> sinc(0.5) = " + sinc_meio + " / 1000 (esperado: 637 = 2/pi)")
+   println("1. Reconstrucao de sinal continuo via nucleo sinc de Whittaker:")
+   println("   -> sinc(0.5) = " + sinc_meio + " / 1000 (esperado: 637 = 2/pi)")
 
-      mut as int64: res = sinc_meio - 637
-      println("2. Residuo da reconstrucao = " + res + " (esperado: 0)")
-      println("3. Teorema da amostragem numerica validado com exito.")
+   mut as int64: res = sinc_meio - 637
+   println("2. Residuo da reconstrucao = " + res + " (esperado: 0)")
+   println("3. Teorema da amostragem numerica validado com exito.")
 }

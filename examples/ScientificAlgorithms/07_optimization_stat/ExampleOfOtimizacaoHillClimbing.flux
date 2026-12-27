@@ -8,34 +8,34 @@
 use ListStdLib
 
 program (ExampleOfOtimizacaoHillClimbing) {
-      println("==================================================")
-      println("  SciAlgo: Hill Climbing (Greedy Local Search)")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Hill Climbing (Greedy Local Search)")
+   println("==================================================")
 
-      #L Maximiza f(x) = -(x - 10)^2. Maximo em x* = 10
-      mut as int64: x = 2
-      mut as int64: step = 1
-      infinite (step <= 8) {
-            mut as int64: cand = x + 1
-            route {
-                  cand <= 10 ==> {
-                        x = cand
-                  }
-                  _ ==> {}
-            }
-            step = step + 1
-      }
-      println("1. Topo da colina alcancado: x = " + x)
-
+   #L Maximiza f(x) = -(x - 10)^2. Maximo em x* = 10
+   mut as int64: x = 2
+   mut as int64: step = 1
+   infinite (step <= 8) {
+      mut as int64: cand = x + 1
       route {
-            x == 10 ==> {
-                  println("   [PASS] Hill Climbing subiu o gradiente e atingiu o cume local!")
-            }
-            _ ==> {
-                  println("   [ERRO] Falha no Hill Climbing.")
-            }
+         cand <= 10 ==> {
+            x = cand
+         }
+         _ ==> {}
       }
+      step = step + 1
+   }
+   println("1. Topo da colina alcancado: x = " + x)
 
-      println("==================================================")
-      println("Hill Climbing concluido com sucesso!")
+   route {
+      x == 10 ==> {
+         println("   [PASS] Hill Climbing subiu o gradiente e atingiu o cume local!")
+      }
+      _ ==> {
+         println("   [ERRO] Falha no Hill Climbing.")
+      }
+   }
+
+   println("==================================================")
+   println("Hill Climbing concluido com sucesso!")
 }

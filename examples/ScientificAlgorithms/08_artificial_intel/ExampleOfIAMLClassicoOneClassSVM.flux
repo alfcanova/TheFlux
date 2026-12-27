@@ -7,15 +7,15 @@
 use ListStdLib
 
 program (ExampleOfIAMLClassicoOneClassSVM) {
-      println("=== Algoritmo: One-Class SVM ===")
-      mut as int64: distanceToOrigin = 85
-      mut as int64: rhoThreshold = 60
-      mut as int64: isNovelty = 0
-      route {
-            distanceToOrigin < rhoThreshold ==> { isNovelty = 1 }
-            _ ==> {}
-      }
-      println("1. Distancia projetada no espaco de kernel: " + distanceToOrigin)
-      println("2. Deteccao de anomalia (1=Anomalo, 0=Inlier): " + isNovelty)
-      println("Teste concluido com sucesso.")
+   println("=== Algoritmo: One-Class SVM ===")
+   mut as int64: distanceToOrigin = 85
+   mut as int64: rhoThreshold = 60
+   mut as int64: isNovelty = 0
+   route {
+      distanceToOrigin < rhoThreshold ==> { isNovelty = 1 }
+      _ ==> {}
+   }
+   println("1. Distancia projetada no espaco de kernel: " + distanceToOrigin)
+   println("2. Deteccao de anomalia (1=Anomalo, 0=Inlier): " + isNovelty)
+   println("Teste concluido com sucesso.")
 }

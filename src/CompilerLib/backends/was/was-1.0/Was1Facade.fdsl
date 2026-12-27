@@ -1,0 +1,505 @@
+#L ==============================================================================
+#L TheFlux WebAssembly 1.0 Public SDK & Embedding API Facade
+#L Modulo: Was1Facade.fdsl (exposto via stdlib/Was1/Was1.fdsl)
+#L ==============================================================================
+
+contract (Was1FacadeContract) {
+      op was1EndsWithCi (as string: s, as string: suf_lower) as bool
+      op compileFluxToMod (as string: flux_path, as map: options) as map
+      op compileFile (as string: flux_path, as string: out_path, as map: options) as map
+      op assembleWatToHexWithOptions (as string: wat_src, as map: options) as map
+      op assembleWatToHex (as string: wat_src) as map
+      op assembleWatFileWithOptions (as string: wat_path, as string: wasm_path, as map: options) as map
+      op assembleWatFile (as string: wat_path, as string: wasm_path) as map
+      op disassembleHexToWatWithOptions (as string: wasm_hex, as map: options) as map
+      op disassembleHexToWat (as string: wasm_hex) as map
+      op disassembleFileWithOptions (as string: wasm_path, as string: wat_path, as map: options) as map
+      op disassembleFile (as string: wasm_path, as string: wat_path) as map
+      op validateFileWithProfile (as string: file_path, as bool: mvp_single_result) as map
+      op validateFile (as string: file_path) as map
+      op inspectFile (as string: file_path) as string
+      op runFile (as string: file_path, as map: options) as map
+      op roundtripFile (as string: file_path, as map: options) as map
+      op instantiateWatWithOptions (as string: wat_src, as map: options) as map
+      op instantiateWat (as string: wat_src) as map
+      op callExportI32 (as map: inst_store, as string: export_nm, as list of data: i32_args) as map
+      op callExportI64 (as map: inst_store, as string: export_nm, as list of data: i64_args) as map
+      op readGlobalI64 (as map: inst_store, as string: export_nm) as int64
+      op writeGlobalI64 (as map: inst_store, as string: export_nm, as int64: val) as map
+      op readMemI32 (as map: inst_store, as int64: addr) as int64
+}
+
+agent (Was1) impl Was1FacadeContract {
+      op was1EndsWithCi (as string: s, as string: suf_lower) as bool ==> {
+            mut as int64: slen = stdCollectionLength(s)
+            mut as int64: n = stdCollectionLength(suf_lower)
+            route {
+                  slen < n ==> { emit(nice, false, "ok") }
+                  _ ==> {
+                        mut as string: tail = ""
+                        mut as int64: i = slen - n + 1
+                        infinite {
+                              route {
+                                    i > slen ==> { break }
+                                    _ ==> {
+                                          mut as string: ch = s[i]
+                                          route {
+                                                ch >= "A" and ch <= "Z" ==> {
+                                                      route {
+                                                            ch == "F" ==> { ch = "f" }
+                                                            ch == "L" ==> { ch = "l" }
+                                                            ch == "U" ==> { ch = "u" }
+                                                            ch == "X" ==> { ch = "x" }
+                                                            ch == "D" ==> { ch = "d" }
+                                                            ch == "S" ==> { ch = "s" }
+                                                            ch == "W" ==> { ch = "w" }
+                                                            ch == "A" ==> { ch = "a" }
+                                                            ch == "T" ==> { ch = "t" }
+                                                            ch == "M" ==> { ch = "m" }
+                                                            _ ==> {}
+                                                      }
+                                                }
+                                                _ ==> {}
+                                          }
+                                          tail = tail + ch
+                                          i = i + 1
+                                    }
+                              }
+                        }
+                        emit(nice, tail == suf_lower, "ok")
+                  }
+            }
+      }
+
+      op compileFluxToMod (as string: flux_path, as map: options) as map ==> {
+            mut as map: res = map{}
+            mut as map: pr = CompilerLib::parseFile(flux_path)
+            route {
+                  pr["success"] != true ==> {
+                        res["success"] = false
+                        res["error"] = "Parse Error: " + ("" + pr["error"])
+                        emit(nice, res, "ok")
+                  }
+                  _ ==> {}
+            }
+            mut as map: arena = pr["arena"]
+            mut as int64: root_id = pr["root_id"] as int64
+            mut as map: sr = CompilerLib::semanticAnalyze(arena, root_id)
+            route {
+                  sr["success"] != true ==> {
+                        mut as list of data: serrs = sr["errors"]
+                        res["success"] = false
+                        route {
+                              stdCollectionLength(serrs) > 0 ==> { res["error"] = "" + serrs[1] }
+                              _ ==> { res["error"] = "Semantic error in " + flux_path }
+                        }
+                        emit(nice, res, "ok")
+                  }
+                  _ ==> {}
+            }
+            mut as map: fmir = CompilerLib::fmirBuildFromAst(arena, root_id)
+            mut as map: mod = CompilerLib::wat10BuildWas1Module(fmir, options)
+            res["success"] = true
+            res["module"] = mod
+            emit(nice, res, "ok")
+      }
+
+      op compileFile (as string: flux_path, as string: out_path, as map: options) as map ==> {
+            mut as map: res = map{}
+            mut as map: pr = CompilerLib::parseFile(flux_path)
+            route {
+                  pr["success"] != true ==> {
+                        res["success"] = false
+                        res["error"] = "Parse Error: " + ("" + pr["error"])
+                        emit(nice, res, "ok")
+                  }
+                  _ ==> {}
+            }
+            mut as map: arena = pr["arena"]
+            mut as int64: root_id = pr["root_id"] as int64
+            mut as map: sr = CompilerLib::semanticAnalyze(arena, root_id)
+            route {
+                  sr["success"] != true ==> {
+                        mut as list of data: serrs = sr["errors"]
+                        res["success"] = false
+                        route {
+                              stdCollectionLength(serrs) > 0 ==> { res["error"] = "" + serrs[1] }
+                              _ ==> { res["error"] = "Semantic error in " + flux_path }
+                        }
+                        emit(nice, res, "ok")
+                  }
+                  _ ==> {}
+            }
+            mut as map: fmir = CompilerLib::fmirBuildFromAst(arena, root_id)
+            mut as bool: emit_wat_only = (stdMapContainsKey(options, "wat_only") and options["wat_only"] == true)
+            mut as string: tgt = "was-1.0"
+            route { emit_wat_only ==> { tgt = "wat-1.0" } _ ==> {} }
+            mut as map: bopts = options
+            bopts["output"] = out_path
+            route { not stdMapContainsKey(bopts, "no_run") ==> { bopts["no_run"] = true } _ ==> {} }
+            mut as map: br = CompilerLib::backendCompile(fmir, tgt, bopts)
+            route {
+                  br["success"] != true ==> {
+                        mut as list of data: berrs = []
+                        route { stdMapContainsKey(br, "errors") ==> { berrs = br["errors"] } _ ==> {} }
+                        route {
+                              stdCollectionLength(berrs) > 0 ==> { br["error"] = "" + berrs[1] }
+                              not stdMapContainsKey(br, "error") ==> { br["error"] = "Compilation failed on " + tgt }
+                        }
+                  }
+                  _ ==> {}
+            }
+            emit(nice, br, "ok")
+      }
+
+      op assembleWatToHexWithOptions (as string: wat_src, as map: options) as map ==> {
+            mut as bool: mvp_prof = false
+            route { stdMapContainsKey(options, "mvp_single_result") and options["mvp_single_result"] == true ==> { mvp_prof = true } _ ==> {} }
+            mut as map: pr = CompilerLib::was1ParseWat(wat_src)
+            route {
+                  pr["success"] != true ==> { emit(nice, pr, "ok") }
+                  _ ==> {
+                        mut as map: mod = pr["module"]
+                        mut as map: vr = CompilerLib::was1ValidateModuleWithProfile(mod, mvp_prof)
+                        route {
+                              vr["valid"] != true ==> {
+                                    mut as list of data: errs = vr["errors"]
+                                    mut as map: bad = map{}
+                                    bad["success"] = false
+                                    route { stdCollectionLength(errs) > 0 ==> { bad["error"] = "" + errs[1] } _ ==> { bad["error"] = "Validation error" } }
+                                    emit(nice, bad, "ok")
+                              }
+                              _ ==> {
+                                    mut as map: res = map{}
+                                    res["success"] = true
+                                    res["hex"] = CompilerLib::was1EncodeModuleHex(mod)
+                                    res["module"] = mod
+                                    emit(nice, res, "ok")
+                              }
+                        }
+                  }
+            }
+      }
+
+      op assembleWatToHex (as string: wat_src) as map ==> {
+            emit(nice, Was1::assembleWatToHexWithOptions(wat_src, map{}), "ok")
+      }
+
+      op assembleWatFileWithOptions (as string: wat_path, as string: wasm_path, as map: options) as map ==> {
+            mut as string: src = stdIoReadFile(wat_path)
+            mut as map: ar = Was1::assembleWatToHexWithOptions(src, options)
+            route {
+                  ar["success"] != true ==> { emit(nice, ar, "ok") }
+                  _ ==> {
+                        stdIoWriteHexFile(wasm_path, "" + ar["hex"])
+                        mut as map: res = map{}
+                        res["success"] = stdIoFileExists(wasm_path)
+                        res["wasm_file"] = wasm_path
+                        emit(nice, res, "ok")
+                  }
+            }
+      }
+
+      op assembleWatFile (as string: wat_path, as string: wasm_path) as map ==> {
+            emit(nice, Was1::assembleWatFileWithOptions(wat_path, wasm_path, map{}), "ok")
+      }
+
+      op disassembleHexToWatWithOptions (as string: wasm_hex, as map: options) as map ==> {
+            mut as bool: mvp_prof = false
+            route { stdMapContainsKey(options, "mvp_single_result") and options["mvp_single_result"] == true ==> { mvp_prof = true } _ ==> {} }
+            mut as map: dec = CompilerLib::was1DecodeModuleHex(wasm_hex)
+            route {
+                  dec["success"] != true ==> { emit(nice, dec, "ok") }
+                  _ ==> {
+                        mut as map: mod = dec["module"]
+                        mut as map: vr = CompilerLib::was1ValidateModuleWithProfile(mod, mvp_prof)
+                        route {
+                              vr["valid"] != true ==> {
+                                    mut as list of data: errs = vr["errors"]
+                                    mut as map: bad = map{}
+                                    bad["success"] = false
+                                    route { stdCollectionLength(errs) > 0 ==> { bad["error"] = "" + errs[1] } _ ==> { bad["error"] = "Validation error" } }
+                                    emit(nice, bad, "ok")
+                              }
+                              _ ==> {
+                                    mut as map: res = map{}
+                                    res["success"] = true
+                                    res["wat"] = CompilerLib::was1PrintWat(mod)
+                                    emit(nice, res, "ok")
+                              }
+                        }
+                  }
+            }
+      }
+
+      op disassembleHexToWat (as string: wasm_hex) as map ==> {
+            emit(nice, Was1::disassembleHexToWatWithOptions(wasm_hex, map{}), "ok")
+      }
+
+      op disassembleFileWithOptions (as string: wasm_path, as string: wat_path, as map: options) as map ==> {
+            mut as string: hex = stdIoReadHexFile(wasm_path)
+            mut as map: dr = Was1::disassembleHexToWatWithOptions(hex, options)
+            route {
+                  dr["success"] != true ==> { emit(nice, dr, "ok") }
+                  _ ==> {
+                        stdIoWriteFile(wat_path, "" + dr["wat"])
+                        mut as map: res = map{}
+                        res["success"] = stdIoFileExists(wat_path)
+                        res["wat_file"] = wat_path
+                        emit(nice, res, "ok")
+                  }
+            }
+      }
+
+      op disassembleFile (as string: wasm_path, as string: wat_path) as map ==> {
+            emit(nice, Was1::disassembleFileWithOptions(wasm_path, wat_path, map{}), "ok")
+      }
+
+      op validateFileWithProfile (as string: file_path, as bool: mvp_single_result) as map ==> {
+            route {
+                  Was1::was1EndsWithCi(file_path, ".flux") or Was1::was1EndsWithCi(file_path, ".fdsl") ==> {
+                        mut as map: cr = Was1::compileFluxToMod(file_path, map{})
+                        route {
+                              cr["success"] != true ==> {
+                                    mut as map: r = map{}
+                                    r["valid"] = false
+                                    r["errors"] = [cr["error"]]
+                                    emit(nice, r, "ok")
+                              }
+                              _ ==> {
+                                    emit(nice, CompilerLib::was1ValidateModuleWithProfile(cr["module"], mvp_single_result), "ok")
+                              }
+                        }
+                  }
+                  Was1::was1EndsWithCi(file_path, ".wat") ==> {
+                        mut as map: pr = CompilerLib::was1ParseWat(stdIoReadFile(file_path))
+                        route {
+                              pr["success"] != true ==> {
+                                    mut as map: r = map{}
+                                    r["valid"] = false
+                                    r["errors"] = [pr["error"]]
+                                    emit(nice, r, "ok")
+                              }
+                              _ ==> {
+                                    emit(nice, CompilerLib::was1ValidateModuleWithProfile(pr["module"], mvp_single_result), "ok")
+                              }
+                        }
+                  }
+                  _ ==> {
+                        mut as map: dr = CompilerLib::was1DecodeModuleHex(stdIoReadHexFile(file_path))
+                        route {
+                              dr["success"] != true ==> {
+                                    mut as map: r = map{}
+                                    r["valid"] = false
+                                    r["errors"] = [dr["error"]]
+                                    emit(nice, r, "ok")
+                              }
+                              _ ==> {
+                                    emit(nice, CompilerLib::was1ValidateModuleWithProfile(dr["module"], mvp_single_result), "ok")
+                              }
+                        }
+                  }
+            }
+      }
+
+      op validateFile (as string: file_path) as map ==> {
+            emit(nice, Was1::validateFileWithProfile(file_path, false), "ok")
+      }
+
+      op inspectFile (as string: file_path) as string ==> {
+            route {
+                  Was1::was1EndsWithCi(file_path, ".flux") or Was1::was1EndsWithCi(file_path, ".fdsl") ==> {
+                        mut as map: cr = Was1::compileFluxToMod(file_path, map{})
+                        route {
+                              cr["success"] != true ==> { emit(nice, "Error compiling .flux/.fdsl: " + ("" + cr["error"]), "ok") }
+                              _ ==> {
+                                    mut as string: hx = CompilerLib::was1EncodeModuleHex(cr["module"])
+                                    emit(nice, CompilerLib::was1InspectModule(cr["module"], stdCollectionLength(hx) /i 2), "ok")
+                              }
+                        }
+                  }
+                  Was1::was1EndsWithCi(file_path, ".wat") ==> {
+                        mut as map: pr = CompilerLib::was1ParseWat(stdIoReadFile(file_path))
+                        route {
+                              pr["success"] != true ==> { emit(nice, "Error parsing WAT 1.0: " + ("" + pr["error"]), "ok") }
+                              _ ==> {
+                                    mut as string: hx = CompilerLib::was1EncodeModuleHex(pr["module"])
+                                    emit(nice, CompilerLib::was1InspectModule(pr["module"], stdCollectionLength(hx) /i 2), "ok")
+                              }
+                        }
+                  }
+                  _ ==> {
+                        mut as string: hx = stdIoReadHexFile(file_path)
+                        mut as map: dr = CompilerLib::was1DecodeModuleHex(hx)
+                        route {
+                              dr["success"] != true ==> { emit(nice, "Error decoding WASM 1.0: " + ("" + dr["error"]), "ok") }
+                              _ ==> {
+                                    emit(nice, CompilerLib::was1InspectModule(dr["module"], stdCollectionLength(hx) /i 2), "ok")
+                              }
+                        }
+                  }
+            }
+      }
+
+      op runFile (as string: file_path, as map: options) as map ==> {
+            route {
+                  Was1::was1EndsWithCi(file_path, ".flux") or Was1::was1EndsWithCi(file_path, ".fdsl") ==> {
+                        mut as map: cr = Was1::compileFluxToMod(file_path, options)
+                        route {
+                              cr["success"] != true ==> { emit(nice, cr, "ok") }
+                              _ ==> { emit(nice, CompilerLib::was1InstantiateAndRun(cr["module"], options), "ok") }
+                        }
+                  }
+                  _ ==> {
+                        emit(nice, CompilerLib::was1ExecuteFile(file_path, options), "ok")
+                  }
+            }
+      }
+
+      op roundtripFile (as string: file_path, as map: options) as map ==> {
+            mut as map: res = map{}
+            res["success"] = false
+            mut as bool: mvp_prof = false
+            route { stdMapContainsKey(options, "mvp_single_result") and options["mvp_single_result"] == true ==> { mvp_prof = true } _ ==> {} }
+            mut as string: hex1 = ""
+            route {
+                  Was1::was1EndsWithCi(file_path, ".flux") or Was1::was1EndsWithCi(file_path, ".fdsl") ==> {
+                        mut as map: cr = Was1::compileFluxToMod(file_path, options)
+                        route {
+                              cr["success"] != true ==> { res["error"] = "" + cr["error"]; emit(nice, res, "ok") }
+                              _ ==> { hex1 = CompilerLib::was1EncodeModuleHex(cr["module"]) }
+                        }
+                  }
+                  Was1::was1EndsWithCi(file_path, ".wat") ==> {
+                        mut as map: ar = Was1::assembleWatToHexWithOptions(stdIoReadFile(file_path), options)
+                        route {
+                              ar["success"] != true ==> { res["error"] = "" + ar["error"]; emit(nice, res, "ok") }
+                              _ ==> { hex1 = "" + ar["hex"] }
+                        }
+                  }
+                  _ ==> {
+                        hex1 = stdIoReadHexFile(file_path)
+                  }
+            }
+            mut as map: dr = Was1::disassembleHexToWatWithOptions(hex1, options)
+            route {
+                  dr["success"] != true ==> { res["error"] = "was2wat: " + ("" + dr["error"]); emit(nice, res, "ok") }
+                  _ ==> {}
+            }
+            mut as string: wat_txt = "" + dr["wat"]
+            mut as map: ar2 = Was1::assembleWatToHexWithOptions(wat_txt, options)
+            route {
+                  ar2["success"] != true ==> { res["error"] = "wat2was: " + ("" + ar2["error"]); emit(nice, res, "ok") }
+                  _ ==> {}
+            }
+            mut as string: hex2 = "" + ar2["hex"]
+            mut as map: vr2 = CompilerLib::was1ValidateModuleWithProfile(ar2["module"], mvp_prof)
+            route {
+                  vr2["valid"] != true ==> {
+                        mut as list of data: es = vr2["errors"]
+                        route { stdCollectionLength(es) > 0 ==> { res["error"] = "validate: " + ("" + es[1]) } _ ==> { res["error"] = "validate failed" } }
+                        emit(nice, res, "ok")
+                  }
+                  _ ==> {}
+            }
+            res["bytes_orig"] = stdCollectionLength(hex1) /i 2
+            res["bytes_rt"] = stdCollectionLength(hex2) /i 2
+            res["wat"] = wat_txt
+            res["hex"] = hex2
+            mut as bool: no_run = (stdMapContainsKey(options, "no_run") and options["no_run"] == true)
+            route {
+                  not no_run ==> {
+                        mut as map: r1 = CompilerLib::was1ExecuteHex(hex1, options)
+                        mut as map: r2 = CompilerLib::was1ExecuteHex(hex2, options)
+                        route {
+                              r1["success"] != true ==> { res["error"] = "exec_orig: " + ("" + r1["error"]); emit(nice, res, "ok") }
+                              r2["success"] != true ==> { res["error"] = "exec_rt: " + ("" + r2["error"]); emit(nice, res, "ok") }
+                              ("" + r1["output"]) != ("" + r2["output"]) ==> { res["error"] = "parity mismatch"; emit(nice, res, "ok") }
+                              _ ==> { res["output"] = r2["output"] }
+                        }
+                  }
+                  _ ==> {}
+            }
+            res["success"] = true
+            emit(nice, res, "ok")
+      }
+
+      op instantiateWatWithOptions (as string: wat_src, as map: options) as map ==> {
+            mut as map: pr = CompilerLib::was1ParseWat(wat_src)
+            route {
+                  pr["success"] != true ==> { emit(nice, pr, "ok") }
+                  _ ==> { emit(nice, CompilerLib::was1Instantiate(pr["module"], options), "ok") }
+            }
+      }
+
+      op instantiateWat (as string: wat_src) as map ==> {
+            emit(nice, Was1::instantiateWatWithOptions(wat_src, map{}), "ok")
+      }
+
+      op callExportI32 (as map: inst_store, as string: export_nm, as list of data: i32_args) as map ==> {
+            mut as list of data: cargs = []
+            mut as int64: k = 1
+            infinite {
+                  route {
+                        k > stdCollectionLength(i32_args) ==> { break }
+                        _ ==> {
+                              cargs = stdListPushBack(cargs, CompilerLib::was3ValI32(i32_args[k] as int64))
+                              k = k + 1
+                        }
+                  }
+            }
+            mut as map: cr = CompilerLib::was1CallExport(inst_store, export_nm, cargs)
+            mut as list of data: rvs = cr["ret_vals"]
+            mut as map: out = map{}
+            out["success"] = cr["success"]
+            out["store"] = cr["store"]
+            route { stdCollectionLength(rvs) >= 1 ==> { out["val"] = CompilerLib::was3ValInt(rvs[1]) } _ ==> { out["val"] = 0 } }
+            emit(nice, out, "ok")
+      }
+
+      op callExportI64 (as map: inst_store, as string: export_nm, as list of data: i64_args) as map ==> {
+            mut as list of data: cargs = []
+            mut as int64: k = 1
+            infinite {
+                  route {
+                        k > stdCollectionLength(i64_args) ==> { break }
+                        _ ==> {
+                              cargs = stdListPushBack(cargs, CompilerLib::was3ValI64(i64_args[k] as int64))
+                              k = k + 1
+                        }
+                  }
+            }
+            mut as map: cr = CompilerLib::was1CallExport(inst_store, export_nm, cargs)
+            mut as list of data: rvs = cr["ret_vals"]
+            mut as map: out = map{}
+            out["success"] = cr["success"]
+            out["store"] = cr["store"]
+            route { stdCollectionLength(rvs) >= 1 ==> { out["val"] = CompilerLib::was3ValInt(rvs[1]) } _ ==> { out["val"] = 0 } }
+            emit(nice, out, "ok")
+      }
+
+      op readGlobalI64 (as map: inst_store, as string: export_nm) as int64 ==> {
+            mut as map: gr = CompilerLib::was1ReadGlobal(inst_store, export_nm)
+            route {
+                  gr["success"] == true ==> { emit(nice, CompilerLib::was3ValInt(gr["val"]), "ok") }
+                  _ ==> { emit(nice, 0, "ok") }
+            }
+      }
+
+      op writeGlobalI64 (as map: inst_store, as string: export_nm, as int64: val) as map ==> {
+            mut as map: cur = CompilerLib::was1ReadGlobal(inst_store, export_nm)
+            mut as map: wval = CompilerLib::was3ValI64(val)
+            route {
+                  cur["success"] == true ==> {
+                        mut as map: cv = cur["val"]
+                        route { ("" + cv["type"]) == "i32" ==> { wval = CompilerLib::was3ValI32(val) } _ ==> {} }
+                  }
+                  _ ==> {}
+            }
+            emit(nice, CompilerLib::was1WriteGlobal(inst_store, export_nm, wval), "ok")
+      }
+
+      op readMemI32 (as map: inst_store, as int64: addr) as int64 ==> {
+            emit(nice, CompilerLib::was1MemReadI32Export(inst_store, addr), "ok")
+      }
+}

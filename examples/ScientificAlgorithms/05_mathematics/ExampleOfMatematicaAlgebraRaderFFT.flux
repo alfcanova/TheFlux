@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaAlgebraRaderFFT) {
-      println("==================================================")
-      println("  SciAlgo: Rader's Algorithm for Prime FFT Sizes")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Rader's Algorithm for Prime FFT Sizes")
+   println("==================================================")
 
-      mut as int64: p = 5
-      mut as int64: grupo_ciclico = p - 1
+   mut as int64: p = 5
+   mut as int64: grupo_ciclico = p - 1
 
-      println("1. Tamanho primo da DFT: P=" + p)
-      println("2. Mapeamento bijetivo para grupo ciclico Z_P*: tamanho " + grupo_ciclico)
-      println("3. Rader FFT concluido com sucesso.")
+   println("1. Tamanho primo da DFT: P=" + p)
+   println("2. Mapeamento bijetivo para grupo ciclico Z_P*: tamanho " + grupo_ciclico)
+   println("3. Rader FFT concluido com sucesso.")
 }

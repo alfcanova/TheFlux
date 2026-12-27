@@ -8,34 +8,34 @@
 use ListStdLib
 
 program (ExampleOfStringsCodecsANS) {
-      println("==================================================")
-      println("  SciAlgo: Asymmetric Numeral Systems (ANS)")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Asymmetric Numeral Systems (ANS)")
+   println("==================================================")
 
-      mut as int64: estado = 1
-      mut as int64: base = 10
-      mut as list of int64: seq = [3, 7, 2]
-      mut as int64: n = listLength(seq)
+   mut as int64: estado = 1
+   mut as int64: base = 10
+   mut as list of int64: seq = [3, 7, 2]
+   mut as int64: n = listLength(seq)
 
-      #L Codificação ANS simples no estado escalar
-      mut as int64: i = 1
-      infinite (i <= n) {
-            mut as int64: s = seq[i]
-            estado = (estado * base) + s
-            i = i + 1
-      }
+   #L Codificação ANS simples no estado escalar
+   mut as int64: i = 1
+   infinite (i <= n) {
+      mut as int64: s = seq[i]
+      estado = (estado * base) + s
+      i = i + 1
+   }
 
-      println("1. Estado acumulado ANS: " + estado)
+   println("1. Estado acumulado ANS: " + estado)
 
-      #L Decodificação na ordem inversa
-      mut as list of int64: decodificado = [0, 0, 0]
-      mut as int64: j = n
-      infinite (j >= 1) {
-            decodificado[j] = estado /r base
-            estado = estado /i base
-            j = j - 1
-      }
+   #L Decodificação na ordem inversa
+   mut as list of int64: decodificado = [0, 0, 0]
+   mut as int64: j = n
+   infinite (j >= 1) {
+      decodificado[j] = estado /r base
+      estado = estado /i base
+      j = j - 1
+   }
 
-      println("2. Sequencia decodificada: [" + decodificado[1] + ", " + decodificado[2] + ", " + decodificado[3] + "]")
-      println("3. ANS concluido com sucesso.")
+   println("2. Sequencia decodificada: [" + decodificado[1] + ", " + decodificado[2] + ", " + decodificado[3] + "]")
+   println("3. ANS concluido com sucesso.")
 }

@@ -8,12 +8,12 @@
 use ListStdLib
 
 program (ExampleOfStringsCasamentoSundayAlgorithm) {
-      println("==================================================")
-      println("  SciAlgo: Sunday Quick Search Algorithm")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Sunday Quick Search Algorithm")
+   println("==================================================")
 
-      mut as int64: m = 4
-      mut as int64: shift_sunday = m + 1
-      println("1. Salto avancado Sunday: " + shift_sunday)
-      println("2. Sunday Algorithm concluido com sucesso.")
+   mut as int64: m = 4
+   mut as int64: shift_sunday = m + 1
+   println("1. Salto avancado Sunday: " + shift_sunday)
+   println("2. Sunday Algorithm concluido com sucesso.")
 }

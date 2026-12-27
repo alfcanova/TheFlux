@@ -7,12 +7,12 @@
 use ListStdLib
 
 program (ExampleOfIABuscaVetorialKnowledgeDistillation) {
-      println("=== Algoritmo: Knowledge Distillation ===")
-      mut as int64: teacherLogit = 80
-      mut as int64: studentLogit = 65
-      mut as int64: temp = 4
-      mut as int64: softLoss = (teacherLogit - studentLogit) * (teacherLogit - studentLogit) /i (temp * temp)
-      println("1. Temperatura de destilacao T: " + temp)
-      println("2. Perda de destilacao suave: " + softLoss)
-      println("Teste concluido com sucesso.")
+   println("=== Algoritmo: Knowledge Distillation ===")
+   mut as int64: teacherLogit = 80
+   mut as int64: studentLogit = 65
+   mut as int64: temp = 4
+   mut as int64: softLoss = (teacherLogit - studentLogit) * (teacherLogit - studentLogit) /i (temp * temp)
+   println("1. Temperatura de destilacao T: " + temp)
+   println("2. Perda de destilacao suave: " + softLoss)
+   println("Teste concluido com sucesso.")
 }

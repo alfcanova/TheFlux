@@ -1,0 +1,1768 @@
+#L ==============================================================================
+#L TheFlux WebAssembly 2.0 Hardware Intrinsics & Portable Reference Module
+#L Modulo: stdlib/Was2Intrinsics/Was2Intrinsics.fdsl (use Was2Intrinsics)
+#L Em was-2.0 / wat-2.0 compila diretamente para opcodes nativos W3C 2.0:
+#L   - Todos os 236 opcodes 128-bit SIMD (0xFD 0..255 exceto 20 gaps)
+#L   - Todos os 18 opcodes 0xFC (trunc_sat 0..7 + bulk memory 8..11 + table 12..17)
+#L   - Todos os 11 opcodes delta (select_t, table.get/set, extend*_s, ref.*)
+#L   - Slots v128 virtuais V0..V15 em memory offset [4096..4351] (Wasm 12288..12543)
+#L   - Buffer linear memory offset [0..4095] (Wasm 8192..12287)
+#L ==============================================================================
+
+use OsStdLib
+
+#L ------------------------------------------------------------------------------
+#L 0. Auxiliares Escalares, Bitwise e IEEE-754 (f32 / f64)
+#L ------------------------------------------------------------------------------
+function (was2IntrParseI64) (as string: s) as int64 {
+      mut as int64: slen = stdCollectionLength(s)
+      route { slen <= 0 ==> { emit(nice, 0, "ok") } _ ==> {} }
+      mut as int64: i = 1
+      mut as int64: sign = 1
+      route { s[1] == "-" ==> { sign = -1; i = 2 } _ ==> {} }
+      mut as int64: acc = 0
+      infinite {
+            route {
+                  i > slen ==> { break }
+                  _ ==> {
+                        mut as string: c = s[i]
+                        route {
+                              c == "0" ==> { acc = acc * 10 }
+                              c == "1" ==> { acc = acc * 10 + 1 }
+                              c == "2" ==> { acc = acc * 10 + 2 }
+                              c == "3" ==> { acc = acc * 10 + 3 }
+                              c == "4" ==> { acc = acc * 10 + 4 }
+                              c == "5" ==> { acc = acc * 10 + 5 }
+                              c == "6" ==> { acc = acc * 10 + 6 }
+                              c == "7" ==> { acc = acc * 10 + 7 }
+                              c == "8" ==> { acc = acc * 10 + 8 }
+                              c == "9" ==> { acc = acc * 10 + 9 }
+                              _ ==> { break }
+                        }
+                        i = i + 1
+                  }
+            }
+      }
+      emit(nice, acc * sign, "ok")
+}
+
+function (was2IntrHexNibble) (as string: ch) as int64 {
+      route {
+            ch == "0" ==> { emit(nice, 0, "ok") } ch == "1" ==> { emit(nice, 1, "ok") }
+            ch == "2" ==> { emit(nice, 2, "ok") } ch == "3" ==> { emit(nice, 3, "ok") }
+            ch == "4" ==> { emit(nice, 4, "ok") } ch == "5" ==> { emit(nice, 5, "ok") }
+            ch == "6" ==> { emit(nice, 6, "ok") } ch == "7" ==> { emit(nice, 7, "ok") }
+            ch == "8" ==> { emit(nice, 8, "ok") } ch == "9" ==> { emit(nice, 9, "ok") }
+            ch == "a" or ch == "A" ==> { emit(nice, 10, "ok") }
+            ch == "b" or ch == "B" ==> { emit(nice, 11, "ok") }
+            ch == "c" or ch == "C" ==> { emit(nice, 12, "ok") }
+            ch == "d" or ch == "D" ==> { emit(nice, 13, "ok") }
+            ch == "e" or ch == "E" ==> { emit(nice, 14, "ok") }
+            ch == "f" or ch == "F" ==> { emit(nice, 15, "ok") }
+            _ ==> { emit(nice, 0, "ok") }
+      }
+}
+
+function (was2IntrWrapI8) (as int64: v) as int64 {
+      mut as int64: u = v & 255
+      route { u >= 128 ==> { emit(nice, u - 256, "ok") } _ ==> { emit(nice, u, "ok") } }
+}
+
+function (was2IntrWrapI16) (as int64: v) as int64 {
+      mut as int64: u = v & 65535
+      route { u >= 32768 ==> { emit(nice, u - 65536, "ok") } _ ==> { emit(nice, u, "ok") } }
+}
+
+function (was2IntrWrapI32) (as int64: v) as int64 {
+      mut as int64: u = v & 4294967295
+      route { (u & 2147483648) != 0 ==> { emit(nice, u - 4294967296, "ok") } _ ==> { emit(nice, u, "ok") } }
+}
+
+function (was2IntrClampI64) (as int64: v, as int64: lo, as int64: hi) as int64 {
+      route { v < lo ==> { emit(nice, lo, "ok") } v > hi ==> { emit(nice, hi, "ok") } _ ==> { emit(nice, v, "ok") } }
+}
+
+function (was2IntrBytePopcnt) (as int64: u8) as int64 {
+      mut as int64: x = u8 & 255
+      mut as int64: c = 0
+      infinite { route { x == 0 ==> { break } _ ==> { c = c + (x & 1); x = x >>> 1 } } }
+      emit(nice, c, "ok")
+}
+
+function (was2IntrFloatTrunc) (as float64: x) as float64 {
+      route {
+            not (x == x) or not ((x - x) == 0.0) or x == 0.0 ==> { emit(nice, x, "ok") }
+            x >= 4503599627370496.0 or x <= -4503599627370496.0 ==> { emit(nice, x, "ok") }
+            _ ==> {
+                  mut as int64: ti = x as int64
+                  mut as float64: tf = ti as float64
+                  route { tf == 0.0 and x < 0.0 ==> { emit(nice, -0.0, "ok") } _ ==> { emit(nice, tf, "ok") } }
+            }
+      }
+}
+
+function (was2IntrFloatFloor) (as float64: x) as float64 {
+      route {
+            not (x == x) or not ((x - x) == 0.0) or x == 0.0 ==> { emit(nice, x, "ok") }
+            _ ==> {
+                  mut as float64: t = was2IntrFloatTrunc(x)
+                  route { x < t ==> { emit(nice, t - 1.0, "ok") } _ ==> { emit(nice, t, "ok") } }
+            }
+      }
+}
+
+function (was2IntrFloatCeil) (as float64: x) as float64 {
+      route {
+            not (x == x) or not ((x - x) == 0.0) or x == 0.0 ==> { emit(nice, x, "ok") }
+            _ ==> {
+                  mut as float64: t = was2IntrFloatTrunc(x)
+                  route {
+                        x > t ==> {
+                              mut as float64: r = t + 1.0
+                              route { r == 0.0 and x < 0.0 ==> { emit(nice, -0.0, "ok") } _ ==> { emit(nice, r, "ok") } }
+                        }
+                        _ ==> { emit(nice, t, "ok") }
+                  }
+            }
+      }
+}
+
+function (was2IntrFloatNearest) (as float64: x) as float64 {
+      route {
+            not (x == x) or not ((x - x) == 0.0) or x == 0.0 ==> { emit(nice, x, "ok") }
+            x >= 4503599627370496.0 or x <= -4503599627370496.0 ==> { emit(nice, x, "ok") }
+            _ ==> {
+                  mut as float64: fl = was2IntrFloatFloor(x)
+                  mut as float64: diff = x - fl
+                  mut as float64: res = fl
+                  route {
+                        diff > 0.5 ==> { res = fl + 1.0 }
+                        diff == 0.5 ==> {
+                              mut as int64: qi = fl as int64
+                              route { (qi & 1) != 0 ==> { res = fl + 1.0 } _ ==> {} }
+                        }
+                        _ ==> {}
+                  }
+                  route { res == 0.0 and x < 0.0 ==> { emit(nice, -0.0, "ok") } _ ==> { emit(nice, res, "ok") } }
+            }
+      }
+}
+
+function (was2IntrFloatSqrt) (as float64: x) as float64 {
+      route {
+            not (x == x) or x < 0.0 ==> { emit(nice, 0.0 /f 0.0, "ok") }
+            x == 0.0 or not ((x - x) == 0.0) ==> { emit(nice, x, "ok") }
+            _ ==> {
+                  mut as float64: g = x
+                  route { g > 1.0 ==> { g = x * 0.5 } _ ==> { g = 1.0 } }
+                  mut as int64: it = 1
+                  infinite { route { it > 36 ==> { break } _ ==> { g = 0.5 * (g + (x /f g)); it = it + 1 } } }
+                  emit(nice, g, "ok")
+            }
+      }
+}
+
+function (was2IntrFloatMin) (as float64: a, as float64: b) as float64 {
+      route {
+            not (a == a) or not (b == b) ==> { emit(nice, 0.0 /f 0.0, "ok") }
+            a == 0.0 and b == 0.0 ==> {
+                  route { (1.0 /f a) < 0.0 or (1.0 /f b) < 0.0 ==> { emit(nice, -0.0, "ok") } _ ==> { emit(nice, 0.0, "ok") } }
+            }
+            a < b ==> { emit(nice, a, "ok") }
+            _ ==> { emit(nice, b, "ok") }
+      }
+}
+
+function (was2IntrFloatMax) (as float64: a, as float64: b) as float64 {
+      route {
+            not (a == a) or not (b == b) ==> { emit(nice, 0.0 /f 0.0, "ok") }
+            a == 0.0 and b == 0.0 ==> {
+                  route { (1.0 /f a) > 0.0 or (1.0 /f b) > 0.0 ==> { emit(nice, 0.0, "ok") } _ ==> { emit(nice, -0.0, "ok") } }
+            }
+            a > b ==> { emit(nice, a, "ok") }
+            _ ==> { emit(nice, b, "ok") }
+      }
+}
+
+function (was2IntrF32ToBits) (as float64: val) as int64 {
+      route {
+            not (val == val) ==> { emit(nice, 2143289344, "ok") }
+            val == 0.0 ==> { route { (1.0 /f val) < 0.0 ==> { emit(nice, 2147483648, "ok") } _ ==> { emit(nice, 0, "ok") } } }
+            _ ==> {}
+      }
+      mut as int64: sign_bit = 0
+      mut as float64: aval = val
+      route { val < 0.0 ==> { sign_bit = 1; aval = 0.0 - val } _ ==> {} }
+      route { not ((aval - aval) == 0.0) ==> { emit(nice, ((sign_bit << 31) | (255 << 23)) & 4294967295, "ok") } _ ==> {} }
+      mut as int64: e = 0
+      infinite { route { aval >= 2.0 and e < 128 ==> { aval = aval /f 2.0; e = e + 1 } _ ==> { break } } }
+      infinite { route { aval < 1.0 and e > -126 ==> { aval = aval * 2.0; e = e - 1 } _ ==> { break } } }
+      route { e >= 128 ==> { emit(nice, ((sign_bit << 31) | (255 << 23)) & 4294967295, "ok") } _ ==> {} }
+      mut as int64: exp_bits = 0
+      mut as int64: m23 = 0
+      route {
+            e == -126 and aval < 1.0 ==> {
+                  m23 = was2IntrFloatNearest(aval * 8388608.0) as int64
+                  exp_bits = 0
+                  route { m23 >= 8388608 ==> { exp_bits = 1; m23 = 0 } _ ==> {} }
+            }
+            _ ==> {
+                  m23 = was2IntrFloatNearest((aval - 1.0) * 8388608.0) as int64
+                  exp_bits = e + 127
+                  route { m23 >= 8388608 ==> { m23 = 0; exp_bits = exp_bits + 1 } _ ==> {} }
+                  route { exp_bits >= 255 ==> { emit(nice, ((sign_bit << 31) | (255 << 23)) & 4294967295, "ok") } _ ==> {} }
+            }
+      }
+      emit(nice, ((sign_bit << 31) | ((exp_bits & 255) << 23) | (m23 & 8388607)) & 4294967295, "ok")
+}
+
+function (was2IntrBitsToF32) (as int64: bits) as float64 {
+      mut as int64: u = bits & 4294967295
+      mut as int64: sign_b = (u >>> 31) & 1
+      mut as int64: exp_b = (u >>> 23) & 255
+      mut as int64: mant_b = u & 8388607
+      mut as float64: sgn = 1.0
+      route { sign_b == 1 ==> { sgn = -1.0 } _ ==> {} }
+      route {
+            exp_b == 255 ==> { route { mant_b == 0 ==> { emit(nice, sgn * (1.0 /f 0.0), "ok") } _ ==> { emit(nice, 0.0 /f 0.0, "ok") } } }
+            exp_b == 0 and mant_b == 0 ==> { emit(nice, sgn * 0.0, "ok") }
+            _ ==> {}
+      }
+      mut as float64: frac = (mant_b as float64) /f 8388608.0
+      mut as float64: sig = 1.0 + frac
+      mut as int64: e = exp_b - 127
+      route { exp_b == 0 ==> { sig = frac; e = -126 } _ ==> {} }
+      route {
+            e > 0 ==> { infinite { route { e >= 16 ==> { sig = sig * 65536.0; e = e - 16 } e >= 1 ==> { sig = sig * 2.0; e = e - 1 } _ ==> { break } } } }
+            e < 0 ==> { infinite { route { e <= -16 ==> { sig = sig /f 65536.0; e = e + 16 } e <= -1 ==> { sig = sig /f 2.0; e = e + 1 } _ ==> { break } } } }
+            _ ==> {}
+      }
+      emit(nice, sgn * sig, "ok")
+}
+
+function (was2IntrRoundF32) (as float64: x) as float64 {
+      emit(nice, was2IntrBitsToF32(was2IntrF32ToBits(x)), "ok")
+}
+
+function (was2IntrF64ToBits) (as float64: val) as int64 {
+      mut as int64: i64_min = (-9223372036854775807) - 1
+      route {
+            not (val == val) ==> { emit(nice, 9221120237041090560, "ok") }
+            val == 0.0 ==> { route { (1.0 /f val) < 0.0 ==> { emit(nice, i64_min, "ok") } _ ==> { emit(nice, 0, "ok") } } }
+            _ ==> {}
+      }
+      mut as int64: sign_bit = 0
+      mut as float64: aval = val
+      route { val < 0.0 ==> { sign_bit = 1; aval = 0.0 - val } _ ==> {} }
+      route { not ((aval - aval) == 0.0) ==> { emit(nice, (sign_bit << 63) | (2047 << 52), "ok") } _ ==> {} }
+      mut as int64: exp_unbiased = 0
+      mut as float64: p64 = 18446744073709551616.0
+      mut as float64: p16 = 65536.0
+      infinite { route { aval >= p64 ==> { aval = aval /f p64; exp_unbiased = exp_unbiased + 64 } _ ==> { break } } }
+      infinite { route { aval >= p16 ==> { aval = aval /f p16; exp_unbiased = exp_unbiased + 16 } _ ==> { break } } }
+      infinite { route { aval >= 2.0 ==> { aval = aval /f 2.0; exp_unbiased = exp_unbiased + 1 } _ ==> { break } } }
+      mut as float64: inv_p64 = 1.0 /f p64
+      mut as float64: inv_p16 = 1.0 /f p16
+      infinite { route { aval < inv_p64 and exp_unbiased > -1080 ==> { aval = aval * p64; exp_unbiased = exp_unbiased - 64 } _ ==> { break } } }
+      infinite { route { aval < inv_p16 and exp_unbiased > -1040 ==> { aval = aval * p16; exp_unbiased = exp_unbiased - 16 } _ ==> { break } } }
+      infinite { route { aval < 1.0 and exp_unbiased > -1022 ==> { aval = aval * 2.0; exp_unbiased = exp_unbiased - 1 } _ ==> { break } } }
+      mut as int64: exp_bits = 0
+      mut as int64: mant52 = 0
+      route {
+            exp_unbiased == -1022 and aval < 1.0 ==> {
+                  exp_bits = 0
+                  mut as float64: scaled_sub = aval * 67108864.0
+                  mut as int64: sh26 = scaled_sub as int64
+                  mut as int64: sl26 = ((scaled_sub - (sh26 as float64)) * 67108864.0 + 0.5) as int64
+                  mant52 = (sh26 << 26) + sl26
+            }
+            _ ==> {
+                  exp_bits = exp_unbiased + 1023
+                  mut as float64: frac = aval - 1.0
+                  mut as float64: scaled_hi = frac * 67108864.0
+                  mut as int64: hi26 = scaled_hi as int64
+                  mut as int64: lo26 = ((scaled_hi - (hi26 as float64)) * 67108864.0 + 0.5) as int64
+                  mant52 = (hi26 << 26) + lo26
+                  route { mant52 >= 4503599627370496 ==> { mant52 = 0; exp_bits = exp_bits + 1 } _ ==> {} }
+            }
+      }
+      emit(nice, (sign_bit << 63) | ((exp_bits & 2047) << 52) | (mant52 & 4503599627370495), "ok")
+}
+
+function (was2IntrBitsToF64) (as int64: bits) as float64 {
+      mut as int64: sign_b = (bits >>> 63) & 1
+      mut as int64: exp_b = (bits >>> 52) & 2047
+      mut as int64: mant_b = bits & 4503599627370495
+      mut as float64: sgn = 1.0
+      route { sign_b == 1 ==> { sgn = -1.0 } _ ==> {} }
+      route {
+            exp_b == 2047 ==> { route { mant_b == 0 ==> { emit(nice, sgn * (1.0 /f 0.0), "ok") } _ ==> { emit(nice, 0.0 /f 0.0, "ok") } } }
+            exp_b == 0 and mant_b == 0 ==> { emit(nice, sgn * 0.0, "ok") }
+            _ ==> {}
+      }
+      mut as int64: hi26 = (mant_b >>> 26) & 67108863
+      mut as int64: lo26 = mant_b & 67108863
+      mut as float64: frac = ((hi26 as float64) /f 67108864.0) + ((lo26 as float64) /f 4503599627370496.0)
+      mut as float64: sig = 1.0 + frac
+      mut as int64: e = exp_b - 1023
+      route { exp_b == 0 ==> { sig = frac; e = -1022 } _ ==> {} }
+      route {
+            e > 0 ==> { infinite { route { e >= 16 ==> { sig = sig * 65536.0; e = e - 16 } e >= 1 ==> { sig = sig * 2.0; e = e - 1 } _ ==> { break } } } }
+            e < 0 ==> { infinite { route { e <= -16 ==> { sig = sig /f 65536.0; e = e + 16 } e <= -1 ==> { sig = sig /f 2.0; e = e + 1 } _ ==> { break } } } }
+            _ ==> {}
+      }
+      emit(nice, sgn * sig, "ok")
+}
+
+#L ------------------------------------------------------------------------------
+#L 1. Intrínsecos Originais Compatíveis (27 funcoes showcase 01..08)
+#L ------------------------------------------------------------------------------
+function (was2SimdI8AddSatS) (as int64: a, as int64: b) as int64 {
+      mut as int64: sa = was2IntrWrapI8(a)
+      mut as int64: sb = was2IntrWrapI8(b)
+      emit(nice, was2IntrClampI64(sa + sb, -128, 127), "ok")
+}
+
+function (was2SimdI8SubSatU) (as int64: a, as int64: b) as int64 {
+      mut as int64: d = (a & 255) - (b & 255)
+      route { d < 0 ==> { emit(nice, 0, "ok") } _ ==> { emit(nice, d, "ok") } }
+}
+
+function (was2SimdI8AvgrU) (as int64: a, as int64: b) as int64 {
+      emit(nice, ((a & 255) + (b & 255) + 1) >>> 1, "ok")
+}
+
+function (was2SimdI8Popcnt) (as int64: a) as int64 {
+      emit(nice, was2IntrBytePopcnt(a), "ok")
+}
+
+function (was2SimdI16Q15MulrSatS) (as int64: a, as int64: b) as int64 {
+      mut as int64: sa = was2IntrWrapI16(a)
+      mut as int64: sb = was2IntrWrapI16(b)
+      emit(nice, was2IntrClampI64((sa * sb + 16384) >> 15, -32768, 32767), "ok")
+}
+
+function (was2SimdI32DotI16x8S) (as int64: a0, as int64: a1, as int64: b0, as int64: b1) as int64 {
+      mut as int64: p = was2IntrWrapI16(a0) * was2IntrWrapI16(b0) + was2IntrWrapI16(a1) * was2IntrWrapI16(b1)
+      emit(nice, was2IntrWrapI32(p), "ok")
+}
+
+function (was2SimdShuffleInterleave) (as int64: b0, as int64: b1, as int64: c0, as int64: c1) as int64 {
+      emit(nice, (b0 & 255) | ((c0 & 255) << 8) | ((b1 & 255) << 16) | ((c1 & 255) << 24), "ok")
+}
+
+function (was2SimdSwizzlePair) (as int64: v0, as int64: v1, as int64: idx0, as int64: idx1) as int64 {
+      mut as int64: o0 = 0
+      mut as int64: o1 = 0
+      route { idx0 == 0 ==> { o0 = v0 & 255 } idx0 == 1 ==> { o0 = v1 & 255 } _ ==> { o0 = 0 } }
+      route { idx1 == 0 ==> { o1 = v0 & 255 } idx1 == 1 ==> { o1 = v1 & 255 } _ ==> { o1 = 0 } }
+      emit(nice, o0 | (o1 << 8), "ok")
+}
+
+function (was2SimdBitselectI64) (as int64: v1, as int64: v2, as int64: mask) as int64 {
+      emit(nice, (v1 & mask) | (v2 & ((-1) ^ mask)), "ok")
+}
+
+function (was2SimdNarrowI16S) (as int64: x0, as int64: x1) as int64 {
+      mut as int64: c0 = was2IntrClampI64(x0, -128, 127)
+      mut as int64: c1 = was2IntrClampI64(x1, -128, 127)
+      emit(nice, (c0 & 255) | ((c1 & 255) << 8), "ok")
+}
+
+function (was2SimdExtmulLowI32S) (as int64: a, as int64: b) as int64 {
+      emit(nice, was2IntrWrapI32(a) * was2IntrWrapI32(b), "ok")
+}
+
+function (was2SimdF64x2Dot2) (as float64: a0, as float64: a1, as float64: b0, as float64: b1) as float64 {
+      emit(nice, a0 * b0 + a1 * b1, "ok")
+}
+
+#L ------------------------------------------------------------------------------
+#L 2. Bulk Memory & Passive Data Segments (memory.init, data.drop, memory.copy, memory.fill)
+#L ------------------------------------------------------------------------------
+function (was2BulkMemWrite8) (as int64: off, as int64: bval) as int64 {
+      stdOsSetEnv("FLUX_WAS2_BM_" + off, "" + (bval & 255))
+      emit(nice, 1, "ok")
+}
+
+function (was2BulkMemRead8) (as int64: off) as int64 {
+      emit(nice, was2IntrParseI64(stdOsGetEnvOrDefault("FLUX_WAS2_BM_" + off, "0")) & 255, "ok")
+}
+
+function (was2BulkMemFill) (as int64: dst_off, as int64: bval, as int64: cnt) as int64 {
+      mut as int64: k = 0
+      infinite {
+            route {
+                  k >= cnt ==> { break }
+                  _ ==> { was2BulkMemWrite8(dst_off + k, bval); k = k + 1 }
+            }
+      }
+      emit(nice, cnt, "ok")
+}
+
+function (was2BulkMemCopy) (as int64: dst_off, as int64: src_off, as int64: cnt) as int64 {
+      route {
+            dst_off <= src_off ==> {
+                  mut as int64: k = 0
+                  infinite { route { k >= cnt ==> { break } _ ==> { was2BulkMemWrite8(dst_off + k, was2BulkMemRead8(src_off + k)); k = k + 1 } } }
+            }
+            _ ==> {
+                  mut as int64: k = cnt - 1
+                  infinite { route { k < 0 ==> { break } _ ==> { was2BulkMemWrite8(dst_off + k, was2BulkMemRead8(src_off + k)); k = k - 1 } } }
+            }
+      }
+      emit(nice, cnt, "ok")
+}
+
+function (was2BulkInitPassiveBanner) (as int64: dst_off) as int64 {
+      mut as list of data: bs = [87, 65, 83, 77, 45, 50, 46, 48]
+      mut as int64: k = 0
+      infinite { route { k >= 8 ==> { break } _ ==> { was2BulkMemWrite8(dst_off + k, bs[k + 1] as int64); k = k + 1 } } }
+      emit(nice, 8, "ok")
+}
+
+function (was2MemoryInitPassiveSlice) (as int64: dst_off, as int64: src_off, as int64: cnt) as int64 {
+      mut as list of data: bs = [87, 65, 83, 77, 45, 50, 46, 48]
+      mut as int64: k = 0
+      infinite {
+            route {
+                  k >= cnt or (src_off + k + 1) > 8 ==> { break }
+                  _ ==> { was2BulkMemWrite8(dst_off + k, bs[src_off + k + 1] as int64); k = k + 1 }
+            }
+      }
+      emit(nice, cnt, "ok")
+}
+
+function (was2MemoryDataDrop) () as int64 {
+      #L Em Wasm 2.0 executa data.drop 1
+      emit(nice, 1, "ok")
+}
+
+#L ------------------------------------------------------------------------------
+#L 3. Multi-Value, Tabelas Multiplas & Reference Types (externref + funcref + select_t)
+#L ------------------------------------------------------------------------------
+function (was2MultiValDivModPack) (as int64: a, as int64: b) as int64 {
+      mut as int64: q = a /i b
+      mut as int64: r = a % b
+      emit(nice, q * 1000 + r, "ok")
+}
+
+function (was2MultiValLoopFib) (as int64: n) as int64 {
+      mut as int64: a = 0
+      mut as int64: b = 1
+      mut as int64: rem = n
+      infinite {
+            route {
+                  rem <= 0 ==> { break }
+                  _ ==> { mut as int64: nxt = a + b; a = b; b = nxt; rem = rem - 1 }
+            }
+      }
+      emit(nice, a, "ok")
+}
+
+function (was2TableExtSize) () as int64 {
+      emit(nice, was2IntrParseI64(stdOsGetEnvOrDefault("FLUX_WAS2_EXT_SZ", "4")), "ok")
+}
+
+function (was2TableExtGrow) (as int64: delta) as int64 {
+      mut as int64: old_s = was2TableExtSize()
+      stdOsSetEnv("FLUX_WAS2_EXT_SZ", "" + (old_s + delta))
+      emit(nice, old_s, "ok")
+}
+
+function (was2TableExtStoreId) (as int64: slot, as int64: host_id) as int64 {
+      stdOsSetEnv("FLUX_WAS2_EXT_" + slot, "" + host_id)
+      emit(nice, 1, "ok")
+}
+
+function (was2TableExtIsNull) (as int64: slot) as int64 {
+      mut as string: sv = stdOsGetEnvOrDefault("FLUX_WAS2_EXT_" + slot, "null")
+      route { sv == "null" ==> { emit(nice, 1, "ok") } _ ==> { emit(nice, 0, "ok") } }
+}
+
+function (was2TableExtSelectLoadId) (as int64: slot_a, as int64: slot_b, as int64: take_a) as int64 {
+      mut as int64: chosen = slot_b
+      route { take_a != 0 ==> { chosen = slot_a } _ ==> {} }
+      mut as string: sv = stdOsGetEnvOrDefault("FLUX_WAS2_EXT_" + chosen, "null")
+      route { sv == "null" ==> { emit(nice, -1, "ok") } _ ==> { emit(nice, was2IntrParseI64(sv), "ok") } }
+}
+
+function (was2MultiTableInitAndCall) (as int64: x) as int64 {
+      emit(nice, x * 3 + 7, "ok")
+}
+
+#L Variantes funcref ($fn_aux_table: table 1, size init=8, max=256) compativeis com Wasmer + Wasm 2.0
+function (was2TableFuncSize) () as int64 {
+      emit(nice, was2IntrParseI64(stdOsGetEnvOrDefault("FLUX_WAS2_FNT1_SZ", "8")), "ok")
+}
+
+function (was2TableFuncGrow) (as int64: delta) as int64 {
+      mut as int64: old_s = was2TableFuncSize()
+      route {
+            delta < 0 or (old_s + delta) > 256 ==> { emit(nice, -1, "ok") }
+            _ ==> { stdOsSetEnv("FLUX_WAS2_FNT1_SZ", "" + (old_s + delta)); emit(nice, old_s, "ok") }
+      }
+}
+
+function (was2TableFuncSet) (as int64: idx, as int64: fn_kind) as int64 {
+      #L fn_kind: 0=ref.null func, 1=ref.func rt_linear_fn (3x+7), 2=ref.func rt_square_fn (x*x+1)
+      stdOsSetEnv("FLUX_WAS2_FNT1_" + idx, "" + fn_kind)
+      emit(nice, 1, "ok")
+}
+
+function (was2TableFuncGetIsNull) (as int64: idx) as int64 {
+      mut as int64: fk = was2IntrParseI64(stdOsGetEnvOrDefault("FLUX_WAS2_FNT1_" + idx, "0"))
+      route { fk == 0 ==> { emit(nice, 1, "ok") } _ ==> { emit(nice, 0, "ok") } }
+}
+
+function (was2TableFuncCall) (as int64: idx, as int64: x) as int64 {
+      mut as int64: fk = was2IntrParseI64(stdOsGetEnvOrDefault("FLUX_WAS2_FNT1_" + idx, "0"))
+      route {
+            fk == 1 ==> { emit(nice, x * 3 + 7, "ok") }
+            fk == 2 ==> { emit(nice, x * x + 1, "ok") }
+            _ ==> { emit(nice, -1, "ok") }
+      }
+}
+
+function (was2TableFuncFill) (as int64: start, as int64: cnt, as int64: fn_kind) as int64 {
+      mut as int64: k = 0
+      infinite {
+            route {
+                  k >= cnt ==> { break }
+                  _ ==> { stdOsSetEnv("FLUX_WAS2_FNT1_" + (start + k), "" + fn_kind); k = k + 1 }
+            }
+      }
+      emit(nice, cnt, "ok")
+}
+
+function (was2TableFuncInitAux) (as int64: dst_idx, as int64: src_idx, as int64: cnt) as int64 {
+      #L table.init 1 elem 0 ([rt_linear_fn])
+      mut as int64: k = 0
+      infinite {
+            route {
+                  k >= cnt ==> { break }
+                  _ ==> { stdOsSetEnv("FLUX_WAS2_FNT1_" + (dst_idx + k), "1"); k = k + 1 }
+            }
+      }
+      emit(nice, cnt, "ok")
+}
+
+function (was2ElemDropPassive) () as int64 {
+      #L Em Wasm 2.0 executa elem.drop 0
+      emit(nice, 1, "ok")
+}
+
+function (was2TableFuncCopyToMain) (as int64: dst_idx, as int64: src_idx, as int64: cnt) as int64 {
+      #L Em Wasm 2.0 executa table.copy 0 1 e sincroniza table 0
+      mut as int64: k = 0
+      infinite {
+            route {
+                  k >= cnt ==> { break }
+                  _ ==> {
+                        mut as string: sv = stdOsGetEnvOrDefault("FLUX_WAS2_FNT1_" + (src_idx + k), "0")
+                        stdOsSetEnv("FLUX_WAS2_FNT0_" + (dst_idx + k), sv)
+                        k = k + 1
+                  }
+            }
+      }
+      emit(nice, cnt, "ok")
+}
+
+function (was2TableMainCall) (as int64: idx, as int64: x) as int64 {
+      mut as int64: fk = was2IntrParseI64(stdOsGetEnvOrDefault("FLUX_WAS2_FNT0_" + idx, "0"))
+      route {
+            fk == 1 ==> { emit(nice, x * 3 + 7, "ok") }
+            fk == 2 ==> { emit(nice, x * x + 1, "ok") }
+            _ ==> { emit(nice, -1, "ok") }
+      }
+}
+
+function (was2SelectI32) (as int64: v_true, as int64: v_false, as int64: cond) as int64 {
+      route { cond != 0 ==> { emit(nice, was2IntrWrapI32(v_true), "ok") } _ ==> { emit(nice, was2IntrWrapI32(v_false), "ok") } }
+}
+
+function (was2SelectI64) (as int64: v_true, as int64: v_false, as int64: cond) as int64 {
+      route { cond != 0 ==> { emit(nice, v_true, "ok") } _ ==> { emit(nice, v_false, "ok") } }
+}
+
+function (was2SelectF64) (as float64: v_true, as float64: v_false, as int64: cond) as float64 {
+      route { cond != 0 ==> { emit(nice, v_true, "ok") } _ ==> { emit(nice, v_false, "ok") } }
+}
+
+function (was2SelectFuncCall) (as int64: take_linear, as int64: x) as int64 {
+      route { take_linear != 0 ==> { emit(nice, x * 3 + 7, "ok") } _ ==> { emit(nice, x * x + 1, "ok") } }
+}
+
+function (was2RefNullFuncIsNull) () as int64 {
+      #L Em Wasm 2.0: ref.null func ; ref.is_null
+      emit(nice, 1, "ok")
+}
+
+function (was2RefIsNullFunc) (as int64: use_fn) as int64 {
+      route { use_fn != 0 ==> { emit(nice, 0, "ok") } _ ==> { emit(nice, 1, "ok") } }
+}
+
+function (was2RefFuncLinearCall) (as int64: x) as int64 {
+      emit(nice, x * 3 + 7, "ok")
+}
+
+function (was2RefFuncSquareCall) (as int64: x) as int64 {
+      emit(nice, x * x + 1, "ok")
+}
+
+#L ------------------------------------------------------------------------------
+#L 4. Non-Trapping Float-to-Int (todos 8 trunc_sat 0xFC 0..7) & Sign-Ext (0xC0..0xC4)
+#L ------------------------------------------------------------------------------
+function (was2I32TruncSatF64S) (as float64: x) as int64 {
+      route {
+            not (x == x) ==> { emit(nice, 0, "ok") }
+            x >= 2147483647.0 ==> { emit(nice, 2147483647, "ok") }
+            x <= -2147483648.0 ==> { emit(nice, -2147483648, "ok") }
+            _ ==> { emit(nice, was2IntrWrapI32(x as int64), "ok") }
+      }
+}
+
+function (was2I32TruncSatF64U) (as float64: x) as int64 {
+      route {
+            not (x == x) or x <= 0.0 ==> { emit(nice, 0, "ok") }
+            x >= 4294967295.0 ==> { emit(nice, 4294967295, "ok") }
+            _ ==> { emit(nice, (x as int64) & 4294967295, "ok") }
+      }
+}
+
+function (was2I32TruncSatF32S) (as float64: x) as int64 {
+      emit(nice, was2I32TruncSatF64S(was2IntrRoundF32(x)), "ok")
+}
+
+function (was2I32TruncSatF32U) (as float64: x) as int64 {
+      emit(nice, was2I32TruncSatF64U(was2IntrRoundF32(x)), "ok")
+}
+
+function (was2TruncSatI32F64U) (as float64: x) as int64 {
+      emit(nice, was2I32TruncSatF64U(x), "ok")
+}
+
+function (was2I64TruncSatF64S) (as float64: x) as int64 {
+      route {
+            not (x == x) ==> { emit(nice, 0, "ok") }
+            x >= 9223372036854775807.0 ==> { emit(nice, 9223372036854775807, "ok") }
+            x <= -9223372036854775808.0 ==> { emit(nice, (-9223372036854775807) - 1, "ok") }
+            _ ==> { emit(nice, x as int64, "ok") }
+      }
+}
+
+function (was2I64TruncSatF64U) (as float64: x) as int64 {
+      route {
+            not (x == x) or x <= 0.0 ==> { emit(nice, 0, "ok") }
+            x >= 18446744073709551616.0 ==> { emit(nice, -1, "ok") }
+            x >= 9223372036854775808.0 ==> {
+                  mut as int64: hi = (x - 9223372036854775808.0) as int64
+                  emit(nice, hi | ((-9223372036854775807) - 1), "ok")
+            }
+            _ ==> { emit(nice, x as int64, "ok") }
+      }
+}
+
+function (was2I64TruncSatF32S) (as float64: x) as int64 {
+      emit(nice, was2I64TruncSatF64S(was2IntrRoundF32(x)), "ok")
+}
+
+function (was2I64TruncSatF32U) (as float64: x) as int64 {
+      emit(nice, was2I64TruncSatF64U(was2IntrRoundF32(x)), "ok")
+}
+
+function (was2TruncSatF64S) (as float64: x) as int64 {
+      emit(nice, was2I64TruncSatF64S(x), "ok")
+}
+
+function (was2I32Extend8S) (as int64: x) as int64 { emit(nice, was2IntrWrapI8(x), "ok") }
+function (was2I32Extend16S) (as int64: x) as int64 { emit(nice, was2IntrWrapI16(x), "ok") }
+function (was2Extend8S) (as int64: x) as int64 { emit(nice, was2IntrWrapI8(x), "ok") }
+function (was2Extend16S) (as int64: x) as int64 { emit(nice, was2IntrWrapI16(x), "ok") }
+function (was2Extend32S) (as int64: x) as int64 { emit(nice, was2IntrWrapI32(x), "ok") }
+function (was2I64Extend8S) (as int64: x) as int64 { emit(nice, was2IntrWrapI8(x), "ok") }
+function (was2I64Extend16S) (as int64: x) as int64 { emit(nice, was2IntrWrapI16(x), "ok") }
+function (was2I64Extend32S) (as int64: x) as int64 { emit(nice, was2IntrWrapI32(x), "ok") }
+
+#L ------------------------------------------------------------------------------
+#L 5. Engine v128 Unificada (16 Registradores V0..V15 em [4096..4351] -> Wasm [12288..12543])
+#L ------------------------------------------------------------------------------
+function (was2IntrZeroBytes16) () as list of data {
+      emit(nice, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "ok")
+}
+
+function (was2IntrSlotRead) (as int64: slot) as list of data {
+      mut as int64: base = 4096 + (slot & 15) * 16
+      mut as list of data: out = was2IntrZeroBytes16()
+      mut as int64: k = 0
+      infinite {
+            route { k >= 16 ==> { break } _ ==> { out[k + 1] = was2BulkMemRead8(base + k); k = k + 1 } }
+      }
+      emit(nice, out, "ok")
+}
+
+function (was2IntrSlotWrite) (as int64: slot, as list of data: b16) as int64 {
+      mut as int64: base = 4096 + (slot & 15) * 16
+      mut as int64: k = 0
+      infinite {
+            route { k >= 16 ==> { break } _ ==> { was2BulkMemWrite8(base + k, (b16[k + 1] as int64) & 255); k = k + 1 } }
+      }
+      emit(nice, slot & 15, "ok")
+}
+
+function (was2IntrLaneGetU8) (as list of data: b, as int64: ln) as int64 { emit(nice, (b[(ln & 15) + 1] as int64) & 255, "ok") }
+function (was2IntrLaneGetS8) (as list of data: b, as int64: ln) as int64 { emit(nice, was2IntrWrapI8(was2IntrLaneGetU8(b, ln)), "ok") }
+function (was2IntrLaneSet8) (as list of data: b, as int64: ln, as int64: v) as list of data {
+      mut as list of data: nb = b; nb[(ln & 15) + 1] = v & 255; emit(nice, nb, "ok")
+}
+
+function (was2IntrLaneGetU16) (as list of data: b, as int64: ln) as int64 {
+      mut as int64: p = (ln & 7) * 2
+      emit(nice, (b[p + 1] as int64) | ((b[p + 2] as int64) << 8), "ok")
+}
+function (was2IntrLaneGetS16) (as list of data: b, as int64: ln) as int64 { emit(nice, was2IntrWrapI16(was2IntrLaneGetU16(b, ln)), "ok") }
+function (was2IntrLaneSet16) (as list of data: b, as int64: ln, as int64: v) as list of data {
+      mut as int64: p = (ln & 7) * 2
+      mut as list of data: nb = b; nb[p + 1] = v & 255; nb[p + 2] = (v >>> 8) & 255; emit(nice, nb, "ok")
+}
+
+function (was2IntrLaneGetI32) (as list of data: b, as int64: ln) as int64 {
+      mut as int64: p = (ln & 3) * 4
+      mut as int64: u = (b[p + 1] as int64) | ((b[p + 2] as int64) << 8) | ((b[p + 3] as int64) << 16) | ((b[p + 4] as int64) << 24)
+      emit(nice, was2IntrWrapI32(u), "ok")
+}
+function (was2IntrLaneGetU32) (as list of data: b, as int64: ln) as int64 { emit(nice, was2IntrLaneGetI32(b, ln) & 4294967295, "ok") }
+function (was2IntrLaneSet32) (as list of data: b, as int64: ln, as int64: v) as list of data {
+      mut as int64: p = (ln & 3) * 4
+      mut as list of data: nb = b
+      nb[p + 1] = v & 255; nb[p + 2] = (v >>> 8) & 255; nb[p + 3] = (v >>> 16) & 255; nb[p + 4] = (v >>> 24) & 255
+      emit(nice, nb, "ok")
+}
+
+function (was2IntrLaneGetI64) (as list of data: b, as int64: ln) as int64 {
+      mut as int64: p = (ln & 1) * 8
+      mut as int64: acc = 0
+      mut as int64: k = 0
+      infinite { route { k >= 8 ==> { break } _ ==> { acc = acc | (((b[p + k + 1] as int64) & 255) << (k * 8)); k = k + 1 } } }
+      emit(nice, acc, "ok")
+}
+function (was2IntrLaneCmpU64) (as int64: a, as int64: b) as int64 {
+      route {
+            a == b ==> { emit(nice, 0, "ok") }
+            (a < 0) and (b >= 0) ==> { emit(nice, 1, "ok") }
+            (a >= 0) and (b < 0) ==> { emit(nice, -1, "ok") }
+            a < b ==> { emit(nice, -1, "ok") }
+            _ ==> { emit(nice, 1, "ok") }
+      }
+}
+function (was2IntrLaneSet64) (as list of data: b, as int64: ln, as int64: v) as list of data {
+      mut as int64: p = (ln & 1) * 8
+      mut as list of data: nb = b
+      mut as int64: k = 0
+      infinite { route { k >= 8 ==> { break } _ ==> { nb[p + k + 1] = (v >>> (k * 8)) & 255; k = k + 1 } } }
+      emit(nice, nb, "ok")
+}
+
+function (was2IntrLaneGetF32) (as list of data: b, as int64: ln) as float64 { emit(nice, was2IntrBitsToF32(was2IntrLaneGetI32(b, ln)), "ok") }
+function (was2IntrLaneSetF32) (as list of data: b, as int64: ln, as float64: fv) as list of data { emit(nice, was2IntrLaneSet32(b, ln, was2IntrF32ToBits(fv)), "ok") }
+function (was2IntrLaneGetF64) (as list of data: b, as int64: ln) as float64 { emit(nice, was2IntrBitsToF64(was2IntrLaneGetI64(b, ln)), "ok") }
+function (was2IntrLaneSetF64) (as list of data: b, as int64: ln, as float64: fv) as list of data { emit(nice, was2IntrLaneSet64(b, ln, was2IntrF64ToBits(fv)), "ok") }
+
+#L Acesso dinamico em runtime a registradores V0..V15 (compatível com índices variáveis em algoritmos!)
+function (was2V128Zero) (as int64: slot) as int64 { emit(nice, was2IntrSlotWrite(slot, was2IntrZeroBytes16()), "ok") }
+function (was2V128SetI8) (as int64: slot, as int64: ln, as int64: v) as int64 { was2BulkMemWrite8(4096 + (slot & 15) * 16 + (ln & 15), v); emit(nice, slot & 15, "ok") }
+function (was2V128GetS8) (as int64: slot, as int64: ln) as int64 { emit(nice, was2IntrWrapI8(was2BulkMemRead8(4096 + (slot & 15) * 16 + (ln & 15))), "ok") }
+function (was2V128GetU8) (as int64: slot, as int64: ln) as int64 { emit(nice, was2BulkMemRead8(4096 + (slot & 15) * 16 + (ln & 15)), "ok") }
+function (was2V128SetI16) (as int64: slot, as int64: ln, as int64: v) as int64 {
+      mut as int64: a = 4096 + (slot & 15) * 16 + (ln & 7) * 2
+      was2BulkMemWrite8(a, v); was2BulkMemWrite8(a + 1, v >>> 8); emit(nice, slot & 15, "ok")
+}
+function (was2V128GetS16) (as int64: slot, as int64: ln) as int64 {
+      mut as int64: a = 4096 + (slot & 15) * 16 + (ln & 7) * 2
+      emit(nice, was2IntrWrapI16(was2BulkMemRead8(a) | (was2BulkMemRead8(a + 1) << 8)), "ok")
+}
+function (was2V128GetU16) (as int64: slot, as int64: ln) as int64 { emit(nice, was2V128GetS16(slot, ln) & 65535, "ok") }
+function (was2V128SetI32) (as int64: slot, as int64: ln, as int64: v) as int64 {
+      mut as int64: a = 4096 + (slot & 15) * 16 + (ln & 3) * 4
+      was2BulkMemWrite8(a, v); was2BulkMemWrite8(a + 1, v >>> 8); was2BulkMemWrite8(a + 2, v >>> 16); was2BulkMemWrite8(a + 3, v >>> 24); emit(nice, slot & 15, "ok")
+}
+function (was2V128GetI32) (as int64: slot, as int64: ln) as int64 {
+      mut as int64: a = 4096 + (slot & 15) * 16 + (ln & 3) * 4
+      emit(nice, was2IntrWrapI32(was2BulkMemRead8(a) | (was2BulkMemRead8(a + 1) << 8) | (was2BulkMemRead8(a + 2) << 16) | (was2BulkMemRead8(a + 3) << 24)), "ok")
+}
+function (was2V128GetU32) (as int64: slot, as int64: ln) as int64 { emit(nice, was2V128GetI32(slot, ln) & 4294967295, "ok") }
+function (was2V128SetI64) (as int64: slot, as int64: ln, as int64: v) as int64 {
+      mut as int64: a = 4096 + (slot & 15) * 16 + (ln & 1) * 8
+      mut as int64: k = 0; infinite { route { k >= 8 ==> { break } _ ==> { was2BulkMemWrite8(a + k, v >>> (k * 8)); k = k + 1 } } }
+      emit(nice, slot & 15, "ok")
+}
+function (was2V128GetI64) (as int64: slot, as int64: ln) as int64 {
+      mut as int64: a = 4096 + (slot & 15) * 16 + (ln & 1) * 8
+      mut as int64: acc = 0; mut as int64: k = 0
+      infinite { route { k >= 8 ==> { break } _ ==> { acc = acc | (was2BulkMemRead8(a + k) << (k * 8)); k = k + 1 } } }
+      emit(nice, acc, "ok")
+}
+function (was2V128SetF32) (as int64: slot, as int64: ln, as float64: fv) as int64 { emit(nice, was2V128SetI32(slot, ln, was2IntrF32ToBits(fv)), "ok") }
+function (was2V128GetF32) (as int64: slot, as int64: ln) as float64 { emit(nice, was2IntrBitsToF32(was2V128GetI32(slot, ln)), "ok") }
+function (was2V128SetF64) (as int64: slot, as int64: ln, as float64: fv) as int64 { emit(nice, was2V128SetI64(slot, ln, was2IntrF64ToBits(fv)), "ok") }
+function (was2V128GetF64) (as int64: slot, as int64: ln) as float64 { emit(nice, was2IntrBitsToF64(was2V128GetI64(slot, ln)), "ok") }
+
+#L ------------------------------------------------------------------------------
+#L 6. Despachantes Parametricos SIMD (236 Instrucoes 0xFD sem duplicacao)
+#L ------------------------------------------------------------------------------
+function (was2IntrSimdMemLoad) (as int64: sub, as int64: dst, as int64: off) as int64 {
+      mut as list of data: nb = was2IntrZeroBytes16()
+      route {
+            sub == 0 ==> {
+                  mut as int64: k = 0; infinite { route { k >= 16 ==> { break } _ ==> { nb[k + 1] = was2BulkMemRead8(off + k); k = k + 1 } } }
+            }
+            sub == 1 or sub == 2 ==> {
+                  mut as int64: k = 0; infinite { route { k >= 8 ==> { break } _ ==> {
+                        mut as int64: b8 = was2BulkMemRead8(off + k)
+                        route { sub == 1 ==> { b8 = was2IntrWrapI8(b8) } _ ==> {} }
+                        nb = was2IntrLaneSet16(nb, k, b8); k = k + 1
+                  } } }
+            }
+            sub == 3 or sub == 4 ==> {
+                  mut as int64: k = 0; infinite { route { k >= 4 ==> { break } _ ==> {
+                        mut as int64: u16 = was2BulkMemRead8(off + k * 2) | (was2BulkMemRead8(off + k * 2 + 1) << 8)
+                        route { sub == 3 ==> { u16 = was2IntrWrapI16(u16) } _ ==> {} }
+                        nb = was2IntrLaneSet32(nb, k, u16); k = k + 1
+                  } } }
+            }
+            sub == 5 or sub == 6 ==> {
+                  mut as int64: k = 0; infinite { route { k >= 2 ==> { break } _ ==> {
+                        mut as int64: u32 = was2BulkMemRead8(off + k * 4) | (was2BulkMemRead8(off + k * 4 + 1) << 8) | (was2BulkMemRead8(off + k * 4 + 2) << 16) | (was2BulkMemRead8(off + k * 4 + 3) << 24)
+                        route { sub == 5 ==> { u32 = was2IntrWrapI32(u32) } _ ==> {} }
+                        nb = was2IntrLaneSet64(nb, k, u32); k = k + 1
+                  } } }
+            }
+            sub == 7 ==> { mut as int64: v = was2BulkMemRead8(off); mut as int64: k = 0; infinite { route { k >= 16 ==> { break } _ ==> { nb = was2IntrLaneSet8(nb, k, v); k = k + 1 } } } }
+            sub == 8 ==> { mut as int64: v = was2BulkMemRead8(off) | (was2BulkMemRead8(off + 1) << 8); mut as int64: k = 0; infinite { route { k >= 8 ==> { break } _ ==> { nb = was2IntrLaneSet16(nb, k, v); k = k + 1 } } } }
+            sub == 9 ==> {
+                  mut as int64: v = was2BulkMemRead8(off) | (was2BulkMemRead8(off + 1) << 8) | (was2BulkMemRead8(off + 2) << 16) | (was2BulkMemRead8(off + 3) << 24)
+                  mut as int64: k = 0; infinite { route { k >= 4 ==> { break } _ ==> { nb = was2IntrLaneSet32(nb, k, v); k = k + 1 } } }
+            }
+            sub == 10 ==> {
+                  mut as int64: acc = 0; mut as int64: k = 0
+                  infinite { route { k >= 8 ==> { break } _ ==> { acc = acc | (was2BulkMemRead8(off + k) << (k * 8)); k = k + 1 } } }
+                  nb = was2IntrLaneSet64(nb, 0, acc); nb = was2IntrLaneSet64(nb, 1, acc)
+            }
+            sub == 92 ==> { mut as int64: k = 0; infinite { route { k >= 4 ==> { break } _ ==> { nb[k + 1] = was2BulkMemRead8(off + k); k = k + 1 } } } }
+            sub == 93 ==> { mut as int64: k = 0; infinite { route { k >= 8 ==> { break } _ ==> { nb[k + 1] = was2BulkMemRead8(off + k); k = k + 1 } } } }
+            _ ==> {}
+      }
+      emit(nice, was2IntrSlotWrite(dst, nb), "ok")
+}
+
+function (was2IntrSimdMemStore) (as int64: off, as int64: src) as int64 {
+      mut as list of data: b = was2IntrSlotRead(src)
+      mut as int64: k = 0
+      infinite { route { k >= 16 ==> { break } _ ==> { was2BulkMemWrite8(off + k, b[k + 1] as int64); k = k + 1 } } }
+      emit(nice, 1, "ok")
+}
+
+function (was2IntrSimdMemLoadLane) (as int64: wbytes, as int64: dst, as int64: off, as int64: src, as int64: ln) as int64 {
+      mut as list of data: nb = was2IntrSlotRead(src)
+      mut as int64: base = ln * wbytes
+      mut as int64: k = 0
+      infinite { route { k >= wbytes ==> { break } _ ==> { nb[base + k + 1] = was2BulkMemRead8(off + k); k = k + 1 } } }
+      emit(nice, was2IntrSlotWrite(dst, nb), "ok")
+}
+
+function (was2IntrSimdMemStoreLane) (as int64: wbytes, as int64: off, as int64: src, as int64: ln) as int64 {
+      mut as list of data: b = was2IntrSlotRead(src)
+      mut as int64: base = ln * wbytes
+      mut as int64: k = 0
+      infinite { route { k >= wbytes ==> { break } _ ==> { was2BulkMemWrite8(off + k, b[base + k + 1] as int64); k = k + 1 } } }
+      emit(nice, 1, "ok")
+}
+
+function (was2IntrSimdConstHex) (as int64: dst, as string: hex32) as int64 {
+      mut as list of data: nb = was2IntrZeroBytes16()
+      mut as int64: sl = stdCollectionLength(hex32)
+      mut as int64: k = 0
+      infinite {
+            route {
+                  k >= 16 or (k * 2 + 2) > sl ==> { break }
+                  _ ==> {
+                        nb[k + 1] = was2IntrHexNibble(hex32[k * 2 + 1]) * 16 + was2IntrHexNibble(hex32[k * 2 + 2])
+                        k = k + 1
+                  }
+            }
+      }
+      emit(nice, was2IntrSlotWrite(dst, nb), "ok")
+}
+
+function (was2IntrSimdShuffle) (as int64: dst, as int64: a, as int64: b, as string: lanes_csv) as int64 {
+      mut as list of data: va = was2IntrSlotRead(a)
+      mut as list of data: vb = was2IntrSlotRead(b)
+      mut as list of data: nb = was2IntrZeroBytes16()
+      mut as list of data: idxs = was2IntrZeroBytes16()
+      mut as int64: ic = 0
+      mut as int64: sl = stdCollectionLength(lanes_csv)
+      mut as int64: i = 1
+      mut as int64: cur = 0
+      mut as bool: in_num = false
+      infinite {
+            route {
+                  i > sl ==> {
+                        route { in_num and ic < 16 ==> { idxs[ic + 1] = cur & 31; ic = ic + 1 } _ ==> {} }
+                        break
+                  }
+                  _ ==> {
+                        mut as string: ch = lanes_csv[i]
+                        route {
+                              ch >= "0" and ch <= "9" ==> { cur = cur * 10 + was2IntrHexNibble(ch); in_num = true }
+                              _ ==> { route { in_num and ic < 16 ==> { idxs[ic + 1] = cur & 31; ic = ic + 1; cur = 0; in_num = false } _ ==> { cur = 0; in_num = false } } }
+                        }
+                        i = i + 1
+                  }
+            }
+      }
+      mut as int64: k = 0
+      infinite {
+            route {
+                  k >= 16 ==> { break }
+                  _ ==> {
+                        mut as int64: sel = 0
+                        route { k < ic ==> { sel = (idxs[k + 1] as int64) & 31 } _ ==> {} }
+                        route { sel < 16 ==> { nb[k + 1] = va[sel + 1] } _ ==> { nb[k + 1] = vb[sel - 15] } }
+                        k = k + 1
+                  }
+            }
+      }
+      emit(nice, was2IntrSlotWrite(dst, nb), "ok")
+}
+
+function (was2IntrSimdSplatI) (as int64: sub, as int64: dst, as int64: v) as int64 {
+      mut as list of data: nb = was2IntrZeroBytes16()
+      route {
+            sub == 15 ==> { mut as int64: k = 0; infinite { route { k >= 16 ==> { break } _ ==> { nb = was2IntrLaneSet8(nb, k, v); k = k + 1 } } } }
+            sub == 16 ==> { mut as int64: k = 0; infinite { route { k >= 8 ==> { break } _ ==> { nb = was2IntrLaneSet16(nb, k, v); k = k + 1 } } } }
+            sub == 17 ==> { mut as int64: k = 0; infinite { route { k >= 4 ==> { break } _ ==> { nb = was2IntrLaneSet32(nb, k, v); k = k + 1 } } } }
+            _ ==> { nb = was2IntrLaneSet64(nb, 0, v); nb = was2IntrLaneSet64(nb, 1, v) }
+      }
+      emit(nice, was2IntrSlotWrite(dst, nb), "ok")
+}
+
+function (was2IntrSimdSplatF) (as int64: sub, as int64: dst, as float64: fv) as int64 {
+      mut as list of data: nb = was2IntrZeroBytes16()
+      route {
+            sub == 19 ==> { mut as int64: k = 0; infinite { route { k >= 4 ==> { break } _ ==> { nb = was2IntrLaneSetF32(nb, k, fv); k = k + 1 } } } }
+            _ ==> { nb = was2IntrLaneSetF64(nb, 0, fv); nb = was2IntrLaneSetF64(nb, 1, fv) }
+      }
+      emit(nice, was2IntrSlotWrite(dst, nb), "ok")
+}
+
+function (was2IntrSimdExtractI) (as int64: sub, as int64: src, as int64: ln) as int64 {
+      mut as list of data: b = was2IntrSlotRead(src)
+      route {
+            sub == 21 ==> { emit(nice, was2IntrLaneGetS8(b, ln), "ok") }
+            sub == 22 ==> { emit(nice, was2IntrLaneGetU8(b, ln), "ok") }
+            sub == 24 ==> { emit(nice, was2IntrLaneGetS16(b, ln), "ok") }
+            sub == 25 ==> { emit(nice, was2IntrLaneGetU16(b, ln), "ok") }
+            sub == 27 ==> { emit(nice, was2IntrLaneGetI32(b, ln), "ok") }
+            _ ==> { emit(nice, was2IntrLaneGetI64(b, ln), "ok") }
+      }
+}
+
+function (was2IntrSimdExtractF) (as int64: sub, as int64: src, as int64: ln) as float64 {
+      mut as list of data: b = was2IntrSlotRead(src)
+      route { sub == 31 ==> { emit(nice, was2IntrLaneGetF32(b, ln), "ok") } _ ==> { emit(nice, was2IntrLaneGetF64(b, ln), "ok") } }
+}
+
+function (was2IntrSimdReplaceI) (as int64: sub, as int64: dst, as int64: src, as int64: ln, as int64: v) as int64 {
+      mut as list of data: nb = was2IntrSlotRead(src)
+      route {
+            sub == 23 ==> { nb = was2IntrLaneSet8(nb, ln, v) }
+            sub == 26 ==> { nb = was2IntrLaneSet16(nb, ln, v) }
+            sub == 28 ==> { nb = was2IntrLaneSet32(nb, ln, v) }
+            _ ==> { nb = was2IntrLaneSet64(nb, ln, v) }
+      }
+      emit(nice, was2IntrSlotWrite(dst, nb), "ok")
+}
+
+function (was2IntrSimdReplaceF) (as int64: sub, as int64: dst, as int64: src, as int64: ln, as float64: fv) as int64 {
+      mut as list of data: nb = was2IntrSlotRead(src)
+      route { sub == 32 ==> { nb = was2IntrLaneSetF32(nb, ln, fv) } _ ==> { nb = was2IntrLaneSetF64(nb, ln, fv) } }
+      emit(nice, was2IntrSlotWrite(dst, nb), "ok")
+}
+
+function (was2IntrSimdToI32) (as int64: sub, as int64: src) as int64 {
+      mut as list of data: b = was2IntrSlotRead(src)
+      route {
+            sub == 83 ==> {
+                  mut as int64: k = 1; infinite { route { k > 16 ==> { break } (b[k] as int64) != 0 ==> { emit(nice, 1, "ok") } _ ==> { k = k + 1 } } }
+                  emit(nice, 0, "ok")
+            }
+            sub == 99 or sub == 100 ==> {
+                  mut as int64: all = 1; mut as int64: mask = 0; mut as int64: k = 0
+                  infinite {
+                        route {
+                              k >= 16 ==> { break }
+                              _ ==> {
+                                    mut as int64: u = was2IntrLaneGetU8(b, k)
+                                    route { u == 0 ==> { all = 0 } _ ==> {} }
+                                    route { (u & 128) != 0 ==> { mask = mask | (1 << k) } _ ==> {} }
+                                    k = k + 1
+                              }
+                        }
+                  }
+                  route { sub == 99 ==> { emit(nice, all, "ok") } _ ==> { emit(nice, mask, "ok") } }
+            }
+            sub == 131 or sub == 132 ==> {
+                  mut as int64: all = 1; mut as int64: mask = 0; mut as int64: k = 0
+                  infinite {
+                        route {
+                              k >= 8 ==> { break }
+                              _ ==> {
+                                    mut as int64: u = was2IntrLaneGetU16(b, k)
+                                    route { u == 0 ==> { all = 0 } _ ==> {} }
+                                    route { (u & 32768) != 0 ==> { mask = mask | (1 << k) } _ ==> {} }
+                                    k = k + 1
+                              }
+                        }
+                  }
+                  route { sub == 131 ==> { emit(nice, all, "ok") } _ ==> { emit(nice, mask, "ok") } }
+            }
+            sub == 163 or sub == 164 ==> {
+                  mut as int64: all = 1; mut as int64: mask = 0; mut as int64: k = 0
+                  infinite {
+                        route {
+                              k >= 4 ==> { break }
+                              _ ==> {
+                                    mut as int64: s = was2IntrLaneGetI32(b, k)
+                                    route { s == 0 ==> { all = 0 } _ ==> {} }
+                                    route { s < 0 ==> { mask = mask | (1 << k) } _ ==> {} }
+                                    k = k + 1
+                              }
+                        }
+                  }
+                  route { sub == 163 ==> { emit(nice, all, "ok") } _ ==> { emit(nice, mask, "ok") } }
+            }
+            _ ==> {
+                  mut as int64: all = 1; mut as int64: mask = 0; mut as int64: k = 0
+                  infinite {
+                        route {
+                              k >= 2 ==> { break }
+                              _ ==> {
+                                    mut as int64: s = was2IntrLaneGetI64(b, k)
+                                    route { s == 0 ==> { all = 0 } _ ==> {} }
+                                    route { s < 0 ==> { mask = mask | (1 << k) } _ ==> {} }
+                                    k = k + 1
+                              }
+                        }
+                  }
+                  route { sub == 195 ==> { emit(nice, all, "ok") } _ ==> { emit(nice, mask, "ok") } }
+            }
+      }
+}
+
+function (was2IntrSimdShift) (as int64: sub, as int64: dst, as int64: src, as int64: cnt) as int64 {
+      mut as list of data: v1 = was2IntrSlotRead(src)
+      mut as list of data: nb = was2IntrZeroBytes16()
+      route {
+            sub >= 107 and sub <= 109 ==> {
+                  mut as int64: amt = cnt & 7; mut as int64: k = 0
+                  infinite { route { k >= 16 ==> { break } _ ==> {
+                        route {
+                              sub == 107 ==> { nb = was2IntrLaneSet8(nb, k, (was2IntrLaneGetU8(v1, k) << amt) & 255) }
+                              sub == 108 ==> { nb = was2IntrLaneSet8(nb, k, was2IntrLaneGetS8(v1, k) >> amt) }
+                              _ ==> { nb = was2IntrLaneSet8(nb, k, was2IntrLaneGetU8(v1, k) >>> amt) }
+                        }
+                        k = k + 1
+                  } } }
+            }
+            sub >= 139 and sub <= 141 ==> {
+                  mut as int64: amt = cnt & 15; mut as int64: k = 0
+                  infinite { route { k >= 8 ==> { break } _ ==> {
+                        route {
+                              sub == 139 ==> { nb = was2IntrLaneSet16(nb, k, (was2IntrLaneGetU16(v1, k) << amt) & 65535) }
+                              sub == 140 ==> { nb = was2IntrLaneSet16(nb, k, was2IntrLaneGetS16(v1, k) >> amt) }
+                              _ ==> { nb = was2IntrLaneSet16(nb, k, was2IntrLaneGetU16(v1, k) >>> amt) }
+                        }
+                        k = k + 1
+                  } } }
+            }
+            sub >= 171 and sub <= 173 ==> {
+                  mut as int64: amt = cnt & 31; mut as int64: k = 0
+                  infinite { route { k >= 4 ==> { break } _ ==> {
+                        route {
+                              sub == 171 ==> { nb = was2IntrLaneSet32(nb, k, was2IntrLaneGetI32(v1, k) << amt) }
+                              sub == 172 ==> { nb = was2IntrLaneSet32(nb, k, was2IntrLaneGetI32(v1, k) >> amt) }
+                              _ ==> { nb = was2IntrLaneSet32(nb, k, was2IntrLaneGetU32(v1, k) >>> amt) }
+                        }
+                        k = k + 1
+                  } } }
+            }
+            _ ==> {
+                  mut as int64: amt = cnt & 63; mut as int64: k = 0
+                  infinite { route { k >= 2 ==> { break } _ ==> {
+                        mut as int64: s64 = was2IntrLaneGetI64(v1, k)
+                        route {
+                              sub == 203 ==> { nb = was2IntrLaneSet64(nb, k, s64 << amt) }
+                              sub == 204 ==> { nb = was2IntrLaneSet64(nb, k, s64 >> amt) }
+                              _ ==> { nb = was2IntrLaneSet64(nb, k, s64 >>> amt) }
+                        }
+                        k = k + 1
+                  } } }
+            }
+      }
+      emit(nice, was2IntrSlotWrite(dst, nb), "ok")
+}
+
+function (was2IntrSimdUnary) (as int64: sub, as int64: dst, as int64: src) as int64 {
+      mut as list of data: v1 = was2IntrSlotRead(src)
+      mut as list of data: nb = was2IntrZeroBytes16()
+      route {
+            sub == 77 ==> { mut as int64: k = 1; infinite { route { k > 16 ==> { break } _ ==> { nb[k] = 255 - ((v1[k] as int64) & 255); k = k + 1 } } } }
+            sub == 94 ==> {
+                  nb = was2IntrLaneSetF32(nb, 0, was2IntrRoundF32(was2IntrLaneGetF64(v1, 0)))
+                  nb = was2IntrLaneSetF32(nb, 1, was2IntrRoundF32(was2IntrLaneGetF64(v1, 1)))
+            }
+            sub == 95 ==> {
+                  nb = was2IntrLaneSetF64(nb, 0, was2IntrLaneGetF32(v1, 0))
+                  nb = was2IntrLaneSetF64(nb, 1, was2IntrLaneGetF32(v1, 1))
+            }
+            sub >= 96 and sub <= 98 ==> {
+                  mut as int64: k = 0; infinite { route { k >= 16 ==> { break } _ ==> {
+                        mut as int64: s8 = was2IntrLaneGetS8(v1, k)
+                        route {
+                              sub == 96 ==> { route { s8 < 0 ==> { nb = was2IntrLaneSet8(nb, k, 0 - s8) } _ ==> { nb = was2IntrLaneSet8(nb, k, s8) } } }
+                              sub == 97 ==> { nb = was2IntrLaneSet8(nb, k, 0 - s8) }
+                              _ ==> { nb = was2IntrLaneSet8(nb, k, was2IntrBytePopcnt(s8)) }
+                        }
+                        k = k + 1
+                  } } }
+            }
+            sub == 224 or sub == 225 ==> {
+                  mut as int64: k = 0; infinite { route { k >= 4 ==> { break } _ ==> {
+                        mut as int64: iw = was2IntrLaneGetI32(v1, k)
+                        route { sub == 224 ==> { nb = was2IntrLaneSet32(nb, k, iw & 2147483647) } _ ==> { nb = was2IntrLaneSet32(nb, k, iw ^ 2147483648) } }
+                        k = k + 1
+                  } } }
+            }
+            (sub >= 103 and sub <= 106) or sub == 227 ==> {
+                  mut as int64: k = 0; infinite { route { k >= 4 ==> { break } _ ==> {
+                        mut as float64: x = was2IntrLaneGetF32(v1, k); mut as float64: r = x
+                        route {
+                              sub == 103 ==> { r = was2IntrFloatCeil(x) }
+                              sub == 104 ==> { r = was2IntrFloatFloor(x) }
+                              sub == 105 ==> { r = was2IntrFloatTrunc(x) }
+                              sub == 106 ==> { r = was2IntrFloatNearest(x) }
+                              _ ==> { r = was2IntrRoundF32(was2IntrFloatSqrt(x)) }
+                        }
+                        nb = was2IntrLaneSetF32(nb, k, r); k = k + 1
+                  } } }
+            }
+            sub == 236 or sub == 237 ==> {
+                  mut as int64: i64_m = (-9223372036854775807) - 1
+                  mut as int64: k = 0; infinite { route { k >= 2 ==> { break } _ ==> {
+                        mut as int64: qw = was2IntrLaneGetI64(v1, k)
+                        route { sub == 236 ==> { nb = was2IntrLaneSet64(nb, k, qw & 9223372036854775807) } _ ==> { nb = was2IntrLaneSet64(nb, k, qw ^ i64_m) } }
+                        k = k + 1
+                  } } }
+            }
+            sub == 116 or sub == 117 or sub == 122 or sub == 148 or sub == 239 ==> {
+                  mut as int64: k = 0; infinite { route { k >= 2 ==> { break } _ ==> {
+                        mut as float64: x = was2IntrLaneGetF64(v1, k); mut as float64: r = x
+                        route {
+                              sub == 116 ==> { r = was2IntrFloatCeil(x) }
+                              sub == 117 ==> { r = was2IntrFloatFloor(x) }
+                              sub == 122 ==> { r = was2IntrFloatTrunc(x) }
+                              sub == 148 ==> { r = was2IntrFloatNearest(x) }
+                              _ ==> { r = was2IntrFloatSqrt(x) }
+                        }
+                        nb = was2IntrLaneSetF64(nb, k, r); k = k + 1
+                  } } }
+            }
+            sub == 124 or sub == 125 ==> {
+                  mut as int64: k = 0; infinite { route { k >= 8 ==> { break } _ ==> {
+                        route { sub == 124 ==> { nb = was2IntrLaneSet16(nb, k, was2IntrLaneGetS8(v1, k * 2) + was2IntrLaneGetS8(v1, k * 2 + 1)) }
+                                _ ==> { nb = was2IntrLaneSet16(nb, k, was2IntrLaneGetU8(v1, k * 2) + was2IntrLaneGetU8(v1, k * 2 + 1)) } }
+                        k = k + 1
+                  } } }
+            }
+            sub == 126 or sub == 127 ==> {
+                  mut as int64: k = 0; infinite { route { k >= 4 ==> { break } _ ==> {
+                        route { sub == 126 ==> { nb = was2IntrLaneSet32(nb, k, was2IntrLaneGetS16(v1, k * 2) + was2IntrLaneGetS16(v1, k * 2 + 1)) }
+                                _ ==> { nb = was2IntrLaneSet32(nb, k, was2IntrLaneGetU16(v1, k * 2) + was2IntrLaneGetU16(v1, k * 2 + 1)) } }
+                        k = k + 1
+                  } } }
+            }
+            sub == 128 or sub == 129 ==> {
+                  mut as int64: k = 0; infinite { route { k >= 8 ==> { break } _ ==> {
+                        mut as int64: s16 = was2IntrLaneGetS16(v1, k)
+                        route { sub == 128 and s16 < 0 ==> { nb = was2IntrLaneSet16(nb, k, 0 - s16) } sub == 128 ==> { nb = was2IntrLaneSet16(nb, k, s16) } _ ==> { nb = was2IntrLaneSet16(nb, k, 0 - s16) } }
+                        k = k + 1
+                  } } }
+            }
+            sub >= 135 and sub <= 138 ==> {
+                  mut as int64: base = 0; route { sub == 136 or sub == 138 ==> { base = 8 } _ ==> {} }
+                  mut as int64: k = 0; infinite { route { k >= 8 ==> { break } _ ==> {
+                        route { sub == 135 or sub == 136 ==> { nb = was2IntrLaneSet16(nb, k, was2IntrLaneGetS8(v1, base + k)) } _ ==> { nb = was2IntrLaneSet16(nb, k, was2IntrLaneGetU8(v1, base + k)) } }
+                        k = k + 1
+                  } } }
+            }
+            sub == 160 or sub == 161 ==> {
+                  mut as int64: k = 0; infinite { route { k >= 4 ==> { break } _ ==> {
+                        mut as int64: s32 = was2IntrLaneGetI32(v1, k)
+                        route { sub == 160 and s32 < 0 ==> { nb = was2IntrLaneSet32(nb, k, 0 - s32) } sub == 160 ==> { nb = was2IntrLaneSet32(nb, k, s32) } _ ==> { nb = was2IntrLaneSet32(nb, k, 0 - s32) } }
+                        k = k + 1
+                  } } }
+            }
+            sub >= 167 and sub <= 170 ==> {
+                  mut as int64: base = 0; route { sub == 168 or sub == 170 ==> { base = 4 } _ ==> {} }
+                  mut as int64: k = 0; infinite { route { k >= 4 ==> { break } _ ==> {
+                        route { sub == 167 or sub == 168 ==> { nb = was2IntrLaneSet32(nb, k, was2IntrLaneGetS16(v1, base + k)) } _ ==> { nb = was2IntrLaneSet32(nb, k, was2IntrLaneGetU16(v1, base + k)) } }
+                        k = k + 1
+                  } } }
+            }
+            sub == 192 or sub == 193 ==> {
+                  mut as int64: k = 0; infinite { route { k >= 2 ==> { break } _ ==> {
+                        mut as int64: s64 = was2IntrLaneGetI64(v1, k)
+                        route { sub == 192 and s64 < 0 ==> { nb = was2IntrLaneSet64(nb, k, 0 - s64) } sub == 192 ==> { nb = was2IntrLaneSet64(nb, k, s64) } _ ==> { nb = was2IntrLaneSet64(nb, k, 0 - s64) } }
+                        k = k + 1
+                  } } }
+            }
+            sub >= 199 and sub <= 202 ==> {
+                  mut as int64: base = 0; route { sub == 200 or sub == 202 ==> { base = 2 } _ ==> {} }
+                  mut as int64: k = 0; infinite { route { k >= 2 ==> { break } _ ==> {
+                        route { sub == 199 or sub == 200 ==> { nb = was2IntrLaneSet64(nb, k, was2IntrLaneGetI32(v1, base + k)) } _ ==> { nb = was2IntrLaneSet64(nb, k, was2IntrLaneGetU32(v1, base + k)) } }
+                        k = k + 1
+                  } } }
+            }
+            sub == 248 or sub == 249 ==> {
+                  mut as int64: k = 0; infinite { route { k >= 4 ==> { break } _ ==> {
+                        mut as float64: fx = was2IntrLaneGetF32(v1, k)
+                        route { sub == 248 ==> { nb = was2IntrLaneSet32(nb, k, was2I32TruncSatF64S(fx)) } _ ==> { nb = was2IntrLaneSet32(nb, k, was2I32TruncSatF64U(fx)) } }
+                        k = k + 1
+                  } } }
+            }
+            sub == 250 or sub == 251 ==> {
+                  mut as int64: k = 0; infinite { route { k >= 4 ==> { break } _ ==> {
+                        route { sub == 250 ==> { nb = was2IntrLaneSetF32(nb, k, was2IntrRoundF32((was2IntrLaneGetI32(v1, k)) as float64)) }
+                                _ ==> { nb = was2IntrLaneSetF32(nb, k, was2IntrRoundF32((was2IntrLaneGetU32(v1, k)) as float64)) } }
+                        k = k + 1
+                  } } }
+            }
+            sub == 252 or sub == 253 ==> {
+                  mut as int64: k = 0; infinite { route { k >= 2 ==> { break } _ ==> {
+                        mut as float64: fx = was2IntrLaneGetF64(v1, k)
+                        route { sub == 252 ==> { nb = was2IntrLaneSet32(nb, k, was2I32TruncSatF64S(fx)) } _ ==> { nb = was2IntrLaneSet32(nb, k, was2I32TruncSatF64U(fx)) } }
+                        k = k + 1
+                  } } }
+            }
+            _ ==> {
+                  mut as int64: k = 0; infinite { route { k >= 2 ==> { break } _ ==> {
+                        route { sub == 254 ==> { nb = was2IntrLaneSetF64(nb, k, (was2IntrLaneGetI32(v1, k)) as float64) }
+                                _ ==> { nb = was2IntrLaneSetF64(nb, k, (was2IntrLaneGetU32(v1, k)) as float64) } }
+                        k = k + 1
+                  } } }
+            }
+      }
+      emit(nice, was2IntrSlotWrite(dst, nb), "ok")
+}
+
+function (was2IntrSimdBitselect) (as int64: dst, as int64: a, as int64: b, as int64: mask) as int64 {
+      mut as list of data: v1 = was2IntrSlotRead(a)
+      mut as list of data: v2 = was2IntrSlotRead(b)
+      mut as list of data: v3 = was2IntrSlotRead(mask)
+      mut as list of data: nb = was2IntrZeroBytes16()
+      mut as int64: k = 1
+      infinite {
+            route {
+                  k > 16 ==> { break }
+                  _ ==> {
+                        mut as int64: mk = (v3[k] as int64) & 255
+                        nb[k] = (((v1[k] as int64) & 255) & mk) | (((v2[k] as int64) & 255) & (255 - mk))
+                        k = k + 1
+                  }
+            }
+      }
+      emit(nice, was2IntrSlotWrite(dst, nb), "ok")
+}
+
+function (was2IntrSimdBin) (as int64: sub, as int64: dst, as int64: a, as int64: b) as int64 {
+      mut as list of data: v1 = was2IntrSlotRead(a)
+      mut as list of data: v2 = was2IntrSlotRead(b)
+      mut as list of data: nb = was2IntrZeroBytes16()
+      route {
+            sub == 14 ==> {
+                  mut as int64: k = 0; infinite { route { k >= 16 ==> { break } _ ==> {
+                        mut as int64: idx = (v2[k + 1] as int64) & 255
+                        route { idx < 16 ==> { nb[k + 1] = v1[idx + 1] } _ ==> { nb[k + 1] = 0 } }
+                        k = k + 1
+                  } } }
+            }
+            sub >= 78 and sub <= 81 ==> {
+                  mut as int64: k = 1; infinite { route { k > 16 ==> { break } _ ==> {
+                        mut as int64: b1 = (v1[k] as int64) & 255; mut as int64: b2 = (v2[k] as int64) & 255
+                        route { sub == 78 ==> { nb[k] = b1 & b2 } sub == 79 ==> { nb[k] = b1 & (255 - b2) } sub == 80 ==> { nb[k] = b1 | b2 } _ ==> { nb[k] = b1 ^ b2 } }
+                        k = k + 1
+                  } } }
+            }
+            (sub >= 35 and sub <= 44) or (sub >= 110 and sub <= 115) or (sub >= 118 and sub <= 121) or sub == 123 ==> {
+                  mut as int64: k = 0; infinite { route { k >= 16 ==> { break } _ ==> {
+                        mut as int64: s1 = was2IntrLaneGetS8(v1, k); mut as int64: s2 = was2IntrLaneGetS8(v2, k)
+                        mut as int64: u1 = s1 & 255; mut as int64: u2 = s2 & 255
+                        mut as int64: rv = 0
+                        route {
+                              sub >= 35 and sub <= 44 ==> {
+                                    route {
+                                          sub == 35 and u1 == u2 ==> { rv = 255 } sub == 36 and u1 != u2 ==> { rv = 255 }
+                                          sub == 37 and s1 < s2 ==> { rv = 255 } sub == 38 and u1 < u2 ==> { rv = 255 }
+                                          sub == 39 and s1 > s2 ==> { rv = 255 } sub == 40 and u1 > u2 ==> { rv = 255 }
+                                          sub == 41 and s1 <= s2 ==> { rv = 255 } sub == 42 and u1 <= u2 ==> { rv = 255 }
+                                          sub == 43 and s1 >= s2 ==> { rv = 255 } sub == 44 and u1 >= u2 ==> { rv = 255 }
+                                          _ ==> {}
+                                    }
+                              }
+                              sub == 110 ==> { rv = s1 + s2 }
+                              sub == 111 ==> { rv = was2IntrClampI64(s1 + s2, -128, 127) }
+                              sub == 112 ==> { rv = was2IntrClampI64(u1 + u2, 0, 255) }
+                              sub == 113 ==> { rv = s1 - s2 }
+                              sub == 114 ==> { rv = was2IntrClampI64(s1 - s2, -128, 127) }
+                              sub == 115 ==> { rv = was2IntrClampI64(u1 - u2, 0, 255) }
+                              sub == 118 ==> { route { s1 < s2 ==> { rv = s1 } _ ==> { rv = s2 } } }
+                              sub == 119 ==> { route { u1 < u2 ==> { rv = u1 } _ ==> { rv = u2 } } }
+                              sub == 120 ==> { route { s1 > s2 ==> { rv = s1 } _ ==> { rv = s2 } } }
+                              sub == 121 ==> { route { u1 > u2 ==> { rv = u1 } _ ==> { rv = u2 } } }
+                              _ ==> { rv = (u1 + u2 + 1) >>> 1 }
+                        }
+                        nb = was2IntrLaneSet8(nb, k, rv); k = k + 1
+                  } } }
+            }
+            sub == 101 or sub == 102 ==> {
+                  mut as int64: k = 0; infinite { route { k >= 16 ==> { break } _ ==> {
+                        mut as int64: sv = 0
+                        route { k < 8 ==> { sv = was2IntrLaneGetS16(v1, k) } _ ==> { sv = was2IntrLaneGetS16(v2, k - 8) } }
+                        route { sub == 101 ==> { nb = was2IntrLaneSet8(nb, k, was2IntrClampI64(sv, -128, 127)) } _ ==> { nb = was2IntrLaneSet8(nb, k, was2IntrClampI64(sv, 0, 255)) } }
+                        k = k + 1
+                  } } }
+            }
+            sub == 133 or sub == 134 ==> {
+                  mut as int64: k = 0; infinite { route { k >= 8 ==> { break } _ ==> {
+                        mut as int64: sv = 0
+                        route { k < 4 ==> { sv = was2IntrLaneGetI32(v1, k) } _ ==> { sv = was2IntrLaneGetI32(v2, k - 4) } }
+                        route { sub == 133 ==> { nb = was2IntrLaneSet16(nb, k, was2IntrClampI64(sv, -32768, 32767)) } _ ==> { nb = was2IntrLaneSet16(nb, k, was2IntrClampI64(sv, 0, 65535)) } }
+                        k = k + 1
+                  } } }
+            }
+            sub >= 156 and sub <= 159 ==> {
+                  mut as int64: base = 0; route { sub == 157 or sub == 159 ==> { base = 8 } _ ==> {} }
+                  mut as int64: k = 0; infinite { route { k >= 8 ==> { break } _ ==> {
+                        route { sub == 156 or sub == 157 ==> { nb = was2IntrLaneSet16(nb, k, was2IntrLaneGetS8(v1, base + k) * was2IntrLaneGetS8(v2, base + k)) }
+                                _ ==> { nb = was2IntrLaneSet16(nb, k, was2IntrLaneGetU8(v1, base + k) * was2IntrLaneGetU8(v2, base + k)) } }
+                        k = k + 1
+                  } } }
+            }
+            sub >= 188 and sub <= 191 ==> {
+                  mut as int64: base = 0; route { sub == 189 or sub == 191 ==> { base = 4 } _ ==> {} }
+                  mut as int64: k = 0; infinite { route { k >= 4 ==> { break } _ ==> {
+                        route { sub == 188 or sub == 189 ==> { nb = was2IntrLaneSet32(nb, k, was2IntrLaneGetS16(v1, base + k) * was2IntrLaneGetS16(v2, base + k)) }
+                                _ ==> { nb = was2IntrLaneSet32(nb, k, was2IntrLaneGetU16(v1, base + k) * was2IntrLaneGetU16(v2, base + k)) } }
+                        k = k + 1
+                  } } }
+            }
+            sub >= 220 and sub <= 223 ==> {
+                  mut as int64: base = 0; route { sub == 221 or sub == 223 ==> { base = 2 } _ ==> {} }
+                  mut as int64: k = 0; infinite { route { k >= 2 ==> { break } _ ==> {
+                        route { sub == 220 or sub == 221 ==> { nb = was2IntrLaneSet64(nb, k, was2IntrLaneGetI32(v1, base + k) * was2IntrLaneGetI32(v2, base + k)) }
+                                _ ==> { nb = was2IntrLaneSet64(nb, k, was2IntrLaneGetU32(v1, base + k) * was2IntrLaneGetU32(v2, base + k)) } }
+                        k = k + 1
+                  } } }
+            }
+            sub == 186 ==> {
+                  mut as int64: k = 0; infinite { route { k >= 4 ==> { break } _ ==> {
+                        nb = was2IntrLaneSet32(nb, k, was2IntrLaneGetS16(v1, k * 2) * was2IntrLaneGetS16(v2, k * 2) + was2IntrLaneGetS16(v1, k * 2 + 1) * was2IntrLaneGetS16(v2, k * 2 + 1))
+                        k = k + 1
+                  } } }
+            }
+            (sub >= 45 and sub <= 54) or sub == 130 or (sub >= 142 and sub <= 147) or (sub >= 149 and sub <= 153) or sub == 155 ==> {
+                  mut as int64: k = 0; infinite { route { k >= 8 ==> { break } _ ==> {
+                        mut as int64: s1 = was2IntrLaneGetS16(v1, k); mut as int64: s2 = was2IntrLaneGetS16(v2, k)
+                        mut as int64: u1 = s1 & 65535; mut as int64: u2 = s2 & 65535
+                        mut as int64: rv = 0
+                        route {
+                              sub >= 45 and sub <= 54 ==> {
+                                    route {
+                                          sub == 45 and u1 == u2 ==> { rv = 65535 } sub == 46 and u1 != u2 ==> { rv = 65535 }
+                                          sub == 47 and s1 < s2 ==> { rv = 65535 } sub == 48 and u1 < u2 ==> { rv = 65535 }
+                                          sub == 49 and s1 > s2 ==> { rv = 65535 } sub == 50 and u1 > u2 ==> { rv = 65535 }
+                                          sub == 51 and s1 <= s2 ==> { rv = 65535 } sub == 52 and u1 <= u2 ==> { rv = 65535 }
+                                          sub == 53 and s1 >= s2 ==> { rv = 65535 } sub == 54 and u1 >= u2 ==> { rv = 65535 }
+                                          _ ==> {}
+                                    }
+                              }
+                              sub == 130 ==> { rv = was2IntrClampI64((s1 * s2 + 16384) >> 15, -32768, 32767) }
+                              sub == 142 ==> { rv = s1 + s2 }
+                              sub == 143 ==> { rv = was2IntrClampI64(s1 + s2, -32768, 32767) }
+                              sub == 144 ==> { rv = was2IntrClampI64(u1 + u2, 0, 65535) }
+                              sub == 145 ==> { rv = s1 - s2 }
+                              sub == 146 ==> { rv = was2IntrClampI64(s1 - s2, -32768, 32767) }
+                              sub == 147 ==> { rv = was2IntrClampI64(u1 - u2, 0, 65535) }
+                              sub == 149 ==> { rv = s1 * s2 }
+                              sub == 150 ==> { route { s1 < s2 ==> { rv = s1 } _ ==> { rv = s2 } } }
+                              sub == 151 ==> { route { u1 < u2 ==> { rv = u1 } _ ==> { rv = u2 } } }
+                              sub == 152 ==> { route { s1 > s2 ==> { rv = s1 } _ ==> { rv = s2 } } }
+                              sub == 153 ==> { route { u1 > u2 ==> { rv = u1 } _ ==> { rv = u2 } } }
+                              _ ==> { rv = (u1 + u2 + 1) >>> 1 }
+                        }
+                        nb = was2IntrLaneSet16(nb, k, rv); k = k + 1
+                  } } }
+            }
+            (sub >= 55 and sub <= 64) or sub == 174 or sub == 177 or (sub >= 181 and sub <= 185) ==> {
+                  mut as int64: k = 0; infinite { route { k >= 4 ==> { break } _ ==> {
+                        mut as int64: s1 = was2IntrLaneGetI32(v1, k); mut as int64: s2 = was2IntrLaneGetI32(v2, k)
+                        mut as int64: u1 = s1 & 4294967295; mut as int64: u2 = s2 & 4294967295
+                        mut as int64: rv = 0
+                        route {
+                              sub >= 55 and sub <= 64 ==> {
+                                    route {
+                                          sub == 55 and s1 == s2 ==> { rv = -1 } sub == 56 and s1 != s2 ==> { rv = -1 }
+                                          sub == 57 and s1 < s2 ==> { rv = -1 } sub == 58 and u1 < u2 ==> { rv = -1 }
+                                          sub == 59 and s1 > s2 ==> { rv = -1 } sub == 60 and u1 > u2 ==> { rv = -1 }
+                                          sub == 61 and s1 <= s2 ==> { rv = -1 } sub == 62 and u1 <= u2 ==> { rv = -1 }
+                                          sub == 63 and s1 >= s2 ==> { rv = -1 } sub == 64 and u1 >= u2 ==> { rv = -1 }
+                                          _ ==> {}
+                                    }
+                              }
+                              sub == 174 ==> { rv = s1 + s2 }
+                              sub == 177 ==> { rv = s1 - s2 }
+                              sub == 181 ==> { rv = s1 * s2 }
+                              sub == 182 ==> { route { s1 < s2 ==> { rv = s1 } _ ==> { rv = s2 } } }
+                              sub == 183 ==> { route { u1 < u2 ==> { rv = u1 } _ ==> { rv = u2 } } }
+                              sub == 184 ==> { route { s1 > s2 ==> { rv = s1 } _ ==> { rv = s2 } } }
+                              _ ==> { route { u1 > u2 ==> { rv = u1 } _ ==> { rv = u2 } } }
+                        }
+                        nb = was2IntrLaneSet32(nb, k, rv); k = k + 1
+                  } } }
+            }
+            sub == 206 or sub == 209 or (sub >= 213 and sub <= 219) ==> {
+                  mut as int64: k = 0; infinite { route { k >= 2 ==> { break } _ ==> {
+                        mut as int64: s1 = was2IntrLaneGetI64(v1, k); mut as int64: s2 = was2IntrLaneGetI64(v2, k)
+                        mut as int64: rv = 0
+                        route {
+                              sub == 206 ==> { rv = s1 + s2 }
+                              sub == 209 ==> { rv = s1 - s2 }
+                              sub == 213 ==> { rv = s1 * s2 }
+                              sub == 214 and s1 == s2 ==> { rv = -1 }
+                              sub == 215 and s1 != s2 ==> { rv = -1 }
+                              sub == 216 and s1 < s2 ==> { rv = -1 }
+                              sub == 217 and s1 > s2 ==> { rv = -1 }
+                              sub == 218 and s1 <= s2 ==> { rv = -1 }
+                              sub == 219 and s1 >= s2 ==> { rv = -1 }
+                              _ ==> {}
+                        }
+                        nb = was2IntrLaneSet64(nb, k, rv); k = k + 1
+                  } } }
+            }
+            (sub >= 65 and sub <= 70) or (sub >= 228 and sub <= 235) ==> {
+                  mut as int64: k = 0; infinite { route { k >= 4 ==> { break } _ ==> {
+                        mut as float64: f1 = was2IntrLaneGetF32(v1, k); mut as float64: f2 = was2IntrLaneGetF32(v2, k)
+                        route {
+                              sub >= 65 and sub <= 70 ==> {
+                                    mut as int64: m = 0
+                                    route {
+                                          sub == 65 and f1 == f2 ==> { m = -1 } sub == 66 and not (f1 == f2) ==> { m = -1 }
+                                          sub == 67 and f1 < f2 ==> { m = -1 } sub == 68 and f1 > f2 ==> { m = -1 }
+                                          sub == 69 and f1 <= f2 ==> { m = -1 } sub == 70 and f1 >= f2 ==> { m = -1 }
+                                          _ ==> {}
+                                    }
+                                    nb = was2IntrLaneSet32(nb, k, m)
+                              }
+                              _ ==> {
+                                    mut as float64: fr = 0.0
+                                    route {
+                                          sub == 228 ==> { fr = was2IntrRoundF32(f1 + f2) }
+                                          sub == 229 ==> { fr = was2IntrRoundF32(f1 - f2) }
+                                          sub == 230 ==> { fr = was2IntrRoundF32(f1 * f2) }
+                                          sub == 231 ==> { fr = was2IntrRoundF32(f1 /f f2) }
+                                          sub == 232 ==> { fr = was2IntrRoundF32(was2IntrFloatMin(f1, f2)) }
+                                          sub == 233 ==> { fr = was2IntrRoundF32(was2IntrFloatMax(f1, f2)) }
+                                          sub == 234 ==> { route { f2 < f1 ==> { fr = f2 } _ ==> { fr = f1 } } }
+                                          _ ==> { route { f1 < f2 ==> { fr = f2 } _ ==> { fr = f1 } } }
+                                    }
+                                    nb = was2IntrLaneSetF32(nb, k, fr)
+                              }
+                        }
+                        k = k + 1
+                  } } }
+            }
+            _ ==> {
+                  mut as int64: k = 0; infinite { route { k >= 2 ==> { break } _ ==> {
+                        mut as float64: f1 = was2IntrLaneGetF64(v1, k); mut as float64: f2 = was2IntrLaneGetF64(v2, k)
+                        route {
+                              sub >= 71 and sub <= 76 ==> {
+                                    mut as int64: m = 0
+                                    route {
+                                          sub == 71 and f1 == f2 ==> { m = -1 } sub == 72 and not (f1 == f2) ==> { m = -1 }
+                                          sub == 73 and f1 < f2 ==> { m = -1 } sub == 74 and f1 > f2 ==> { m = -1 }
+                                          sub == 75 and f1 <= f2 ==> { m = -1 } sub == 76 and f1 >= f2 ==> { m = -1 }
+                                          _ ==> {}
+                                    }
+                                    nb = was2IntrLaneSet64(nb, k, m)
+                              }
+                              _ ==> {
+                                    mut as float64: fr = 0.0
+                                    route {
+                                          sub == 240 ==> { fr = f1 + f2 }
+                                          sub == 241 ==> { fr = f1 - f2 }
+                                          sub == 242 ==> { fr = f1 * f2 }
+                                          sub == 243 ==> { fr = f1 /f f2 }
+                                          sub == 244 ==> { fr = was2IntrFloatMin(f1, f2) }
+                                          sub == 245 ==> { fr = was2IntrFloatMax(f1, f2) }
+                                          sub == 246 ==> { route { f2 < f1 ==> { fr = f2 } _ ==> { fr = f1 } } }
+                                          _ ==> { route { f1 < f2 ==> { fr = f2 } _ ==> { fr = f1 } } }
+                                    }
+                                    nb = was2IntrLaneSetF64(nb, k, fr)
+                              }
+                        }
+                        k = k + 1
+                  } } }
+            }
+      }
+      emit(nice, was2IntrSlotWrite(dst, nb), "ok")
+}
+
+#L ------------------------------------------------------------------------------
+#L 7. Todos os 236 Intrínsecos Publicos SIMD 0xFD (Wrappers Nomeados 1-to-1)
+#L ------------------------------------------------------------------------------
+function (was2SimdV128Load) (as int64: dst, as int64: off) as int64 { emit(nice, was2IntrSimdMemLoad(0, dst, off), "ok") }
+function (was2SimdV128Load8x8S) (as int64: dst, as int64: off) as int64 { emit(nice, was2IntrSimdMemLoad(1, dst, off), "ok") }
+function (was2SimdV128Load8x8U) (as int64: dst, as int64: off) as int64 { emit(nice, was2IntrSimdMemLoad(2, dst, off), "ok") }
+function (was2SimdV128Load16x4S) (as int64: dst, as int64: off) as int64 { emit(nice, was2IntrSimdMemLoad(3, dst, off), "ok") }
+function (was2SimdV128Load16x4U) (as int64: dst, as int64: off) as int64 { emit(nice, was2IntrSimdMemLoad(4, dst, off), "ok") }
+function (was2SimdV128Load32x2S) (as int64: dst, as int64: off) as int64 { emit(nice, was2IntrSimdMemLoad(5, dst, off), "ok") }
+function (was2SimdV128Load32x2U) (as int64: dst, as int64: off) as int64 { emit(nice, was2IntrSimdMemLoad(6, dst, off), "ok") }
+function (was2SimdV128Load8Splat) (as int64: dst, as int64: off) as int64 { emit(nice, was2IntrSimdMemLoad(7, dst, off), "ok") }
+function (was2SimdV128Load16Splat) (as int64: dst, as int64: off) as int64 { emit(nice, was2IntrSimdMemLoad(8, dst, off), "ok") }
+function (was2SimdV128Load32Splat) (as int64: dst, as int64: off) as int64 { emit(nice, was2IntrSimdMemLoad(9, dst, off), "ok") }
+function (was2SimdV128Load64Splat) (as int64: dst, as int64: off) as int64 { emit(nice, was2IntrSimdMemLoad(10, dst, off), "ok") }
+function (was2SimdV128Store) (as int64: off, as int64: src) as int64 { emit(nice, was2IntrSimdMemStore(off, src), "ok") }
+function (was2SimdV128Const) (as int64: dst, as string: hex32) as int64 { emit(nice, was2IntrSimdConstHex(dst, hex32), "ok") }
+function (was2SimdI8x16Shuffle) (as int64: dst, as int64: a, as int64: b, as string: lanes_csv) as int64 { emit(nice, was2IntrSimdShuffle(dst, a, b, lanes_csv), "ok") }
+function (was2SimdI8x16Swizzle) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(14, dst, a, b), "ok") }
+function (was2SimdI8x16Splat) (as int64: dst, as int64: v) as int64 { emit(nice, was2IntrSimdSplatI(15, dst, v), "ok") }
+function (was2SimdI16x8Splat) (as int64: dst, as int64: v) as int64 { emit(nice, was2IntrSimdSplatI(16, dst, v), "ok") }
+function (was2SimdI32x4Splat) (as int64: dst, as int64: v) as int64 { emit(nice, was2IntrSimdSplatI(17, dst, v), "ok") }
+function (was2SimdI64x2Splat) (as int64: dst, as int64: v) as int64 { emit(nice, was2IntrSimdSplatI(18, dst, v), "ok") }
+function (was2SimdF32x4Splat) (as int64: dst, as float64: fv) as int64 { emit(nice, was2IntrSimdSplatF(19, dst, fv), "ok") }
+function (was2SimdF64x2Splat) (as int64: dst, as float64: fv) as int64 { emit(nice, was2IntrSimdSplatF(20, dst, fv), "ok") }
+function (was2SimdI8x16ExtractLaneS) (as int64: src, as int64: ln) as int64 { emit(nice, was2IntrSimdExtractI(21, src, ln), "ok") }
+function (was2SimdI8x16ExtractLaneU) (as int64: src, as int64: ln) as int64 { emit(nice, was2IntrSimdExtractI(22, src, ln), "ok") }
+function (was2SimdI8x16ReplaceLane) (as int64: dst, as int64: src, as int64: ln, as int64: v) as int64 { emit(nice, was2IntrSimdReplaceI(23, dst, src, ln, v), "ok") }
+function (was2SimdI16x8ExtractLaneS) (as int64: src, as int64: ln) as int64 { emit(nice, was2IntrSimdExtractI(24, src, ln), "ok") }
+function (was2SimdI16x8ExtractLaneU) (as int64: src, as int64: ln) as int64 { emit(nice, was2IntrSimdExtractI(25, src, ln), "ok") }
+function (was2SimdI16x8ReplaceLane) (as int64: dst, as int64: src, as int64: ln, as int64: v) as int64 { emit(nice, was2IntrSimdReplaceI(26, dst, src, ln, v), "ok") }
+function (was2SimdI32x4ExtractLane) (as int64: src, as int64: ln) as int64 { emit(nice, was2IntrSimdExtractI(27, src, ln), "ok") }
+function (was2SimdI32x4ReplaceLane) (as int64: dst, as int64: src, as int64: ln, as int64: v) as int64 { emit(nice, was2IntrSimdReplaceI(28, dst, src, ln, v), "ok") }
+function (was2SimdI64x2ExtractLane) (as int64: src, as int64: ln) as int64 { emit(nice, was2IntrSimdExtractI(29, src, ln), "ok") }
+function (was2SimdI64x2ReplaceLane) (as int64: dst, as int64: src, as int64: ln, as int64: v) as int64 { emit(nice, was2IntrSimdReplaceI(30, dst, src, ln, v), "ok") }
+function (was2SimdF32x4ExtractLane) (as int64: src, as int64: ln) as float64 { emit(nice, was2IntrSimdExtractF(31, src, ln), "ok") }
+function (was2SimdF32x4ReplaceLane) (as int64: dst, as int64: src, as int64: ln, as float64: fv) as int64 { emit(nice, was2IntrSimdReplaceF(32, dst, src, ln, fv), "ok") }
+function (was2SimdF64x2ExtractLane) (as int64: src, as int64: ln) as float64 { emit(nice, was2IntrSimdExtractF(33, src, ln), "ok") }
+function (was2SimdF64x2ReplaceLane) (as int64: dst, as int64: src, as int64: ln, as float64: fv) as int64 { emit(nice, was2IntrSimdReplaceF(34, dst, src, ln, fv), "ok") }
+function (was2SimdI8x16Eq) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(35, dst, a, b), "ok") }
+function (was2SimdI8x16Ne) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(36, dst, a, b), "ok") }
+function (was2SimdI8x16LtS) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(37, dst, a, b), "ok") }
+function (was2SimdI8x16LtU) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(38, dst, a, b), "ok") }
+function (was2SimdI8x16GtS) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(39, dst, a, b), "ok") }
+function (was2SimdI8x16GtU) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(40, dst, a, b), "ok") }
+function (was2SimdI8x16LeS) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(41, dst, a, b), "ok") }
+function (was2SimdI8x16LeU) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(42, dst, a, b), "ok") }
+function (was2SimdI8x16GeS) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(43, dst, a, b), "ok") }
+function (was2SimdI8x16GeU) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(44, dst, a, b), "ok") }
+function (was2SimdI16x8Eq) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(45, dst, a, b), "ok") }
+function (was2SimdI16x8Ne) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(46, dst, a, b), "ok") }
+function (was2SimdI16x8LtS) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(47, dst, a, b), "ok") }
+function (was2SimdI16x8LtU) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(48, dst, a, b), "ok") }
+function (was2SimdI16x8GtS) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(49, dst, a, b), "ok") }
+function (was2SimdI16x8GtU) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(50, dst, a, b), "ok") }
+function (was2SimdI16x8LeS) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(51, dst, a, b), "ok") }
+function (was2SimdI16x8LeU) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(52, dst, a, b), "ok") }
+function (was2SimdI16x8GeS) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(53, dst, a, b), "ok") }
+function (was2SimdI16x8GeU) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(54, dst, a, b), "ok") }
+function (was2SimdI32x4Eq) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(55, dst, a, b), "ok") }
+function (was2SimdI32x4Ne) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(56, dst, a, b), "ok") }
+function (was2SimdI32x4LtS) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(57, dst, a, b), "ok") }
+function (was2SimdI32x4LtU) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(58, dst, a, b), "ok") }
+function (was2SimdI32x4GtS) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(59, dst, a, b), "ok") }
+function (was2SimdI32x4GtU) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(60, dst, a, b), "ok") }
+function (was2SimdI32x4LeS) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(61, dst, a, b), "ok") }
+function (was2SimdI32x4LeU) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(62, dst, a, b), "ok") }
+function (was2SimdI32x4GeS) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(63, dst, a, b), "ok") }
+function (was2SimdI32x4GeU) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(64, dst, a, b), "ok") }
+function (was2SimdF32x4Eq) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(65, dst, a, b), "ok") }
+function (was2SimdF32x4Ne) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(66, dst, a, b), "ok") }
+function (was2SimdF32x4Lt) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(67, dst, a, b), "ok") }
+function (was2SimdF32x4Gt) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(68, dst, a, b), "ok") }
+function (was2SimdF32x4Le) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(69, dst, a, b), "ok") }
+function (was2SimdF32x4Ge) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(70, dst, a, b), "ok") }
+function (was2SimdF64x2Eq) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(71, dst, a, b), "ok") }
+function (was2SimdF64x2Ne) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(72, dst, a, b), "ok") }
+function (was2SimdF64x2Lt) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(73, dst, a, b), "ok") }
+function (was2SimdF64x2Gt) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(74, dst, a, b), "ok") }
+function (was2SimdF64x2Le) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(75, dst, a, b), "ok") }
+function (was2SimdF64x2Ge) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(76, dst, a, b), "ok") }
+function (was2SimdV128Not) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(77, dst, src), "ok") }
+function (was2SimdV128And) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(78, dst, a, b), "ok") }
+function (was2SimdV128Andnot) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(79, dst, a, b), "ok") }
+function (was2SimdV128Or) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(80, dst, a, b), "ok") }
+function (was2SimdV128Xor) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(81, dst, a, b), "ok") }
+function (was2SimdV128Bitselect) (as int64: dst, as int64: a, as int64: b, as int64: mask) as int64 { emit(nice, was2IntrSimdBitselect(dst, a, b, mask), "ok") }
+function (was2SimdV128AnyTrue) (as int64: src) as int64 { emit(nice, was2IntrSimdToI32(83, src), "ok") }
+function (was2SimdV128Load8Lane) (as int64: dst, as int64: off, as int64: src, as int64: ln) as int64 { emit(nice, was2IntrSimdMemLoadLane(1, dst, off, src, ln), "ok") }
+function (was2SimdV128Load16Lane) (as int64: dst, as int64: off, as int64: src, as int64: ln) as int64 { emit(nice, was2IntrSimdMemLoadLane(2, dst, off, src, ln), "ok") }
+function (was2SimdV128Load32Lane) (as int64: dst, as int64: off, as int64: src, as int64: ln) as int64 { emit(nice, was2IntrSimdMemLoadLane(4, dst, off, src, ln), "ok") }
+function (was2SimdV128Load64Lane) (as int64: dst, as int64: off, as int64: src, as int64: ln) as int64 { emit(nice, was2IntrSimdMemLoadLane(8, dst, off, src, ln), "ok") }
+function (was2SimdV128Store8Lane) (as int64: off, as int64: src, as int64: ln) as int64 { emit(nice, was2IntrSimdMemStoreLane(1, off, src, ln), "ok") }
+function (was2SimdV128Store16Lane) (as int64: off, as int64: src, as int64: ln) as int64 { emit(nice, was2IntrSimdMemStoreLane(2, off, src, ln), "ok") }
+function (was2SimdV128Store32Lane) (as int64: off, as int64: src, as int64: ln) as int64 { emit(nice, was2IntrSimdMemStoreLane(4, off, src, ln), "ok") }
+function (was2SimdV128Store64Lane) (as int64: off, as int64: src, as int64: ln) as int64 { emit(nice, was2IntrSimdMemStoreLane(8, off, src, ln), "ok") }
+function (was2SimdV128Load32Zero) (as int64: dst, as int64: off) as int64 { emit(nice, was2IntrSimdMemLoad(92, dst, off), "ok") }
+function (was2SimdV128Load64Zero) (as int64: dst, as int64: off) as int64 { emit(nice, was2IntrSimdMemLoad(93, dst, off), "ok") }
+function (was2SimdF32x4DemoteF64x2Zero) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(94, dst, src), "ok") }
+function (was2SimdF64x2PromoteLowF32x4) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(95, dst, src), "ok") }
+function (was2SimdI8x16Abs) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(96, dst, src), "ok") }
+function (was2SimdI8x16Neg) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(97, dst, src), "ok") }
+function (was2SimdI8x16Popcnt) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(98, dst, src), "ok") }
+function (was2SimdI8x16AllTrue) (as int64: src) as int64 { emit(nice, was2IntrSimdToI32(99, src), "ok") }
+function (was2SimdI8x16Bitmask) (as int64: src) as int64 { emit(nice, was2IntrSimdToI32(100, src), "ok") }
+function (was2SimdI8x16NarrowI16x8S) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(101, dst, a, b), "ok") }
+function (was2SimdI8x16NarrowI16x8U) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(102, dst, a, b), "ok") }
+function (was2SimdF32x4Ceil) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(103, dst, src), "ok") }
+function (was2SimdF32x4Floor) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(104, dst, src), "ok") }
+function (was2SimdF32x4Trunc) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(105, dst, src), "ok") }
+function (was2SimdF32x4Nearest) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(106, dst, src), "ok") }
+function (was2SimdI8x16Shl) (as int64: dst, as int64: src, as int64: cnt) as int64 { emit(nice, was2IntrSimdShift(107, dst, src, cnt), "ok") }
+function (was2SimdI8x16ShrS) (as int64: dst, as int64: src, as int64: cnt) as int64 { emit(nice, was2IntrSimdShift(108, dst, src, cnt), "ok") }
+function (was2SimdI8x16ShrU) (as int64: dst, as int64: src, as int64: cnt) as int64 { emit(nice, was2IntrSimdShift(109, dst, src, cnt), "ok") }
+function (was2SimdI8x16Add) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(110, dst, a, b), "ok") }
+function (was2SimdI8x16AddSatS) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(111, dst, a, b), "ok") }
+function (was2SimdI8x16AddSatU) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(112, dst, a, b), "ok") }
+function (was2SimdI8x16Sub) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(113, dst, a, b), "ok") }
+function (was2SimdI8x16SubSatS) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(114, dst, a, b), "ok") }
+function (was2SimdI8x16SubSatU) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(115, dst, a, b), "ok") }
+function (was2SimdF64x2Ceil) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(116, dst, src), "ok") }
+function (was2SimdF64x2Floor) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(117, dst, src), "ok") }
+function (was2SimdI8x16MinS) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(118, dst, a, b), "ok") }
+function (was2SimdI8x16MinU) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(119, dst, a, b), "ok") }
+function (was2SimdI8x16MaxS) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(120, dst, a, b), "ok") }
+function (was2SimdI8x16MaxU) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(121, dst, a, b), "ok") }
+function (was2SimdF64x2Trunc) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(122, dst, src), "ok") }
+function (was2SimdI8x16AvgrU) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(123, dst, a, b), "ok") }
+function (was2SimdI16x8ExtaddPairwiseI8x16S) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(124, dst, src), "ok") }
+function (was2SimdI16x8ExtaddPairwiseI8x16U) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(125, dst, src), "ok") }
+function (was2SimdI32x4ExtaddPairwiseI16x8S) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(126, dst, src), "ok") }
+function (was2SimdI32x4ExtaddPairwiseI16x8U) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(127, dst, src), "ok") }
+function (was2SimdI16x8Abs) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(128, dst, src), "ok") }
+function (was2SimdI16x8Neg) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(129, dst, src), "ok") }
+function (was2SimdI16x8Q15mulrSatS) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(130, dst, a, b), "ok") }
+function (was2SimdI16x8AllTrue) (as int64: src) as int64 { emit(nice, was2IntrSimdToI32(131, src), "ok") }
+function (was2SimdI16x8Bitmask) (as int64: src) as int64 { emit(nice, was2IntrSimdToI32(132, src), "ok") }
+function (was2SimdI16x8NarrowI32x4S) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(133, dst, a, b), "ok") }
+function (was2SimdI16x8NarrowI32x4U) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(134, dst, a, b), "ok") }
+function (was2SimdI16x8ExtendLowI8x16S) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(135, dst, src), "ok") }
+function (was2SimdI16x8ExtendHighI8x16S) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(136, dst, src), "ok") }
+function (was2SimdI16x8ExtendLowI8x16U) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(137, dst, src), "ok") }
+function (was2SimdI16x8ExtendHighI8x16U) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(138, dst, src), "ok") }
+function (was2SimdI16x8Shl) (as int64: dst, as int64: src, as int64: cnt) as int64 { emit(nice, was2IntrSimdShift(139, dst, src, cnt), "ok") }
+function (was2SimdI16x8ShrS) (as int64: dst, as int64: src, as int64: cnt) as int64 { emit(nice, was2IntrSimdShift(140, dst, src, cnt), "ok") }
+function (was2SimdI16x8ShrU) (as int64: dst, as int64: src, as int64: cnt) as int64 { emit(nice, was2IntrSimdShift(141, dst, src, cnt), "ok") }
+function (was2SimdI16x8Add) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(142, dst, a, b), "ok") }
+function (was2SimdI16x8AddSatS) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(143, dst, a, b), "ok") }
+function (was2SimdI16x8AddSatU) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(144, dst, a, b), "ok") }
+function (was2SimdI16x8Sub) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(145, dst, a, b), "ok") }
+function (was2SimdI16x8SubSatS) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(146, dst, a, b), "ok") }
+function (was2SimdI16x8SubSatU) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(147, dst, a, b), "ok") }
+function (was2SimdF64x2Nearest) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(148, dst, src), "ok") }
+function (was2SimdI16x8Mul) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(149, dst, a, b), "ok") }
+function (was2SimdI16x8MinS) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(150, dst, a, b), "ok") }
+function (was2SimdI16x8MinU) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(151, dst, a, b), "ok") }
+function (was2SimdI16x8MaxS) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(152, dst, a, b), "ok") }
+function (was2SimdI16x8MaxU) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(153, dst, a, b), "ok") }
+function (was2SimdI16x8AvgrU) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(155, dst, a, b), "ok") }
+function (was2SimdI16x8ExtmulLowI8x16S) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(156, dst, a, b), "ok") }
+function (was2SimdI16x8ExtmulHighI8x16S) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(157, dst, a, b), "ok") }
+function (was2SimdI16x8ExtmulLowI8x16U) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(158, dst, a, b), "ok") }
+function (was2SimdI16x8ExtmulHighI8x16U) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(159, dst, a, b), "ok") }
+function (was2SimdI32x4Abs) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(160, dst, src), "ok") }
+function (was2SimdI32x4Neg) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(161, dst, src), "ok") }
+function (was2SimdI32x4AllTrue) (as int64: src) as int64 { emit(nice, was2IntrSimdToI32(163, src), "ok") }
+function (was2SimdI32x4Bitmask) (as int64: src) as int64 { emit(nice, was2IntrSimdToI32(164, src), "ok") }
+function (was2SimdI32x4ExtendLowI16x8S) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(167, dst, src), "ok") }
+function (was2SimdI32x4ExtendHighI16x8S) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(168, dst, src), "ok") }
+function (was2SimdI32x4ExtendLowI16x8U) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(169, dst, src), "ok") }
+function (was2SimdI32x4ExtendHighI16x8U) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(170, dst, src), "ok") }
+function (was2SimdI32x4Shl) (as int64: dst, as int64: src, as int64: cnt) as int64 { emit(nice, was2IntrSimdShift(171, dst, src, cnt), "ok") }
+function (was2SimdI32x4ShrS) (as int64: dst, as int64: src, as int64: cnt) as int64 { emit(nice, was2IntrSimdShift(172, dst, src, cnt), "ok") }
+function (was2SimdI32x4ShrU) (as int64: dst, as int64: src, as int64: cnt) as int64 { emit(nice, was2IntrSimdShift(173, dst, src, cnt), "ok") }
+function (was2SimdI32x4Add) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(174, dst, a, b), "ok") }
+function (was2SimdI32x4Sub) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(177, dst, a, b), "ok") }
+function (was2SimdI32x4Mul) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(181, dst, a, b), "ok") }
+function (was2SimdI32x4MinS) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(182, dst, a, b), "ok") }
+function (was2SimdI32x4MinU) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(183, dst, a, b), "ok") }
+function (was2SimdI32x4MaxS) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(184, dst, a, b), "ok") }
+function (was2SimdI32x4MaxU) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(185, dst, a, b), "ok") }
+function (was2SimdI32x4DotI16x8S) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(186, dst, a, b), "ok") }
+function (was2SimdI32x4ExtmulLowI16x8S) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(188, dst, a, b), "ok") }
+function (was2SimdI32x4ExtmulHighI16x8S) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(189, dst, a, b), "ok") }
+function (was2SimdI32x4ExtmulLowI16x8U) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(190, dst, a, b), "ok") }
+function (was2SimdI32x4ExtmulHighI16x8U) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(191, dst, a, b), "ok") }
+function (was2SimdI64x2Abs) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(192, dst, src), "ok") }
+function (was2SimdI64x2Neg) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(193, dst, src), "ok") }
+function (was2SimdI64x2AllTrue) (as int64: src) as int64 { emit(nice, was2IntrSimdToI32(195, src), "ok") }
+function (was2SimdI64x2Bitmask) (as int64: src) as int64 { emit(nice, was2IntrSimdToI32(196, src), "ok") }
+function (was2SimdI64x2ExtendLowI32x4S) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(199, dst, src), "ok") }
+function (was2SimdI64x2ExtendHighI32x4S) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(200, dst, src), "ok") }
+function (was2SimdI64x2ExtendLowI32x4U) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(201, dst, src), "ok") }
+function (was2SimdI64x2ExtendHighI32x4U) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(202, dst, src), "ok") }
+function (was2SimdI64x2Shl) (as int64: dst, as int64: src, as int64: cnt) as int64 { emit(nice, was2IntrSimdShift(203, dst, src, cnt), "ok") }
+function (was2SimdI64x2ShrS) (as int64: dst, as int64: src, as int64: cnt) as int64 { emit(nice, was2IntrSimdShift(204, dst, src, cnt), "ok") }
+function (was2SimdI64x2ShrU) (as int64: dst, as int64: src, as int64: cnt) as int64 { emit(nice, was2IntrSimdShift(205, dst, src, cnt), "ok") }
+function (was2SimdI64x2Add) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(206, dst, a, b), "ok") }
+function (was2SimdI64x2Sub) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(209, dst, a, b), "ok") }
+function (was2SimdI64x2Mul) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(213, dst, a, b), "ok") }
+function (was2SimdI64x2Eq) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(214, dst, a, b), "ok") }
+function (was2SimdI64x2Ne) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(215, dst, a, b), "ok") }
+function (was2SimdI64x2LtS) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(216, dst, a, b), "ok") }
+function (was2SimdI64x2GtS) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(217, dst, a, b), "ok") }
+function (was2SimdI64x2LeS) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(218, dst, a, b), "ok") }
+function (was2SimdI64x2GeS) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(219, dst, a, b), "ok") }
+function (was2SimdI64x2ExtmulLowI32x4S) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(220, dst, a, b), "ok") }
+function (was2SimdI64x2ExtmulHighI32x4S) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(221, dst, a, b), "ok") }
+function (was2SimdI64x2ExtmulLowI32x4U) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(222, dst, a, b), "ok") }
+function (was2SimdI64x2ExtmulHighI32x4U) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(223, dst, a, b), "ok") }
+function (was2SimdF32x4Abs) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(224, dst, src), "ok") }
+function (was2SimdF32x4Neg) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(225, dst, src), "ok") }
+function (was2SimdF32x4Sqrt) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(227, dst, src), "ok") }
+function (was2SimdF32x4Add) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(228, dst, a, b), "ok") }
+function (was2SimdF32x4Sub) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(229, dst, a, b), "ok") }
+function (was2SimdF32x4Mul) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(230, dst, a, b), "ok") }
+function (was2SimdF32x4Div) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(231, dst, a, b), "ok") }
+function (was2SimdF32x4Min) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(232, dst, a, b), "ok") }
+function (was2SimdF32x4Max) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(233, dst, a, b), "ok") }
+function (was2SimdF32x4Pmin) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(234, dst, a, b), "ok") }
+function (was2SimdF32x4Pmax) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(235, dst, a, b), "ok") }
+function (was2SimdF64x2Abs) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(236, dst, src), "ok") }
+function (was2SimdF64x2Neg) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(237, dst, src), "ok") }
+function (was2SimdF64x2Sqrt) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(239, dst, src), "ok") }
+function (was2SimdF64x2Add) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(240, dst, a, b), "ok") }
+function (was2SimdF64x2Sub) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(241, dst, a, b), "ok") }
+function (was2SimdF64x2Mul) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(242, dst, a, b), "ok") }
+function (was2SimdF64x2Div) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(243, dst, a, b), "ok") }
+function (was2SimdF64x2Min) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(244, dst, a, b), "ok") }
+function (was2SimdF64x2Max) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(245, dst, a, b), "ok") }
+function (was2SimdF64x2Pmin) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(246, dst, a, b), "ok") }
+function (was2SimdF64x2Pmax) (as int64: dst, as int64: a, as int64: b) as int64 { emit(nice, was2IntrSimdBin(247, dst, a, b), "ok") }
+function (was2SimdI32x4TruncSatF32x4S) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(248, dst, src), "ok") }
+function (was2SimdI32x4TruncSatF32x4U) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(249, dst, src), "ok") }
+function (was2SimdF32x4ConvertI32x4S) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(250, dst, src), "ok") }
+function (was2SimdF32x4ConvertI32x4U) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(251, dst, src), "ok") }
+function (was2SimdI32x4TruncSatF64x2SZero) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(252, dst, src), "ok") }
+function (was2SimdI32x4TruncSatF64x2UZero) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(253, dst, src), "ok") }
+function (was2SimdF64x2ConvertLowI32x4S) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(254, dst, src), "ok") }
+function (was2SimdF64x2ConvertLowI32x4U) (as int64: dst, as int64: src) as int64 { emit(nice, was2IntrSimdUnary(255, dst, src), "ok") }

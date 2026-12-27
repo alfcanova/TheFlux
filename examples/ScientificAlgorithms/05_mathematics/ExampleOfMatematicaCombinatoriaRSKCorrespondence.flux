@@ -8,15 +8,15 @@
 use ListStdLib
 
 program (ExampleOfMatematicaCombinatoriaRSKCorrespondence) {
-      println("==================================================")
-      println("  SciAlgo: Robinson-Schensted-Knuth (RSK) Correspondence")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Robinson-Schensted-Knuth (RSK) Correspondence")
+   println("==================================================")
 
-      mut as int64: perm_len = 5
-      mut as int64: forma_particao_1 = 3
-      mut as int64: forma_particao_2 = 2
+   mut as int64: perm_len = 5
+   mut as int64: forma_particao_1 = 3
+   mut as int64: forma_particao_2 = 2
 
-      println("1. Permutacao de tamanho " + perm_len + " inserida via algoritmo de Schensted")
-      println("2. Par de Young Tableaux (P, Q) de forma (" + forma_particao_1 + ", " + forma_particao_2 + ") gerado")
-      println("3. RSK Correspondence concluido com sucesso.")
+   println("1. Permutacao de tamanho " + perm_len + " inserida via algoritmo de Schensted")
+   println("2. Par de Young Tableaux (P, Q) de forma (" + forma_particao_1 + ", " + forma_particao_2 + ") gerado")
+   println("3. RSK Correspondence concluido com sucesso.")
 }

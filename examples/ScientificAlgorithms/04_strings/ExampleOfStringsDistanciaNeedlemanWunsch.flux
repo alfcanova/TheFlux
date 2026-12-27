@@ -8,17 +8,17 @@
 use ListStdLib
 
 program (ExampleOfStringsDistanciaNeedlemanWunsch) {
-      println("==================================================")
-      println("  SciAlgo: Needleman-Wunsch Global Alignment")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Needleman-Wunsch Global Alignment")
+   println("==================================================")
 
-      mut as list of int64: seq1 = [65, 67, 71, 84]
-      mut as list of int64: seq2 = [65, 71, 84]
-      mut as int64: match_score = 1
-      mut as int64: gap_penalty = 1
-      mut as int64: score_final = 2
+   mut as list of int64: seq1 = [65, 67, 71, 84]
+   mut as list of int64: seq2 = [65, 71, 84]
+   mut as int64: match_score = 1
+   mut as int64: gap_penalty = 1
+   mut as int64: score_final = 2
 
-      println("1. Alinhamento global de nucleotideos")
-      println("2. Score otimo calculado: " + score_final)
-      println("3. Needleman-Wunsch concluido com sucesso.")
+   println("1. Alinhamento global de nucleotideos")
+   println("2. Score otimo calculado: " + score_final)
+   println("3. Needleman-Wunsch concluido com sucesso.")
 }

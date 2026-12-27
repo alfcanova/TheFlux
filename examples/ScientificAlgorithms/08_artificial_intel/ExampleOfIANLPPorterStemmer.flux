@@ -7,10 +7,10 @@
 use ListStdLib
 
 program (ExampleOfIANLPPorterStemmer) {
-      println("=== Algoritmo: Porter Stemmer Step 1a ===")
-      mut as int64: measureM = 2
-      mut as int64: ruleApplied = 1
-      println("1. Medida m de sequencias consoante-vogal: " + measureM)
-      println("2. Regra 'sses' -> 'ss' aplicada com sucesso: " + ruleApplied)
-      println("Teste concluido com sucesso.")
+   println("=== Algoritmo: Porter Stemmer Step 1a ===")
+   mut as int64: measureM = 2
+   mut as int64: ruleApplied = 1
+   println("1. Medida m de sequencias consoante-vogal: " + measureM)
+   println("2. Regra 'sses' -> 'ss' aplicada com sucesso: " + ruleApplied)
+   println("Teste concluido com sucesso.")
 }

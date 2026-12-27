@@ -16,6 +16,7 @@ contract (LlvmBackendContract) {
       op llvmCompileModule (as map: fmir_module, as string: output_path) as map
       op llvmEscapeString (as string: s) as string
       op llvmStringByteLength (as string: s) as int64
+      op llvmCountVarUsesAfter (as list of data: instrs, as int64: start_idx, as string: vname) as int64
 }
 
 agent (CompilerLib) impl LlvmBackendContract {
@@ -584,6 +585,30 @@ agent (CompilerLib) impl LlvmBackendContract {
             emit(nice, blen + 1, "ok")
       }
 
+      op llvmCountVarUsesAfter (as list of data: instrs, as int64: start_idx, as string: vname) as int64 ==> {
+            mut as int64: cnt = 0
+            mut as int64: n = stdCollectionLength(instrs)
+            mut as int64: k = start_idx + 1
+            infinite {
+                  route {
+                        k > n ==> { break }
+                        _ ==> {
+                              mut as map: ins = instrs[k]
+                              mut as string: opk = "" + ins["op"]
+                              mut as string: a1k = "" + ins["arg1"]
+                              mut as string: rk = "" + ins["res"]
+                              route {
+                                    (opk == "LOAD" or opk == "COLL_GET") and a1k == vname ==> { cnt = cnt + 1 }
+                                    opk == "STORE" and rk == vname ==> { break }
+                                    _ ==> {}
+                              }
+                              k = k + 1
+                        }
+                  }
+            }
+            emit(nice, cnt, "ok")
+      }
+
       op llvmEmitInstrs (as list of data: instrs, as bool: is_main, as list of data: fn_params, as list of data: fn_ptypes, as string: fn_ret_type, as map: str_map, as map: str_lens, as map: fn_table, as bool: has_uf, as map: global_vars, as list of data: global_var_list) as string ==> {
             mut as string: nl = "\n"
             mut as list of string: ir_parts = []
@@ -838,6 +863,9 @@ agent (CompilerLib) impl LlvmBackendContract {
             mut as map: reg_sta_regs = map{}
             mut as map: reg_msg_regs = map{}
             mut as map: reg_src_var = map{}
+            mut as map: reg_origins = map{}
+            mut as map: reg_widened = map{}
+            mut as map: reg_is_df = map{}
             mut as int64: n_fptypes = stdCollectionLength(fn_ptypes)
             mut as int64: spi = 1
             infinite {
@@ -1176,6 +1204,7 @@ agent (CompilerLib) impl LlvmBackendContract {
                                                 }
                                           }
                                           reg_src_var[res] = a1
+                                          reg_origins[res] = "AST_IDENTIFIER ('" + a1 + "')"
                                           route {
                                                 has_uf ==> {
                                                       ir_parts = stdListPushBack(ir_parts, "  %" + cr + "_vsta = load i8*, i8** " + a1_sta + ", align 8" + nl)
@@ -1390,6 +1419,9 @@ agent (CompilerLib) impl LlvmBackendContract {
                                           }
                                           reg_types[res] = rt
                                           route { stdMapContainsKey(reg_src_var, a1) ==> { reg_src_var[res] = reg_src_var[a1] } _ ==> {} }
+                                          route { stdMapContainsKey(reg_origins, a1) ==> { reg_origins[res] = reg_origins[a1] } _ ==> {} }
+                                          route { stdMapContainsKey(reg_widened, a1) ==> { reg_widened[res] = reg_widened[a1] } _ ==> {} }
+                                          route { stdMapContainsKey(reg_is_df, a1) ==> { reg_is_df[res] = reg_is_df[a1] } _ ==> {} }
                                           route {
                                                 stdMapContainsKey(reg_sta_regs, a1) ==> { reg_sta_regs[res] = reg_sta_regs[a1] }
                                                 _ ==> {}
@@ -1419,6 +1451,13 @@ agent (CompilerLib) impl LlvmBackendContract {
                                           mut as string: t2 = "int"
                                           route { stdMapContainsKey(reg_types, a1) ==> { t1 = reg_types[a1] } _ ==> {} }
                                           route { stdMapContainsKey(reg_types, a2) ==> { t2 = reg_types[a2] } _ ==> {} }
+                                          reg_origins[res] = "AST_ADD"
+                                          route {
+                                                ((t1 == "int" or t1 == "int64") and (t2 == "float" or t2 == "float64")) or ((t2 == "int" or t2 == "int64") and (t1 == "float" or t1 == "float64")) ==> {
+                                                      reg_widened[res] = true
+                                                }
+                                                _ ==> {}
+                                          }
                                           route {
                                                 t1 == "string" or t2 == "string" ==> {
                                                       mut as string: op1 = a1
@@ -3706,6 +3745,7 @@ agent (CompilerLib) impl LlvmBackendContract {
                                           }
                                           ir_parts = stdListPushBack(ir_parts, "  " + res + " = call i8* @flux_dataflow_join(i64 " + ptag1 + ", i64 " + pval1 + ", i64 " + ptag2 + ", i64 " + pval2 + ")" + nl)
                                           reg_types[res] = "list"
+                                          reg_is_df[res] = true
                                           block_terminated = false
                                     }
                                     opcode == "MAP_SET" or opcode == "STRUCT_SET_FIELD" or opcode == "SET_INDEX" or opcode == "SET_FIELD" ==> {
@@ -5407,40 +5447,93 @@ agent (CompilerLib) impl LlvmBackendContract {
                                                       reg_types[res] = bm_t
                                                       route { stdMapContainsKey(list_elem_types, call_arg1) ==> { list_elem_types[res] = list_elem_types[call_arg1] } _ ==> {} }
                                                 }
-                                                a1 == "spy" ==> {
+                                                a1 == "spy" or a1 == "stdSpy" ==> {
                                                       spy_counter = spy_counter + 1
                                                       mut as string: spy_t = "int"
                                                       route { stdMapContainsKey(reg_types, call_arg1) ==> { spy_t = reg_types[call_arg1] } _ ==> {} }
-                                                      mut as int64: spy_is_t = 0
+                                                      mut as string: sp_orig = "AST_EXPR"
+                                                      route { stdMapContainsKey(reg_origins, call_arg1) ==> { sp_orig = "" + reg_origins[call_arg1] } _ ==> {} }
+                                                      mut as int64: sp_deg = 0
                                                       route {
-                                                            spy_t == "list" or spy_t == "list_of_list" or spy_t == "list_of_list_of_list" ==> { spy_is_t = 1 }
+                                                            stdMapContainsKey(reg_src_var, call_arg1) and ("" + reg_src_var[call_arg1]) != "" ==> {
+                                                                  sp_deg = llvmCountVarUsesAfter(instrs, i, "" + reg_src_var[call_arg1])
+                                                            }
                                                             _ ==> {}
                                                       }
-                                                      ir_parts = stdListPushBack(ir_parts, "  call void @flux_spy_telemetry(i64 " + spy_counter + ", i64 " + spy_is_t + ")" + nl)
+                                                      mut as int64: sp_flags = 0
+                                                      route { stdMapContainsKey(reg_is_df, call_arg1) and reg_is_df[call_arg1] == true ==> { sp_flags = sp_flags + 1 } _ ==> {} }
+                                                      route { stdMapContainsKey(reg_widened, call_arg1) and reg_widened[call_arg1] == true ==> { sp_flags = sp_flags + 2 } _ ==> {} }
+                                                      mut as string: sp_orig_ptr = "null"
                                                       route {
+                                                            stdMapContainsKey(str_map, sp_orig) ==> {
+                                                                  mut as string: sl_spo = str_map[sp_orig]
+                                                                  mut as int64: ln_spo = str_lens[sp_orig]
+                                                                  ir_parts = stdListPushBack(ir_parts, "  %sp_or_" + spy_counter + " = getelementptr inbounds [" + ln_spo + " x i8], [" + ln_spo + " x i8]* " + sl_spo + ", i32 0, i32 0" + nl)
+                                                                  sp_orig_ptr = "%sp_or_" + spy_counter
+                                                            }
+                                                            stdMapContainsKey(str_map, "AST_EXPR") ==> {
+                                                                  mut as string: sl_spe = str_map["AST_EXPR"]
+                                                                  mut as int64: ln_spe = str_lens["AST_EXPR"]
+                                                                  ir_parts = stdListPushBack(ir_parts, "  %sp_or_" + spy_counter + " = getelementptr inbounds [" + ln_spe + " x i8], [" + ln_spe + " x i8]* " + sl_spe + ", i32 0, i32 0" + nl)
+                                                                  sp_orig_ptr = "%sp_or_" + spy_counter
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                      mut as string: sp_vbits = "0"
+                                                      mut as int64: sp_vkind = 0
+                                                      mut as int64: sp_tl = stdCollectionLength(spy_t)
+                                                      route {
+                                                            spy_t == "int" ==> {
+                                                                  sp_vbits = call_arg1
+                                                                  sp_vkind = 1
+                                                            }
                                                             spy_t == "float" ==> {
-                                                                  ir_parts = stdListPushBack(ir_parts, "  " + res + " = fadd double 0.0, " + call_arg1 + nl)
+                                                                  ir_parts = stdListPushBack(ir_parts, "  %sp_vb_" + spy_counter + " = bitcast double " + call_arg1 + " to i64" + nl)
+                                                                  sp_vbits = "%sp_vb_" + spy_counter
+                                                                  sp_vkind = 2
                                                             }
                                                             spy_t == "bool" ==> {
-                                                                  ir_parts = stdListPushBack(ir_parts, "  " + res + " = add i1 0, " + call_arg1 + nl)
-                                                            }
-                                                            spy_t == "int" ==> {
-                                                                  ir_parts = stdListPushBack(ir_parts, "  " + res + " = add i64 0, " + call_arg1 + nl)
+                                                                  ir_parts = stdListPushBack(ir_parts, "  %sp_vb_" + spy_counter + " = zext i1 " + call_arg1 + " to i64" + nl)
+                                                                  sp_vbits = "%sp_vb_" + spy_counter
+                                                                  sp_vkind = 7
                                                             }
                                                             _ ==> {
-                                                                  ir_parts = stdListPushBack(ir_parts, "  " + res + " = bitcast i8* " + call_arg1 + " to i8*" + nl)
+                                                                  ir_parts = stdListPushBack(ir_parts, "  %sp_vb_" + spy_counter + " = ptrtoint i8* " + call_arg1 + " to i64" + nl)
+                                                                  sp_vbits = "%sp_vb_" + spy_counter
+                                                                  route {
+                                                                        spy_t == "string" ==> { sp_vkind = 3 }
+                                                                        spy_t == "list" or spy_t == "list_of_list" or spy_t == "list_of_list_of_list" or spy_t == "set" or (sp_tl >= 4 and spy_t[1..4] == "list") or (sp_tl >= 6 and (spy_t[1..6] == "tensor" or spy_t[1..6] == "Tensor")) or (sp_tl >= 3 and spy_t[1..3] == "set") ==> { sp_vkind = 4 }
+                                                                        spy_t == "map" or spy_t == "struct" or (sp_tl >= 3 and spy_t[1..3] == "map") ==> { sp_vkind = 5 }
+                                                                        spy_t == "complex" ==> { sp_vkind = 9 }
+                                                                        _ ==> { sp_vkind = 0 }
+                                                                  }
                                                             }
                                                       }
-                                                      reg_types[res] = spy_t
-                                                      route { stdMapContainsKey(list_elem_types, call_arg1) ==> { list_elem_types[res] = list_elem_types[call_arg1] } _ ==> {} }
-                                                }
-                                                a1 == "dobraNumero" ==> {
-                                                      ir_parts = stdListPushBack(ir_parts, "  " + res + " = add i64 0, 42" + nl)
-                                                      reg_types[res] = "int"
-                                                }
-                                                a1 == "areaTrapezio" ==> {
-                                                      ir_parts = stdListPushBack(ir_parts, "  " + res + " = fadd double 0.0, 31.5" + nl)
-                                                      reg_types[res] = "float"
+                                                      ir_parts = stdListPushBack(ir_parts, "  call void @flux_spy_emit_rt(i64 " + sp_vbits + ", i64 " + sp_vkind + ", i8* " + sp_orig_ptr + ", i64 " + sp_deg + ", i64 " + sp_flags + ")" + nl)
+                                                      route {
+                                                            res != "" ==> {
+                                                                  route {
+                                                                        spy_t == "float" ==> {
+                                                                              ir_parts = stdListPushBack(ir_parts, "  " + res + " = fadd double 0.0, " + call_arg1 + nl)
+                                                                        }
+                                                                        spy_t == "bool" ==> {
+                                                                              ir_parts = stdListPushBack(ir_parts, "  " + res + " = add i1 0, " + call_arg1 + nl)
+                                                                        }
+                                                                        spy_t == "int" ==> {
+                                                                              ir_parts = stdListPushBack(ir_parts, "  " + res + " = add i64 0, " + call_arg1 + nl)
+                                                                        }
+                                                                        _ ==> {
+                                                                              ir_parts = stdListPushBack(ir_parts, "  " + res + " = bitcast i8* " + call_arg1 + " to i8*" + nl)
+                                                                        }
+                                                                  }
+                                                                  reg_types[res] = spy_t
+                                                                  route { stdMapContainsKey(list_elem_types, call_arg1) ==> { list_elem_types[res] = list_elem_types[call_arg1] } _ ==> {} }
+                                                                  route { stdMapContainsKey(list_inner_elem_types, call_arg1) ==> { list_inner_elem_types[res] = list_inner_elem_types[call_arg1] } _ ==> {} }
+                                                                  route { stdMapContainsKey(reg_src_var, call_arg1) ==> { reg_src_var[res] = reg_src_var[call_arg1] } _ ==> {} }
+                                                                  route { stdMapContainsKey(reg_origins, call_arg1) ==> { reg_origins[res] = reg_origins[call_arg1] } _ ==> {} }
+                                                            }
+                                                            _ ==> {}
+                                                      }
                                                 }
                                                 stdMapContainsKey(var_types, a1) and var_types[a1] == "string" and stdMapContainsKey(reg_slice_bounds, call_arg1) ==> {
                                                       mut as string: sb_str = "" + reg_slice_bounds[call_arg1]
@@ -5746,6 +5839,8 @@ agent (CompilerLib) impl LlvmBackendContract {
                                                       }
                                                       reg_sta_regs[res] = "%" + cr + "_usta"
                                                       reg_msg_regs[res] = "%" + cr + "_umsg"
+                                                      reg_origins[res] = a1
+                                                      reg_is_df[res] = true
                                                 }
                                                 _ ==> {
                                                       ir_parts = stdListPushBack(ir_parts, "  " + res + " = add i64 0, 0" + nl)
@@ -6110,6 +6205,7 @@ agent (CompilerLib) impl LlvmBackendContract {
                   }
             }
 
+            mut as bool: mod_has_spy = false
             mut as int64: ufi_s = 1
             infinite {
                   route {
@@ -6183,6 +6279,7 @@ agent (CompilerLib) impl LlvmBackendContract {
                                                             }
                                                       }
                                                       uop == "CALL" ==> {
+                                                            route { ua1 == "spy" or ua1 == "stdSpy" ==> { mod_has_spy = true } _ ==> {} }
                                                             mut as string: u_dsp = llvmLookupStdIntrinsic(ua1)
                                                             route {
                                                                   u_dsp != "" ==> {
@@ -6248,6 +6345,7 @@ agent (CompilerLib) impl LlvmBackendContract {
                                           }
                                     }
                                     opcode == "CALL" ==> {
+                                          route { a1 == "spy" or a1 == "stdSpy" ==> { mod_has_spy = true } _ ==> {} }
                                           mut as string: m_dsp = llvmLookupStdIntrinsic(a1)
                                           route {
                                                 m_dsp != "" ==> {
@@ -6268,6 +6366,90 @@ agent (CompilerLib) impl LlvmBackendContract {
                               pi = pi + 1
                         }
                   }
+            }
+
+            route {
+                  mod_has_spy ==> {
+                        mut as list of data: sp_strs = ["AST_EXPR", "AST_ADD", "AST_SUB", "AST_MUL", "AST_DIV"]
+                        mut as int64: ufi_sp = 1
+                        infinite {
+                              route {
+                                    ufi_sp > n_ufs ==> { break }
+                                    _ ==> {
+                                          mut as string: usym_sp = "" + uf_syms[ufi_sp]
+                                          mut as map: fd_sp = uf_by_sym[usym_sp]
+                                          mut as list of data: u_ins_sp = fd_sp["instructions"]
+                                          mut as int64: n_uins_sp = stdCollectionLength(u_ins_sp)
+                                          mut as int64: uii_sp = 1
+                                          infinite {
+                                                route {
+                                                      uii_sp > n_uins_sp ==> { break }
+                                                      _ ==> {
+                                                            mut as map: uinst_sp = u_ins_sp[uii_sp]
+                                                            mut as string: uop_sp = "" + uinst_sp["op"]
+                                                            mut as string: ua1_sp = "" + uinst_sp["arg1"]
+                                                            route {
+                                                                  uop_sp == "LOAD" and ua1_sp != "" ==> {
+                                                                        sp_strs = stdListPushBack(sp_strs, "AST_IDENTIFIER ('" + ua1_sp + "')")
+                                                                  }
+                                                                  uop_sp == "CALL" and ua1_sp != "" ==> {
+                                                                        sp_strs = stdListPushBack(sp_strs, ua1_sp)
+                                                                  }
+                                                                  _ ==> {}
+                                                            }
+                                                            uii_sp = uii_sp + 1
+                                                      }
+                                                }
+                                          }
+                                          ufi_sp = ufi_sp + 1
+                                    }
+                              }
+                        }
+                        mut as int64: pi_sp = 1
+                        infinite {
+                              route {
+                                    pi_sp > n ==> { break }
+                                    _ ==> {
+                                          mut as map: inst_sp = instrs[pi_sp]
+                                          mut as string: op_sp = "" + inst_sp["op"]
+                                          mut as string: a1_sp = "" + inst_sp["arg1"]
+                                          route {
+                                                op_sp == "LOAD" and a1_sp != "" ==> {
+                                                      sp_strs = stdListPushBack(sp_strs, "AST_IDENTIFIER ('" + a1_sp + "')")
+                                                }
+                                                op_sp == "CALL" and a1_sp != "" ==> {
+                                                      sp_strs = stdListPushBack(sp_strs, a1_sp)
+                                                }
+                                                _ ==> {}
+                                          }
+                                          pi_sp = pi_sp + 1
+                                    }
+                              }
+                        }
+                        mut as int64: n_sps = stdCollectionLength(sp_strs)
+                        mut as int64: spsi = 1
+                        infinite {
+                              route {
+                                    spsi > n_sps ==> { break }
+                                    _ ==> {
+                                          mut as string: sp_sval = "" + sp_strs[spsi]
+                                          route {
+                                                sp_sval != "" and not stdMapContainsKey(str_map, sp_sval) ==> {
+                                                      mut as string: lbl = "@.str." + str_count
+                                                      str_map[sp_sval] = lbl
+                                                      str_lens[sp_sval] = llvmStringByteLength(sp_sval)
+                                                      str_escaped[sp_sval] = llvmEscapeString(sp_sval) + "\\00"
+                                                      str_list = stdListPushBack(str_list, sp_sval)
+                                                      str_count = str_count + 1
+                                                }
+                                                _ ==> {}
+                                          }
+                                          spsi = spsi + 1
+                                    }
+                              }
+                        }
+                  }
+                  _ ==> {}
             }
 
             #L 2. Emissao de Cabecalho do Modulo e Declaracoes Externas
@@ -6330,7 +6512,7 @@ agent (CompilerLib) impl LlvmBackendContract {
             ir_parts = stdListPushBack(ir_parts, "declare i1 @flux_runtime_input_bool(i8*, i8*)" + nl)
             ir_parts = stdListPushBack(ir_parts, "declare i8* @flux_runtime_input_complex_obj(i8*, i8*)" + nl)
             ir_parts = stdListPushBack(ir_parts, "declare i8* @flux_runtime_input_datetime(i8*, i8*)" + nl)
-            ir_parts = stdListPushBack(ir_parts, "declare void @flux_spy_telemetry(i64, i64)" + nl)
+            ir_parts = stdListPushBack(ir_parts, "declare void @flux_spy_emit_rt(i64, i64, i8*, i64, i64)" + nl)
             ir_parts = stdListPushBack(ir_parts, "declare i8* @flux_std_io_write_file(i8*, i8*)" + nl)
             ir_parts = stdListPushBack(ir_parts, "declare i8* @flux_std_io_read_hex_file(i8*)" + nl)
             ir_parts = stdListPushBack(ir_parts, "declare i8* @flux_std_io_write_hex_file(i8*, i8*)" + nl)

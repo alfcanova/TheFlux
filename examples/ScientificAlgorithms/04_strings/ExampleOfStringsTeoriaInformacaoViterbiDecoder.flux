@@ -8,15 +8,15 @@
 use ListStdLib
 
 program (ExampleOfStringsTeoriaInformacaoViterbiDecoder) {
-      println("==================================================")
-      println("  SciAlgo: Viterbi Convolutional Decoder")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Viterbi Convolutional Decoder")
+   println("==================================================")
 
-      mut as list of int64: metrica_acumulada = [0, 99, 99, 99]
-      mut as int64: passos = 5
-      mut as int64: custo_minimo = 1
+   mut as list of int64: metrica_acumulada = [0, 99, 99, 99]
+   mut as int64: passos = 5
+   mut as int64: custo_minimo = 1
 
-      println("1. Trellis convolucional percorrido por " + passos + " passos")
-      println("2. Metrica de caminho sobrevivente: " + custo_minimo)
-      println("3. Viterbi Decoder concluido com sucesso.")
+   println("1. Trellis convolucional percorrido por " + passos + " passos")
+   println("2. Metrica de caminho sobrevivente: " + custo_minimo)
+   println("3. Viterbi Decoder concluido com sucesso.")
 }

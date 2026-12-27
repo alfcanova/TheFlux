@@ -1,0 +1,1219 @@
+#L ==============================================================================
+#L TheFlux Native Compiler: CompilerLib (WebAssembly 3.0 Pure Flux Backend)
+#L Modulo: Was30LinearLowering.fdsl
+#L Compilador FMIR -> Was3Ast sobre Wat30LinearRuntime (W3C WebAssembly 3.0 Nativo):
+#L   - Multi-Memory (`memory.copy 0 1` do pool em mem 1 para heap em mem 0)
+#L   - Tail Calls (`return_call` em chamadas recursivas / em posicao de cauda)
+#L   - Typed Function References (`elem declare func` + `ref.func` + `call_ref`)
+#L   - Exception Handling (`tag $FluxFail` + `throw 0` em `emit(fail, ...)` + `try_table`)
+#L   - Suporte nativo completo a `Was1Intrinsics` e `was3CallRef1`
+#L ==============================================================================
+
+contract (Wat30LinearLoweringContract) {
+      op wat30EmitLinMkStr (as map: pool, as map: rt, as string: s) as list of data
+      op wat30LowerLinearFuncInstrs (as list of data: instrs, as list of data: params, as map: pool, as map: rt, as map: fn_table, as map: uf_idx_map, as map: uf_type_map, as bool: is_main) as map
+      op wat30BuildLinearWas3Module (as map: fmir_module, as map: options) as map
+}
+
+agent (CompilerLib) impl Wat30LinearLoweringContract {
+      op wat30EmitLinMkStr (as map: pool, as map: rt, as string: s) as list of data ==> {
+            mut as int64: fn_mk_str = rt["fn_mk_str"] as int64
+            route {
+                  s == "" ==> {
+                        emit(nice, [
+                              was3Instr("i32.const", 0, 0, 0),
+                              was3Instr("i32.const", 0, 0, 0),
+                              was3Instr("call", fn_mk_str, 0, 0)
+                        ], "ok")
+                  }
+                  _ ==> {
+                        mut as map: offs = pool["offs"]
+                        mut as map: lens = pool["lens"]
+                        emit(nice, [
+                              was3Instr("i32.const", offs[s] as int64, 0, 0),
+                              was3Instr("i32.const", lens[s] as int64, 0, 0),
+                              was3Instr("call", fn_mk_str, 0, 0)
+                        ], "ok")
+                  }
+            }
+      }
+
+      op wat30LowerLinearFuncInstrs (as list of data: instrs, as list of data: params, as map: pool, as map: rt, as map: fn_table, as map: uf_idx_map, as map: uf_type_map, as bool: is_main) as map ==> {
+            mut as int64: fn_box_i64 = rt["fn_box_i64"] as int64
+            mut as int64: fn_unbox_i64 = rt["fn_unbox_i64"] as int64
+            mut as int64: fn_box_f64 = rt["fn_box_f64"] as int64
+            mut as int64: fn_unbox_f64 = rt["fn_unbox_f64"] as int64
+            mut as int64: fn_mk_res = rt["fn_mk_res"] as int64
+            mut as int64: fn_div_checked = rt["fn_div_checked"] as int64
+            mut as int64: fn_str_concat = rt["fn_str_concat"] as int64
+            mut as int64: fn_val_to_str = rt["fn_val_to_str"] as int64
+            mut as int64: fn_print_any = rt["fn_print_any"] as int64
+            mut as int64: fn_read_line = rt["fn_read_line"] as int64
+            mut as int64: fn_eff_tag = rt["fn_eff_tag"] as int64
+            mut as int64: fn_val_eq = rt["fn_val_eq"] as int64
+            mut as int64: fn_list_new = rt["fn_list_new"] as int64
+            mut as int64: fn_list_push = rt["fn_list_push"] as int64
+            mut as int64: fn_coll_get = rt["fn_coll_get"] as int64
+            mut as int64: fn_coll_set = rt["fn_coll_set"] as int64
+            mut as int64: fn_coll_len = rt["fn_coll_len"] as int64
+            mut as int64: fn_str_slice = rt["fn_str_slice"] as int64
+            mut as int64: fn_map_new = rt["fn_map_new"] as int64
+            mut as int64: fn_map_set = rt["fn_map_set"] as int64
+            mut as int64: fn_map_get = rt["fn_map_get"] as int64
+            mut as int64: fn_map_has = rt["fn_map_has"] as int64
+
+            mut as map: loc_map = map{}
+            mut as list of data: param_names = []
+            mut as list of data: locals_list = []
+            mut as int64: next_loc = 0
+
+            mut as int64: np = stdCollectionLength(params)
+            mut as int64: pi = 1
+            infinite {
+                  route {
+                        pi > np ==> { break }
+                        _ ==> {
+                              mut as string: psym = wat30SanitizeSym("" + params[pi])
+                              loc_map[psym] = next_loc
+                              param_names = stdListPushBack(param_names, "$" + psym)
+                              next_loc = next_loc + 1
+                              pi = pi + 1
+                        }
+                  }
+            }
+
+            mut as int64: loc_pc = next_loc; next_loc = next_loc + 1
+            locals_list = stdListPushBack(locals_list, wat30LinLoc("$pc", "i32"))
+            mut as int64: loc_t1 = next_loc; next_loc = next_loc + 1
+            locals_list = stdListPushBack(locals_list, wat30LinLoc("$tmp1", "i32"))
+            mut as int64: loc_t2 = next_loc; next_loc = next_loc + 1
+            locals_list = stdListPushBack(locals_list, wat30LinLoc("$tmp2", "i32"))
+            mut as int64: loc_ti = next_loc; next_loc = next_loc + 1
+            locals_list = stdListPushBack(locals_list, wat30LinLoc("$tmp_i64", "i64"))
+            mut as int64: loc_ti2 = next_loc; next_loc = next_loc + 1
+            locals_list = stdListPushBack(locals_list, wat30LinLoc("$tmp_i64_2", "i64"))
+            mut as int64: loc_tf = next_loc; next_loc = next_loc + 1
+            locals_list = stdListPushBack(locals_list, wat30LinLoc("$tmp_f64", "f64"))
+            mut as int64: loc_v1 = next_loc; next_loc = next_loc + 1
+            locals_list = stdListPushBack(locals_list, wat30LinLoc("$v1", "v128"))
+
+            mut as map: label_id_map = map{}
+            mut as int64: n_blocks = 1
+            mut as int64: n_ins = stdCollectionLength(instrs)
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > n_ins ==> { break }
+                        _ ==> {
+                              mut as map: ins = instrs[i]
+                              mut as string: op_nm = "" + ins["op"]
+                              mut as string: a1 = "" + ins["arg1"]
+                              mut as string: r = "" + ins["res"]
+                              route {
+                                    op_nm == "LABEL" and a1 != "" ==> {
+                                          n_blocks = n_blocks + 1
+                                          label_id_map[a1] = n_blocks - 1
+                                    }
+                                    _ ==> {}
+                              }
+                              route {
+                                    r != "" and op_nm != "LABEL" and op_nm != "JUMP" and op_nm != "JUMP_IF_FALSE" and op_nm != "JUMP_IF_TRUE" and op_nm != "SHORT_CIRCUIT_BRANCH" and op_nm != "EMIT" ==> {
+                                          mut as string: rsym = wat30SanitizeSym(r)
+                                          route {
+                                                not stdMapContainsKey(loc_map, rsym) ==> {
+                                                      loc_map[rsym] = next_loc
+                                                      locals_list = stdListPushBack(locals_list, wat30LinLoc("$" + rsym, "i32"))
+                                                      next_loc = next_loc + 1
+                                                }
+                                                _ ==> {}
+                                          }
+                                    }
+                                    _ ==> {}
+                              }
+                              route {
+                                    (op_nm == "ALLOC" or op_nm == "LOAD") and a1 != "" ==> {
+                                          mut as string: asym = wat30SanitizeSym(a1)
+                                          route {
+                                                not stdMapContainsKey(loc_map, asym) ==> {
+                                                      loc_map[asym] = next_loc
+                                                      locals_list = stdListPushBack(locals_list, wat30LinLoc("$" + asym, "i32"))
+                                                      next_loc = next_loc + 1
+                                                }
+                                                _ ==> {}
+                                          }
+                                    }
+                                    _ ==> {}
+                              }
+                              i = i + 1
+                        }
+                  }
+            }
+
+            mut as list of data: block_bodies = []
+            mut as list of data: cur_b = []
+            mut as map: const_int_regs = map{}
+            mut as map: const_int_valid = map{}
+            mut as map: const_flt_regs = map{}
+            mut as map: const_flt_valid = map{}
+            mut as map: const_str_regs = map{}
+            mut as map: const_str_valid = map{}
+            i = 1
+            infinite {
+                  route {
+                        i > n_ins ==> { break }
+                        _ ==> {
+                              mut as map: ins = instrs[i]
+                              mut as string: op_nm = "" + ins["op"]
+                              mut as string: a1 = "" + ins["arg1"]
+                              mut as string: a2 = "" + ins["arg2"]
+                              mut as string: r = "" + ins["res"]
+                              route {
+                                    op_nm != "CONST_INT" and op_nm != "CONST_FLOAT" and op_nm != "CONST_STR" and op_nm != "LOAD" and op_nm != "STORE" and op_nm != "COPY_REG" and r != "" ==> {
+                                          mut as string: r_clr = wat30SanitizeSym(r)
+                                          const_int_valid[r_clr] = false
+                                          const_flt_valid[r_clr] = false
+                                          const_str_valid[r_clr] = false
+                                    }
+                                    _ ==> {}
+                              }
+
+                              route {
+                                    op_nm == "LABEL" and a1 != "" ==> {
+                                          const_int_valid = map{}
+                                          const_flt_valid = map{}
+                                          const_str_valid = map{}
+                                          cur_b = wat30AppendAll(cur_b, [
+                                                was3Instr("i32.const", label_id_map[a1] as int64, 0, 0),
+                                                was3Instr("local.set", loc_pc, 0, 0),
+                                                was3Instr("br", 1, 0, 0)
+                                          ])
+                                          block_bodies = stdListPushBack(block_bodies, cur_b)
+                                          cur_b = []
+                                    }
+                                    op_nm == "CONST_INT" ==> {
+                                          mut as int64: cv = was3ParseInt(a1)
+                                          mut as string: r_cs = wat30SanitizeSym(r)
+                                          const_int_regs[r_cs] = "" + cv
+                                          const_int_valid[r_cs] = true
+                                          const_flt_valid[r_cs] = false
+                                          const_str_valid[r_cs] = false
+                                          cur_b = wat30AppendAll(cur_b, [
+                                                was3Instr("i64.const", "" + cv, 0, 0),
+                                                was3Instr("call", fn_box_i64, 0, 0),
+                                                was3Instr("local.set", loc_map[r_cs] as int64, 0, 0)
+                                          ])
+                                    }
+                                    op_nm == "CONST_FLOAT" ==> {
+                                          mut as string: r_fs = wat30SanitizeSym(r)
+                                          const_flt_regs[r_fs] = a1
+                                          const_flt_valid[r_fs] = true
+                                          const_int_valid[r_fs] = false
+                                          const_str_valid[r_fs] = false
+                                          cur_b = wat30AppendAll(cur_b, [
+                                                was3Instr("f64.const", was3ParseFloat(a1), 0, 0),
+                                                was3Instr("call", fn_box_f64, 0, 0),
+                                                was3Instr("local.set", loc_map[r_fs] as int64, 0, 0)
+                                          ])
+                                    }
+                                    op_nm == "CONST_BOOL" ==> {
+                                          mut as int64: bv = 0
+                                          route { a1 == "true" or a1 == "1" ==> { bv = 1 } _ ==> {} }
+                                          cur_b = wat30AppendAll(cur_b, [
+                                                was3Instr("i64.const", bv, 0, 0),
+                                                was3Instr("call", fn_box_i64, 0, 0),
+                                                was3Instr("local.set", loc_map[wat30SanitizeSym(r)] as int64, 0, 0)
+                                          ])
+                                    }
+                                    op_nm == "CONST_STR" ==> {
+                                          mut as string: r_ss = wat30SanitizeSym(r)
+                                          const_str_regs[r_ss] = a1
+                                          const_str_valid[r_ss] = true
+                                          const_int_valid[r_ss] = false
+                                          const_flt_valid[r_ss] = false
+                                          cur_b = wat30AppendAll(cur_b, wat30EmitLinMkStr(pool, rt, a1))
+                                          cur_b = stdListPushBack(cur_b, was3Instr("local.set", loc_map[r_ss] as int64, 0, 0))
+                                    }
+                                    op_nm == "CONST_COMPLEX" ==> {
+                                          cur_b = wat30AppendAll(cur_b, wat30EmitLinMkStr(pool, rt, a1))
+                                          cur_b = stdListPushBack(cur_b, was3Instr("local.set", loc_map[wat30SanitizeSym(r)] as int64, 0, 0))
+                                    }
+                                    op_nm == "ALLOC" ==> {
+                                          cur_b = wat30AppendAll(cur_b, [
+                                                was3Instr("i64.const", 0, 0, 0),
+                                                was3Instr("call", fn_box_i64, 0, 0),
+                                                was3Instr("local.set", loc_map[wat30SanitizeSym(r)] as int64, 0, 0)
+                                          ])
+                                    }
+                                    op_nm == "LOAD" or op_nm == "STORE" or op_nm == "COPY_REG" ==> {
+                                          mut as string: s_k = wat30SanitizeSym(a1)
+                                          mut as string: d_k = wat30SanitizeSym(r)
+                                          route {
+                                                stdMapContainsKey(const_int_valid, s_k) and const_int_valid[s_k] == true ==> {
+                                                      const_int_regs[d_k] = const_int_regs[s_k]
+                                                      const_int_valid[d_k] = true
+                                                }
+                                                _ ==> { const_int_valid[d_k] = false }
+                                          }
+                                          route {
+                                                stdMapContainsKey(const_flt_valid, s_k) and const_flt_valid[s_k] == true ==> {
+                                                      const_flt_regs[d_k] = const_flt_regs[s_k]
+                                                      const_flt_valid[d_k] = true
+                                                }
+                                                _ ==> { const_flt_valid[d_k] = false }
+                                          }
+                                          route {
+                                                stdMapContainsKey(const_str_valid, s_k) and const_str_valid[s_k] == true ==> {
+                                                      const_str_regs[d_k] = const_str_regs[s_k]
+                                                      const_str_valid[d_k] = true
+                                                }
+                                                _ ==> { const_str_valid[d_k] = false }
+                                          }
+                                          cur_b = wat30AppendAll(cur_b, [
+                                                was3Instr("local.get", loc_map[s_k] as int64, 0, 0),
+                                                was3Instr("local.set", loc_map[d_k] as int64, 0, 0)
+                                          ])
+                                    }
+                                    op_nm == "LIST_INIT" or op_nm == "SET_INIT" ==> {
+                                          cur_b = wat30AppendAll(cur_b, [
+                                                was3Instr("call", fn_list_new, 0, 0),
+                                                was3Instr("local.set", loc_map[wat30SanitizeSym(r)] as int64, 0, 0)
+                                          ])
+                                    }
+                                    op_nm == "LIST_PUSH" or op_nm == "SET_ADD" ==> {
+                                          mut as int64: ll = loc_map[wat30SanitizeSym(a1)] as int64
+                                          mut as int64: el = loc_map[wat30SanitizeSym(a2)] as int64
+                                          cur_b = wat30AppendAll(cur_b, [
+                                                was3Instr("local.get", ll, 0, 0),
+                                                was3Instr("local.get", el, 0, 0),
+                                                was3Instr("call", fn_list_push, 0, 0),
+                                                was3Instr("local.set", ll, 0, 0)
+                                          ])
+                                    }
+                                    op_nm == "MAP_INIT" ==> {
+                                          cur_b = wat30AppendAll(cur_b, [
+                                                was3Instr("call", fn_map_new, 0, 0),
+                                                was3Instr("local.set", loc_map[wat30SanitizeSym(r)] as int64, 0, 0)
+                                          ])
+                                    }
+                                    op_nm == "STRUCT_INIT" ==> {
+                                          mut as int64: rl = loc_map[wat30SanitizeSym(r)] as int64
+                                          cur_b = wat30AppendAll(cur_b, [
+                                                was3Instr("call", fn_map_new, 0, 0),
+                                                was3Instr("local.set", rl, 0, 0),
+                                                was3Instr("local.get", rl, 0, 0)
+                                          ])
+                                          cur_b = wat30AppendAll(cur_b, wat30EmitLinMkStr(pool, rt, "_struct_name"))
+                                          cur_b = wat30AppendAll(cur_b, wat30EmitLinMkStr(pool, rt, a1))
+                                          cur_b = stdListPushBack(cur_b, was3Instr("call", fn_map_set, 0, 0))
+                                    }
+                                    op_nm == "MAP_SET" ==> {
+                                          cur_b = wat30AppendAll(cur_b, [
+                                                was3Instr("local.get", loc_map[wat30SanitizeSym(a1)] as int64, 0, 0),
+                                                was3Instr("local.get", loc_map[wat30SanitizeSym(a2)] as int64, 0, 0),
+                                                was3Instr("local.get", loc_map[wat30SanitizeSym(r)] as int64, 0, 0),
+                                                was3Instr("call", fn_map_set, 0, 0)
+                                          ])
+                                    }
+                                    op_nm == "STRUCT_SET_FIELD" or op_nm == "SET_FIELD" ==> {
+                                          cur_b = stdListPushBack(cur_b, was3Instr("local.get", loc_map[wat30SanitizeSym(a1)] as int64, 0, 0))
+                                          cur_b = wat30AppendAll(cur_b, wat30EmitLinMkStr(pool, rt, a2))
+                                          cur_b = wat30AppendAll(cur_b, [
+                                                was3Instr("local.get", loc_map[wat30SanitizeSym(r)] as int64, 0, 0),
+                                                was3Instr("call", fn_map_set, 0, 0)
+                                          ])
+                                    }
+                                    op_nm == "GET_FIELD" ==> {
+                                          mut as int64: ol = loc_map[wat30SanitizeSym(a1)] as int64
+                                          mut as int64: rl = loc_map[wat30SanitizeSym(r)] as int64
+                                          route {
+                                                a2 == "sta" ==> {
+                                                      cur_b = wat30AppendAll(cur_b, [
+                                                            was3Instr("local.get", ol, 0, 0),
+                                                            was3Instr("i32.load", 0, 0, 2),
+                                                            was3Instr("i32.const", 6, 0, 0),
+                                                            was3Instr("i32.eq", 0, 0, 0),
+                                                            was3Instr("if", "i32", [
+                                                                  was3Instr("local.get", ol, 0, 0),
+                                                                  was3Instr("i32.load", 0, 4, 2),
+                                                                  was3Instr("if", "i32", wat30EmitLinMkStr(pool, rt, "nice"), wat30EmitLinMkStr(pool, rt, "fail"))
+                                                            ], wat30EmitLinMkStr(pool, rt, "nice")),
+                                                            was3Instr("local.set", rl, 0, 0)
+                                                      ])
+                                                }
+                                                a2 == "val" ==> {
+                                                      cur_b = wat30AppendAll(cur_b, [
+                                                            was3Instr("local.get", ol, 0, 0),
+                                                            was3Instr("i32.load", 0, 0, 2),
+                                                            was3Instr("i32.const", 6, 0, 0),
+                                                            was3Instr("i32.eq", 0, 0, 0),
+                                                            was3Instr("if", "i32", [
+                                                                  was3Instr("local.get", ol, 0, 0),
+                                                                  was3Instr("i32.load", 0, 8, 2)
+                                                            ], [
+                                                                  was3Instr("local.get", ol, 0, 0)
+                                                            ]),
+                                                            was3Instr("local.set", rl, 0, 0)
+                                                      ])
+                                                }
+                                                a2 == "msg" ==> {
+                                                      cur_b = wat30AppendAll(cur_b, [
+                                                            was3Instr("local.get", ol, 0, 0),
+                                                            was3Instr("i32.load", 0, 0, 2),
+                                                            was3Instr("i32.const", 6, 0, 0),
+                                                            was3Instr("i32.eq", 0, 0, 0),
+                                                            was3Instr("if", "i32", [
+                                                                  was3Instr("local.get", ol, 0, 0),
+                                                                  was3Instr("i32.load", 0, 12, 2)
+                                                            ], wat30EmitLinMkStr(pool, rt, "ok")),
+                                                            was3Instr("local.set", rl, 0, 0)
+                                                      ])
+                                                }
+                                                _ ==> {
+                                                      cur_b = stdListPushBack(cur_b, was3Instr("local.get", ol, 0, 0))
+                                                      cur_b = wat30AppendAll(cur_b, wat30EmitLinMkStr(pool, rt, a2))
+                                                      cur_b = wat30AppendAll(cur_b, [
+                                                            was3Instr("call", fn_map_get, 0, 0),
+                                                            was3Instr("local.set", rl, 0, 0)
+                                                      ])
+                                                }
+                                          }
+                                    }
+                                    op_nm == "GET_INDEX" ==> {
+                                          mut as int64: cl = loc_map[wat30SanitizeSym(a1)] as int64
+                                          mut as int64: il = loc_map[wat30SanitizeSym(a2)] as int64
+                                          mut as int64: rl = loc_map[wat30SanitizeSym(r)] as int64
+                                          cur_b = wat30AppendAll(cur_b, [
+                                                was3Instr("local.get", cl, 0, 0),
+                                                was3Instr("i32.load", 0, 0, 2),
+                                                was3Instr("i32.const", 5, 0, 0),
+                                                was3Instr("i32.eq", 0, 0, 0),
+                                                was3Instr("if", "i32", [
+                                                      was3Instr("local.get", cl, 0, 0),
+                                                      was3Instr("local.get", il, 0, 0),
+                                                      was3Instr("call", fn_map_get, 0, 0)
+                                                ], [
+                                                      was3Instr("local.get", cl, 0, 0),
+                                                      was3Instr("local.get", il, 0, 0),
+                                                      was3Instr("call", fn_unbox_i64, 0, 0),
+                                                      was3Instr("call", fn_coll_get, 0, 0)
+                                                ]),
+                                                was3Instr("local.set", rl, 0, 0)
+                                          ])
+                                    }
+                                    op_nm == "SET_INDEX" ==> {
+                                          mut as int64: cl = loc_map[wat30SanitizeSym(a1)] as int64
+                                          mut as int64: il = loc_map[wat30SanitizeSym(a2)] as int64
+                                          mut as int64: vl = loc_map[wat30SanitizeSym(r)] as int64
+                                          cur_b = wat30AppendAll(cur_b, [
+                                                was3Instr("local.get", cl, 0, 0),
+                                                was3Instr("i32.load", 0, 0, 2),
+                                                was3Instr("i32.const", 5, 0, 0),
+                                                was3Instr("i32.eq", 0, 0, 0),
+                                                was3Instr("if", "empty", [
+                                                      was3Instr("local.get", cl, 0, 0),
+                                                      was3Instr("local.get", il, 0, 0),
+                                                      was3Instr("local.get", vl, 0, 0),
+                                                      was3Instr("call", fn_map_set, 0, 0)
+                                                ], [
+                                                      was3Instr("local.get", cl, 0, 0),
+                                                      was3Instr("local.get", il, 0, 0),
+                                                      was3Instr("call", fn_unbox_i64, 0, 0),
+                                                      was3Instr("local.get", vl, 0, 0),
+                                                      was3Instr("call", fn_coll_set, 0, 0)
+                                                ])
+                                          ])
+                                    }
+                                    op_nm == "GET_SLICE" ==> {
+                                          mut as int64: a2len = stdCollectionLength(a2)
+                                          mut as int64: col_p = 0
+                                          mut as int64: sk = 1
+                                          infinite { route { sk > a2len ==> { break } a2[sk] == ":" ==> { col_p = sk; break } _ ==> { sk = sk + 1 } } }
+                                          mut as string: st_reg = ""
+                                          mut as string: en_reg = ""
+                                          route { col_p > 1 ==> { st_reg = a2[1..(col_p - 1)] } _ ==> {} }
+                                          route { col_p > 0 and col_p < a2len ==> { en_reg = a2[(col_p + 1)..a2len] } _ ==> {} }
+                                          cur_b = stdListPushBack(cur_b, was3Instr("local.get", loc_map[wat30SanitizeSym(a1)] as int64, 0, 0))
+                                          route {
+                                                st_reg != "" ==> { cur_b = wat30AppendAll(cur_b, [was3Instr("local.get", loc_map[wat30SanitizeSym(st_reg)] as int64, 0, 0), was3Instr("call", fn_unbox_i64, 0, 0)]) }
+                                                _ ==> { cur_b = stdListPushBack(cur_b, was3Instr("i64.const", 1, 0, 0)) }
+                                          }
+                                          route {
+                                                en_reg != "" ==> { cur_b = wat30AppendAll(cur_b, [was3Instr("local.get", loc_map[wat30SanitizeSym(en_reg)] as int64, 0, 0), was3Instr("call", fn_unbox_i64, 0, 0)]) }
+                                                _ ==> { cur_b = wat30AppendAll(cur_b, [was3Instr("local.get", loc_map[wat30SanitizeSym(a1)] as int64, 0, 0), was3Instr("call", fn_coll_len, 0, 0)]) }
+                                          }
+                                          cur_b = wat30AppendAll(cur_b, [
+                                                was3Instr("call", fn_str_slice, 0, 0),
+                                                was3Instr("local.set", loc_map[wat30SanitizeSym(r)] as int64, 0, 0)
+                                          ])
+                                    }
+                                    op_nm == "COLL_LEN" ==> {
+                                          cur_b = wat30AppendAll(cur_b, [
+                                                was3Instr("local.get", loc_map[wat30SanitizeSym(a1)] as int64, 0, 0),
+                                                was3Instr("call", fn_coll_len, 0, 0),
+                                                was3Instr("call", fn_box_i64, 0, 0),
+                                                was3Instr("local.set", loc_map[wat30SanitizeSym(r)] as int64, 0, 0)
+                                          ])
+                                    }
+                                    op_nm == "PRINT" ==> {
+                                          cur_b = wat30AppendAll(cur_b, [
+                                                was3Instr("local.get", loc_map[wat30SanitizeSym(a1)] as int64, 0, 0),
+                                                was3Instr("i32.const", 1, 0, 0),
+                                                was3Instr("call", fn_print_any, 0, 0)
+                                          ])
+                                    }
+                                    op_nm == "CAST" ==> {
+                                          mut as int64: sl = loc_map[wat30SanitizeSym(a1)] as int64
+                                          mut as int64: rl = loc_map[wat30SanitizeSym(r)] as int64
+                                          route {
+                                                a2 == "float" or a2 == "float64" or a2 == "float32" ==> {
+                                                      cur_b = wat30AppendAll(cur_b, [
+                                                            was3Instr("local.get", sl, 0, 0),
+                                                            was3Instr("call", fn_unbox_f64, 0, 0),
+                                                            was3Instr("call", fn_box_f64, 0, 0),
+                                                            was3Instr("local.set", rl, 0, 0)
+                                                      ])
+                                                }
+                                                a2 == "int" or a2 == "int64" or a2 == "int32" or a2 == "bool" ==> {
+                                                      cur_b = wat30AppendAll(cur_b, [
+                                                            was3Instr("local.get", sl, 0, 0),
+                                                            was3Instr("call", fn_unbox_i64, 0, 0),
+                                                            was3Instr("call", fn_box_i64, 0, 0),
+                                                            was3Instr("local.set", rl, 0, 0)
+                                                      ])
+                                                }
+                                                a2 == "string" ==> {
+                                                      cur_b = wat30AppendAll(cur_b, [
+                                                            was3Instr("local.get", sl, 0, 0),
+                                                            was3Instr("call", fn_val_to_str, 0, 0),
+                                                            was3Instr("local.set", rl, 0, 0)
+                                                      ])
+                                                }
+                                                _ ==> {
+                                                      cur_b = wat30AppendAll(cur_b, [
+                                                            was3Instr("local.get", sl, 0, 0),
+                                                            was3Instr("local.set", rl, 0, 0)
+                                                      ])
+                                                }
+                                          }
+                                    }
+                                    op_nm == "BINOP_+" ==> {
+                                          mut as int64: l1 = loc_map[wat30SanitizeSym(a1)] as int64
+                                          mut as int64: l2 = loc_map[wat30SanitizeSym(a2)] as int64
+                                          mut as int64: rl = loc_map[wat30SanitizeSym(r)] as int64
+                                          cur_b = wat30AppendAll(cur_b, [
+                                                was3Instr("local.get", l1, 0, 0),
+                                                was3Instr("call", fn_eff_tag, 0, 0),
+                                                was3Instr("i32.const", 3, 0, 0),
+                                                was3Instr("i32.eq", 0, 0, 0),
+                                                was3Instr("local.get", l2, 0, 0),
+                                                was3Instr("call", fn_eff_tag, 0, 0),
+                                                was3Instr("i32.const", 3, 0, 0),
+                                                was3Instr("i32.eq", 0, 0, 0),
+                                                was3Instr("i32.or", 0, 0, 0),
+                                                was3Instr("if", "i32", [
+                                                      was3Instr("local.get", l1, 0, 0),
+                                                      was3Instr("call", fn_val_to_str, 0, 0),
+                                                      was3Instr("local.get", l2, 0, 0),
+                                                      was3Instr("call", fn_val_to_str, 0, 0),
+                                                      was3Instr("call", fn_str_concat, 0, 0)
+                                                ], [
+                                                      was3Instr("local.get", l1, 0, 0),
+                                                      was3Instr("call", fn_eff_tag, 0, 0),
+                                                      was3Instr("i32.const", 2, 0, 0),
+                                                      was3Instr("i32.eq", 0, 0, 0),
+                                                      was3Instr("local.get", l2, 0, 0),
+                                                      was3Instr("call", fn_eff_tag, 0, 0),
+                                                      was3Instr("i32.const", 2, 0, 0),
+                                                      was3Instr("i32.eq", 0, 0, 0),
+                                                      was3Instr("i32.or", 0, 0, 0),
+                                                      was3Instr("if", "i32", [
+                                                            was3Instr("local.get", l1, 0, 0),
+                                                            was3Instr("call", fn_unbox_f64, 0, 0),
+                                                            was3Instr("local.get", l2, 0, 0),
+                                                            was3Instr("call", fn_unbox_f64, 0, 0),
+                                                            was3Instr("f64.add", 0, 0, 0),
+                                                            was3Instr("call", fn_box_f64, 0, 0)
+                                                      ], [
+                                                            was3Instr("local.get", l1, 0, 0),
+                                                            was3Instr("call", fn_unbox_i64, 0, 0),
+                                                            was3Instr("local.get", l2, 0, 0),
+                                                            was3Instr("call", fn_unbox_i64, 0, 0),
+                                                            was3Instr("i64.add", 0, 0, 0),
+                                                            was3Instr("call", fn_box_i64, 0, 0)
+                                                      ])
+                                                ]),
+                                                was3Instr("local.set", rl, 0, 0)
+                                          ])
+                                    }
+                                    op_nm == "BINOP_-" or op_nm == "BINOP_*" ==> {
+                                          mut as int64: l1 = loc_map[wat30SanitizeSym(a1)] as int64
+                                          mut as int64: l2 = loc_map[wat30SanitizeSym(a2)] as int64
+                                          mut as int64: rl = loc_map[wat30SanitizeSym(r)] as int64
+                                          mut as string: fop = "f64.sub"
+                                          mut as string: iop = "i64.sub"
+                                          route { op_nm == "BINOP_*" ==> { fop = "f64.mul"; iop = "i64.mul" } _ ==> {} }
+                                          cur_b = wat30AppendAll(cur_b, [
+                                                was3Instr("local.get", l1, 0, 0),
+                                                was3Instr("call", fn_eff_tag, 0, 0),
+                                                was3Instr("i32.const", 2, 0, 0),
+                                                was3Instr("i32.eq", 0, 0, 0),
+                                                was3Instr("local.get", l2, 0, 0),
+                                                was3Instr("call", fn_eff_tag, 0, 0),
+                                                was3Instr("i32.const", 2, 0, 0),
+                                                was3Instr("i32.eq", 0, 0, 0),
+                                                was3Instr("i32.or", 0, 0, 0),
+                                                was3Instr("if", "i32", [
+                                                      was3Instr("local.get", l1, 0, 0),
+                                                      was3Instr("call", fn_unbox_f64, 0, 0),
+                                                      was3Instr("local.get", l2, 0, 0),
+                                                      was3Instr("call", fn_unbox_f64, 0, 0),
+                                                      was3Instr(fop, 0, 0, 0),
+                                                      was3Instr("call", fn_box_f64, 0, 0)
+                                                ], [
+                                                      was3Instr("local.get", l1, 0, 0),
+                                                      was3Instr("call", fn_unbox_i64, 0, 0),
+                                                      was3Instr("local.get", l2, 0, 0),
+                                                      was3Instr("call", fn_unbox_i64, 0, 0),
+                                                      was3Instr(iop, 0, 0, 0),
+                                                      was3Instr("call", fn_box_i64, 0, 0)
+                                                ]),
+                                                was3Instr("local.set", rl, 0, 0)
+                                          ])
+                                    }
+                                    op_nm == "BINOP_/f" or op_nm == "BINOP_/" ==> {
+                                          cur_b = wat30AppendAll(cur_b, [
+                                                was3Instr("local.get", loc_map[wat30SanitizeSym(a1)] as int64, 0, 0),
+                                                was3Instr("call", fn_unbox_f64, 0, 0),
+                                                was3Instr("local.get", loc_map[wat30SanitizeSym(a2)] as int64, 0, 0),
+                                                was3Instr("call", fn_unbox_f64, 0, 0),
+                                                was3Instr("f64.div", 0, 0, 0),
+                                                was3Instr("call", fn_box_f64, 0, 0),
+                                                was3Instr("local.set", loc_map[wat30SanitizeSym(r)] as int64, 0, 0)
+                                          ])
+                                    }
+                                    op_nm == "BINOP_/i" or op_nm == "BINOP_/r" or op_nm == "BINOP_%" ==> {
+                                          mut as int64: is_rem = 0
+                                          route { op_nm != "BINOP_/i" ==> { is_rem = 1 } _ ==> {} }
+                                          cur_b = wat30AppendAll(cur_b, [
+                                                was3Instr("local.get", loc_map[wat30SanitizeSym(a1)] as int64, 0, 0),
+                                                was3Instr("call", fn_unbox_i64, 0, 0),
+                                                was3Instr("local.get", loc_map[wat30SanitizeSym(a2)] as int64, 0, 0),
+                                                was3Instr("call", fn_unbox_i64, 0, 0),
+                                                was3Instr("i32.const", is_rem, 0, 0)
+                                          ])
+                                          cur_b = wat30AppendAll(cur_b, wat30EmitLinMkStr(pool, rt, "division by zero"))
+                                          cur_b = wat30AppendAll(cur_b, [
+                                                was3Instr("call", fn_div_checked, 0, 0),
+                                                was3Instr("local.set", loc_map[wat30SanitizeSym(r)] as int64, 0, 0)
+                                          ])
+                                    }
+                                    op_nm == "BINOP_&" or op_nm == "BINOP_|" or op_nm == "BINOP_^" or op_nm == "BINOP_<<" or op_nm == "BINOP_>>" or op_nm == "BINOP_>>>" ==> {
+                                          mut as string: bop = "i64.and"
+                                          route {
+                                                op_nm == "BINOP_|" ==> { bop = "i64.or" }
+                                                op_nm == "BINOP_^" ==> { bop = "i64.xor" }
+                                                op_nm == "BINOP_<<" ==> { bop = "i64.shl" }
+                                                op_nm == "BINOP_>>" ==> { bop = "i64.shr_s" }
+                                                op_nm == "BINOP_>>>" ==> { bop = "i64.shr_u" }
+                                                _ ==> {}
+                                          }
+                                          cur_b = wat30AppendAll(cur_b, [
+                                                was3Instr("local.get", loc_map[wat30SanitizeSym(a1)] as int64, 0, 0),
+                                                was3Instr("call", fn_unbox_i64, 0, 0),
+                                                was3Instr("local.get", loc_map[wat30SanitizeSym(a2)] as int64, 0, 0),
+                                                was3Instr("call", fn_unbox_i64, 0, 0),
+                                                was3Instr(bop, 0, 0, 0),
+                                                was3Instr("call", fn_box_i64, 0, 0),
+                                                was3Instr("local.set", loc_map[wat30SanitizeSym(r)] as int64, 0, 0)
+                                          ])
+                                    }
+                                    op_nm == "BINOP_==" or op_nm == "BINOP_!=" ==> {
+                                          cur_b = wat30AppendAll(cur_b, [
+                                                was3Instr("local.get", loc_map[wat30SanitizeSym(a1)] as int64, 0, 0),
+                                                was3Instr("local.get", loc_map[wat30SanitizeSym(a2)] as int64, 0, 0),
+                                                was3Instr("call", fn_val_eq, 0, 0)
+                                          ])
+                                          route { op_nm == "BINOP_!=" ==> { cur_b = stdListPushBack(cur_b, was3Instr("i32.eqz", 0, 0, 0)) } _ ==> {} }
+                                          cur_b = wat30AppendAll(cur_b, [
+                                                was3Instr("i64.extend_i32_u", 0, 0, 0),
+                                                was3Instr("call", fn_box_i64, 0, 0),
+                                                was3Instr("local.set", loc_map[wat30SanitizeSym(r)] as int64, 0, 0)
+                                          ])
+                                    }
+                                    op_nm == "BINOP_<" or op_nm == "BINOP_<=" or op_nm == "BINOP_>" or op_nm == "BINOP_>=" ==> {
+                                          mut as int64: l1 = loc_map[wat30SanitizeSym(a1)] as int64
+                                          mut as int64: l2 = loc_map[wat30SanitizeSym(a2)] as int64
+                                          mut as int64: rl = loc_map[wat30SanitizeSym(r)] as int64
+                                          mut as string: fcmp = "f64.lt"
+                                          mut as string: icmp = "i64.lt_s"
+                                          route {
+                                                op_nm == "BINOP_<=" ==> { fcmp = "f64.le"; icmp = "i64.le_s" }
+                                                op_nm == "BINOP_>" ==> { fcmp = "f64.gt"; icmp = "i64.gt_s" }
+                                                op_nm == "BINOP_>=" ==> { fcmp = "f64.ge"; icmp = "i64.ge_s" }
+                                                _ ==> {}
+                                          }
+                                          cur_b = wat30AppendAll(cur_b, [
+                                                was3Instr("local.get", l1, 0, 0),
+                                                was3Instr("call", fn_eff_tag, 0, 0),
+                                                was3Instr("i32.const", 2, 0, 0),
+                                                was3Instr("i32.eq", 0, 0, 0),
+                                                was3Instr("local.get", l2, 0, 0),
+                                                was3Instr("call", fn_eff_tag, 0, 0),
+                                                was3Instr("i32.const", 2, 0, 0),
+                                                was3Instr("i32.eq", 0, 0, 0),
+                                                was3Instr("i32.or", 0, 0, 0),
+                                                was3Instr("if", "i32", [
+                                                      was3Instr("local.get", l1, 0, 0),
+                                                      was3Instr("call", fn_unbox_f64, 0, 0),
+                                                      was3Instr("local.get", l2, 0, 0),
+                                                      was3Instr("call", fn_unbox_f64, 0, 0),
+                                                      was3Instr(fcmp, 0, 0, 0)
+                                                ], [
+                                                      was3Instr("local.get", l1, 0, 0),
+                                                      was3Instr("call", fn_unbox_i64, 0, 0),
+                                                      was3Instr("local.get", l2, 0, 0),
+                                                      was3Instr("call", fn_unbox_i64, 0, 0),
+                                                      was3Instr(icmp, 0, 0, 0)
+                                                ]),
+                                                was3Instr("i64.extend_i32_u", 0, 0, 0),
+                                                was3Instr("call", fn_box_i64, 0, 0),
+                                                was3Instr("local.set", rl, 0, 0)
+                                          ])
+                                    }
+                                    op_nm == "BINOP_and" or op_nm == "BINOP_&&" or op_nm == "BINOP_or" or op_nm == "BINOP_||" ==> {
+                                          mut as string: lop = "i32.and"
+                                          route { op_nm == "BINOP_or" or op_nm == "BINOP_||" ==> { lop = "i32.or" } _ ==> {} }
+                                          cur_b = wat30AppendAll(cur_b, [
+                                                was3Instr("local.get", loc_map[wat30SanitizeSym(a1)] as int64, 0, 0),
+                                                was3Instr("call", fn_unbox_i64, 0, 0),
+                                                was3Instr("i64.const", 0, 0, 0),
+                                                was3Instr("i64.ne", 0, 0, 0),
+                                                was3Instr("local.get", loc_map[wat30SanitizeSym(a2)] as int64, 0, 0),
+                                                was3Instr("call", fn_unbox_i64, 0, 0),
+                                                was3Instr("i64.const", 0, 0, 0),
+                                                was3Instr("i64.ne", 0, 0, 0),
+                                                was3Instr(lop, 0, 0, 0),
+                                                was3Instr("i64.extend_i32_u", 0, 0, 0),
+                                                was3Instr("call", fn_box_i64, 0, 0),
+                                                was3Instr("local.set", loc_map[wat30SanitizeSym(r)] as int64, 0, 0)
+                                          ])
+                                    }
+                                    op_nm == "UNARY_-" ==> {
+                                          mut as string: u1k = wat30SanitizeSym(a1)
+                                          mut as string: urk = wat30SanitizeSym(r)
+                                          route {
+                                                stdMapContainsKey(const_int_valid, u1k) and const_int_valid[u1k] == true ==> {
+                                                      mut as int64: neg_v = 0 - was3ParseInt("" + const_int_regs[u1k])
+                                                      const_int_regs[urk] = "" + neg_v
+                                                      const_int_valid[urk] = true
+                                                }
+                                                _ ==> {}
+                                          }
+                                          route {
+                                                stdMapContainsKey(const_flt_valid, u1k) and const_flt_valid[u1k] == true ==> {
+                                                      mut as string: fs = "" + const_flt_regs[u1k]
+                                                      route { stdCollectionLength(fs) > 0 and fs[1] == "-" ==> { const_flt_regs[urk] = fs[2..stdCollectionLength(fs)] } _ ==> { const_flt_regs[urk] = "-" + fs } }
+                                                      const_flt_valid[urk] = true
+                                                }
+                                                _ ==> {}
+                                          }
+                                          mut as int64: l1 = loc_map[u1k] as int64
+                                          mut as int64: rl = loc_map[urk] as int64
+                                          cur_b = wat30AppendAll(cur_b, [
+                                                was3Instr("local.get", l1, 0, 0),
+                                                was3Instr("call", fn_eff_tag, 0, 0),
+                                                was3Instr("i32.const", 2, 0, 0),
+                                                was3Instr("i32.eq", 0, 0, 0),
+                                                was3Instr("if", "i32", [
+                                                      was3Instr("local.get", l1, 0, 0),
+                                                      was3Instr("call", fn_unbox_f64, 0, 0),
+                                                      was3Instr("f64.neg", 0, 0, 0),
+                                                      was3Instr("call", fn_box_f64, 0, 0)
+                                                ], [
+                                                      was3Instr("i64.const", 0, 0, 0),
+                                                      was3Instr("local.get", l1, 0, 0),
+                                                      was3Instr("call", fn_unbox_i64, 0, 0),
+                                                      was3Instr("i64.sub", 0, 0, 0),
+                                                      was3Instr("call", fn_box_i64, 0, 0)
+                                                ]),
+                                                was3Instr("local.set", rl, 0, 0)
+                                          ])
+                                    }
+                                    op_nm == "UNARY_not" or op_nm == "UNARY_!" ==> {
+                                          cur_b = wat30AppendAll(cur_b, [
+                                                was3Instr("local.get", loc_map[wat30SanitizeSym(a1)] as int64, 0, 0),
+                                                was3Instr("call", fn_unbox_i64, 0, 0),
+                                                was3Instr("i64.eqz", 0, 0, 0),
+                                                was3Instr("i64.extend_i32_u", 0, 0, 0),
+                                                was3Instr("call", fn_box_i64, 0, 0),
+                                                was3Instr("local.set", loc_map[wat30SanitizeSym(r)] as int64, 0, 0)
+                                          ])
+                                    }
+                                    op_nm == "JUMP" ==> {
+                                          route {
+                                                stdMapContainsKey(label_id_map, a1) ==> {
+                                                      cur_b = wat30AppendAll(cur_b, [
+                                                            was3Instr("i32.const", label_id_map[a1] as int64, 0, 0),
+                                                            was3Instr("local.set", loc_pc, 0, 0),
+                                                            was3Instr("br", 1, 0, 0)
+                                                      ])
+                                                }
+                                                _ ==> {}
+                                          }
+                                    }
+                                    op_nm == "JUMP_IF_FALSE" or op_nm == "JUMP_IF_TRUE" ==> {
+                                          route {
+                                                stdMapContainsKey(label_id_map, a2) ==> {
+                                                      mut as int64: cl = loc_map[wat30SanitizeSym(a1)] as int64
+                                                      mut as int64: tgt_b = label_id_map[a2] as int64
+                                                      cur_b = wat30AppendAll(cur_b, [
+                                                            was3Instr("local.get", cl, 0, 0),
+                                                            was3Instr("call", fn_unbox_i64, 0, 0)
+                                                      ])
+                                                      route {
+                                                            op_nm == "JUMP_IF_FALSE" ==> { cur_b = stdListPushBack(cur_b, was3Instr("i64.eqz", 0, 0, 0)) }
+                                                            _ ==> { cur_b = wat30AppendAll(cur_b, [was3Instr("i64.const", 0, 0, 0), was3Instr("i64.ne", 0, 0, 0)]) }
+                                                      }
+                                                      cur_b = stdListPushBack(cur_b, was3Instr("if", "empty", [
+                                                            was3Instr("i32.const", tgt_b, 0, 0),
+                                                            was3Instr("local.set", loc_pc, 0, 0),
+                                                            was3Instr("br", 2, 0, 0)
+                                                      ], []))
+                                                }
+                                                _ ==> {}
+                                          }
+                                    }
+                                    op_nm == "SHORT_CIRCUIT_BRANCH" ==> {
+                                          mut as int64: cl = loc_map[wat30SanitizeSym(a1)] as int64
+                                          mut as int64: fail_b = label_id_map[a2] as int64
+                                          mut as int64: nice_b = label_id_map[r] as int64
+                                          cur_b = wat30AppendAll(cur_b, [
+                                                was3Instr("local.get", cl, 0, 0),
+                                                was3Instr("i32.load", 0, 0, 2),
+                                                was3Instr("i32.const", 6, 0, 0),
+                                                was3Instr("i32.eq", 0, 0, 0),
+                                                was3Instr("if", "i32", [
+                                                      was3Instr("local.get", cl, 0, 0),
+                                                      was3Instr("i32.load", 0, 4, 2),
+                                                      was3Instr("i32.eqz", 0, 0, 0)
+                                                ], [
+                                                      was3Instr("i32.const", 0, 0, 0)
+                                                ]),
+                                                was3Instr("if", "empty", [
+                                                      was3Instr("i32.const", fail_b, 0, 0),
+                                                      was3Instr("local.set", loc_pc, 0, 0),
+                                                      was3Instr("br", 2, 0, 0)
+                                                ], [
+                                                      was3Instr("i32.const", nice_b, 0, 0),
+                                                      was3Instr("local.set", loc_pc, 0, 0),
+                                                      was3Instr("br", 2, 0, 0)
+                                                ])
+                                          ])
+                                    }
+                                    op_nm == "CALL" ==> {
+                                          mut as list of data: cargs = wat30SplitCsv(a2)
+                                          mut as int64: nca = stdCollectionLength(cargs)
+                                          mut as bool: handled = false
+
+                                          route {
+                                                (a1 == "println" or a1 == "print" or a1 == "stdIoPrintLn" or a1 == "IoStdLib::println") and nca >= 1 ==> {
+                                                      handled = true
+                                                      mut as int64: pk = 1
+                                                      infinite {
+                                                            route {
+                                                                  pk > nca ==> { break }
+                                                                  _ ==> {
+                                                                        mut as int64: nl_flag = 0
+                                                                        route { pk == nca ==> { nl_flag = 1 } _ ==> {} }
+                                                                        cur_b = wat30AppendAll(cur_b, [
+                                                                              was3Instr("local.get", loc_map[wat30SanitizeSym("" + cargs[pk])] as int64, 0, 0),
+                                                                              was3Instr("i32.const", nl_flag, 0, 0),
+                                                                              was3Instr("call", fn_print_any, 0, 0)
+                                                                        ])
+                                                                        pk = pk + 1
+                                                                  }
+                                                            }
+                                                      }
+                                                }
+                                                (a1 == "stdIoPrint" or a1 == "IoStdLib::print") and nca >= 1 ==> {
+                                                      handled = true
+                                                      mut as int64: pk = 1
+                                                      infinite {
+                                                            route {
+                                                                  pk > nca ==> { break }
+                                                                  _ ==> {
+                                                                        cur_b = wat30AppendAll(cur_b, [
+                                                                              was3Instr("local.get", loc_map[wat30SanitizeSym("" + cargs[pk])] as int64, 0, 0),
+                                                                              was3Instr("i32.const", 0, 0, 0),
+                                                                              was3Instr("call", fn_print_any, 0, 0)
+                                                                        ])
+                                                                        pk = pk + 1
+                                                                  }
+                                                            }
+                                                      }
+                                                }
+                                                wat10IsStdinCallName(a1) and fn_read_line >= 0 ==> {
+                                                      handled = true
+                                                      route {
+                                                            nca >= 1 ==> { cur_b = stdListPushBack(cur_b, was3Instr("local.get", loc_map[wat30SanitizeSym("" + cargs[1])] as int64, 0, 0)) }
+                                                            _ ==> { cur_b = wat30AppendAll(cur_b, wat30EmitLinMkStr(pool, rt, "")) }
+                                                      }
+                                                      cur_b = stdListPushBack(cur_b, was3Instr("call", fn_read_line, 0, 0))
+                                                      route { r != "" ==> { cur_b = stdListPushBack(cur_b, was3Instr("local.set", loc_map[wat30SanitizeSym(r)] as int64, 0, 0)) } _ ==> { cur_b = stdListPushBack(cur_b, was3Instr("drop", 0, 0, 0)) } }
+                                                }
+                                                (a1 == "stdCollectionLength" or a1 == "listLength" or a1 == "ListStdLib::listLength" or a1 == "stringLength") and nca >= 1 ==> {
+                                                      handled = true
+                                                      cur_b = wat30AppendAll(cur_b, [
+                                                            was3Instr("local.get", loc_map[wat30SanitizeSym("" + cargs[1])] as int64, 0, 0),
+                                                            was3Instr("call", fn_coll_len, 0, 0),
+                                                            was3Instr("call", fn_box_i64, 0, 0)
+                                                      ])
+                                                      route { r != "" ==> { cur_b = stdListPushBack(cur_b, was3Instr("local.set", loc_map[wat30SanitizeSym(r)] as int64, 0, 0)) } _ ==> { cur_b = stdListPushBack(cur_b, was3Instr("drop", 0, 0, 0)) } }
+                                                }
+                                                (a1 == "stdListPushBack" or a1 == "listPushBack" or a1 == "ListStdLib::listPushBack") and nca >= 2 ==> {
+                                                      handled = true
+                                                      cur_b = wat30AppendAll(cur_b, [
+                                                            was3Instr("local.get", loc_map[wat30SanitizeSym("" + cargs[1])] as int64, 0, 0),
+                                                            was3Instr("local.get", loc_map[wat30SanitizeSym("" + cargs[2])] as int64, 0, 0),
+                                                            was3Instr("call", fn_list_push, 0, 0)
+                                                      ])
+                                                      route { r != "" ==> { cur_b = stdListPushBack(cur_b, was3Instr("local.set", loc_map[wat30SanitizeSym(r)] as int64, 0, 0)) } _ ==> { cur_b = stdListPushBack(cur_b, was3Instr("drop", 0, 0, 0)) } }
+                                                }
+                                                (a1 == "stdMapContainsKey" or a1 == "mapContainsKey") and nca >= 2 ==> {
+                                                      handled = true
+                                                      cur_b = wat30AppendAll(cur_b, [
+                                                            was3Instr("local.get", loc_map[wat30SanitizeSym("" + cargs[1])] as int64, 0, 0),
+                                                            was3Instr("local.get", loc_map[wat30SanitizeSym("" + cargs[2])] as int64, 0, 0),
+                                                            was3Instr("call", fn_map_has, 0, 0),
+                                                            was3Instr("i64.extend_i32_u", 0, 0, 0),
+                                                            was3Instr("call", fn_box_i64, 0, 0)
+                                                      ])
+                                                      route { r != "" ==> { cur_b = stdListPushBack(cur_b, was3Instr("local.set", loc_map[wat30SanitizeSym(r)] as int64, 0, 0)) } _ ==> { cur_b = stdListPushBack(cur_b, was3Instr("drop", 0, 0, 0)) } }
+                                                }
+                                                #L Typed Function Reference Dispatch (ref.func + call_ref) Wasm 3.0!
+                                                a1 == "was3CallRef1" and nca >= 2 ==> {
+                                                      mut as int64: fn_str_loc = loc_map[wat30SanitizeSym("" + cargs[1])] as int64
+                                                      mut as int64: arg_loc = loc_map[wat30SanitizeSym("" + cargs[2])] as int64
+                                                      handled = true
+                                                      mut as list of data: ukeys = uf_idx_map["_keys"]
+                                                      mut as map: p_offs = pool["offs"]
+                                                      mut as list of data: disp = []
+                                                      mut as int64: uki = 1
+                                                      infinite {
+                                                            route {
+                                                                  uki > stdCollectionLength(ukeys) ==> { break }
+                                                                  _ ==> {
+                                                                        mut as string: ukn = "" + ukeys[uki]
+                                                                        mut as int64: uf_i = uf_idx_map[ukn] as int64
+                                                                        mut as int64: uf_t = uf_type_map[ukn] as int64
+                                                                        mut as map: ufd = fn_table[ukn]
+                                                                        mut as list of data: ufps = ufd["params"]
+                                                                        route {
+                                                                              stdCollectionLength(ufps) == 1 and stdMapContainsKey(p_offs, ukn) ==> {
+                                                                                    disp = stdListPushBack(disp, was3Instr("local.get", fn_str_loc, 0, 0))
+                                                                                    disp = wat30AppendAll(disp, wat30EmitLinMkStr(pool, rt, ukn))
+                                                                                    disp = wat30AppendAll(disp, [
+                                                                                          was3Instr("call", fn_val_eq, 0, 0),
+                                                                                          was3Instr("if", "empty", [
+                                                                                                was3Instr("local.get", arg_loc, 0, 0),
+                                                                                                was3Instr("ref.func", uf_i, 0, 0),
+                                                                                                was3Instr("call_ref", uf_t, 0, 0),
+                                                                                                was3Instr("local.set", loc_t1, 0, 0)
+                                                                                          ], [])
+                                                                                    ])
+                                                                              }
+                                                                              _ ==> {}
+                                                                        }
+                                                                        uki = uki + 1
+                                                                  }
+                                                            }
+                                                      }
+                                                      cur_b = stdListPushBack(cur_b, was3Instr("local.get", arg_loc, 0, 0))
+                                                      cur_b = stdListPushBack(cur_b, was3Instr("local.set", loc_t1, 0, 0))
+                                                      cur_b = wat30AppendAll(cur_b, disp)
+                                                      route { r != "" ==> { cur_b = wat30AppendAll(cur_b, [was3Instr("local.get", loc_t1, 0, 0), was3Instr("local.set", loc_map[wat30SanitizeSym(r)] as int64, 0, 0)]) } _ ==> {} }
+                                                }
+                                                #L === INTRINSECOS NATIVOS WEBASSEMBLY 2.0 E 1.0 (Delegacao Unificada) ===
+                                                wat20IsWas2IntrinsicName(a1) ==> {
+                                                      mut as map: w2r = wat20EmitInlineWas2(a1, cargs, loc_map, rt, loc_t1, loc_t2, loc_ti, loc_v1, const_int_regs, const_int_valid, const_str_regs, const_str_valid)
+                                                      route {
+                                                            w2r["handled"] == true ==> {
+                                                                  handled = true
+                                                                  cur_b = wat30AppendAll(cur_b, w2r["instrs"])
+                                                                  route { r != "" ==> { cur_b = stdListPushBack(cur_b, was3Instr("local.set", loc_map[wat30SanitizeSym(r)] as int64, 0, 0)) } _ ==> { cur_b = stdListPushBack(cur_b, was3Instr("drop", 0, 0, 0)) } }
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                }
+                                                wat10IsWas1IntrinsicName(a1) ==> {
+                                                      mut as map: c1_int = map{}
+                                                      mut as map: c1_flt = map{}
+                                                      mut as int64: ak1 = 1
+                                                      infinite {
+                                                            route {
+                                                                  ak1 > nca ==> { break }
+                                                                  _ ==> {
+                                                                        mut as string: asym1 = wat30SanitizeSym("" + cargs[ak1])
+                                                                        route { stdMapContainsKey(const_int_valid, asym1) and const_int_valid[asym1] == true ==> { c1_int[asym1] = "" + const_int_regs[asym1] } _ ==> {} }
+                                                                        route { stdMapContainsKey(const_flt_valid, asym1) and const_flt_valid[asym1] == true ==> { c1_flt[asym1] = "" + const_flt_regs[asym1] } _ ==> {} }
+                                                                        ak1 = ak1 + 1
+                                                                  }
+                                                            }
+                                                      }
+                                                      mut as map: w1r = wat10EmitInlineWas1(a1, cargs, loc_map, rt, loc_ti, loc_ti2, c1_int, c1_flt)
+                                                      route {
+                                                            w1r["handled"] == true ==> {
+                                                                  handled = true
+                                                                  cur_b = wat30AppendAll(cur_b, w1r["instrs"])
+                                                                  route { r != "" ==> { cur_b = stdListPushBack(cur_b, was3Instr("local.set", loc_map[wat30SanitizeSym(r)] as int64, 0, 0)) } _ ==> { cur_b = stdListPushBack(cur_b, was3Instr("drop", 0, 0, 0)) } }
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                }
+                                                #L Chamada de funcao do usuario: Tail Call (`return_call`) ou Exception Guard (`try_table`)!
+                                                stdMapContainsKey(uf_idx_map, a1) ==> {
+                                                      handled = true
+                                                      mut as int64: callee_idx = uf_idx_map[a1] as int64
+                                                      mut as map: cand_fn = fn_table[a1]
+                                                      mut as list of data: cand_ps = cand_fn["params"]
+                                                      mut as int64: ncps = stdCollectionLength(cand_ps)
+                                                      mut as list of data: arg_push = []
+                                                      mut as int64: ak = 1
+                                                      infinite {
+                                                            route {
+                                                                  ak > ncps ==> { break }
+                                                                  _ ==> {
+                                                                        route {
+                                                                              ak <= nca ==> { arg_push = stdListPushBack(arg_push, was3Instr("local.get", loc_map[wat30SanitizeSym("" + cargs[ak])] as int64, 0, 0)) }
+                                                                              _ ==> { arg_push = wat30AppendAll(arg_push, [was3Instr("i64.const", 0, 0, 0), was3Instr("call", fn_box_i64, 0, 0)]) }
+                                                                        }
+                                                                        ak = ak + 1
+                                                                  }
+                                                            }
+                                                      }
+                                                      mut as bool: is_tail = false
+                                                      mut as int64: tail_skip = 0
+                                                      route {
+                                                            not is_main and r != "" and (i + 1) <= n_ins ==> {
+                                                                  mut as map: nx_ins = instrs[i + 1]
+                                                                  route {
+                                                                        ("" + nx_ins["op"]) == "EMIT" and ("" + nx_ins["arg1"]) == r and ("" + nx_ins["arg2"]) == "nice" and (("" + nx_ins["res"]) == "" or ("" + nx_ins["res"]) == "ok") ==> {
+                                                                              is_tail = true
+                                                                              tail_skip = 1
+                                                                        }
+                                                                        (i + 2) <= n_ins and ("" + nx_ins["op"]) == "CONST_STR" and ("" + nx_ins["arg1"]) == "ok" ==> {
+                                                                              mut as map: nx2_ins = instrs[i + 2]
+                                                                              route {
+                                                                                    ("" + nx2_ins["op"]) == "EMIT" and ("" + nx2_ins["arg1"]) == r and ("" + nx2_ins["arg2"]) == "nice" and ("" + nx2_ins["res"]) == ("" + nx_ins["res"]) ==> {
+                                                                                          is_tail = true
+                                                                                          tail_skip = 2
+                                                                                    }
+                                                                                    _ ==> {}
+                                                                              }
+                                                                        }
+                                                                        _ ==> {}
+                                                                  }
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                      route {
+                                                            is_tail ==> {
+                                                                  cur_b = wat30AppendAll(cur_b, arg_push)
+                                                                  cur_b = stdListPushBack(cur_b, was3Instr("return_call", callee_idx, 0, 0))
+                                                                  i = i + tail_skip
+                                                            }
+                                                            _ ==> {
+                                                                  mut as list of data: try_body = wat30AppendAll(arg_push, [was3Instr("call", callee_idx, 0, 0)])
+                                                                  mut as map: catch_clause = map{}
+                                                                  catch_clause["kind"] = "catch"
+                                                                  catch_clause["tag"] = 0
+                                                                  catch_clause["label"] = 0
+                                                                  cur_b = stdListPushBack(cur_b, was3Instr("block", "i32", [
+                                                                        was3Instr("try_table", "i32", [catch_clause], try_body)
+                                                                  ], 0))
+                                                                  route {
+                                                                        r != "" ==> { cur_b = stdListPushBack(cur_b, was3Instr("local.set", loc_map[wat30SanitizeSym(r)] as int64, 0, 0)) }
+                                                                        _ ==> { cur_b = stdListPushBack(cur_b, was3Instr("drop", 0, 0, 0)) }
+                                                                  }
+                                                            }
+                                                      }
+                                                }
+                                                _ ==> {}
+                                          }
+                                          route {
+                                                not handled and r != "" ==> {
+                                                      cur_b = wat30AppendAll(cur_b, [
+                                                            was3Instr("i64.const", 0, 0, 0),
+                                                            was3Instr("call", fn_box_i64, 0, 0),
+                                                            was3Instr("local.set", loc_map[wat30SanitizeSym(r)] as int64, 0, 0)
+                                                      ])
+                                                }
+                                                _ ==> {}
+                                          }
+                                    }
+                                    op_nm == "EMIT" ==> {
+                                          route {
+                                                is_main ==> {
+                                                      cur_b = stdListPushBack(cur_b, was3Instr("return", 0, 0, 0))
+                                                }
+                                                a2 == "fail" ==> {
+                                                      cur_b = stdListPushBack(cur_b, was3Instr("i32.const", 0, 0, 0))
+                                                      route {
+                                                            a1 != "" ==> { cur_b = stdListPushBack(cur_b, was3Instr("local.get", loc_map[wat30SanitizeSym(a1)] as int64, 0, 0)) }
+                                                            _ ==> { cur_b = wat30AppendAll(cur_b, [was3Instr("i64.const", 0, 0, 0), was3Instr("call", fn_box_i64, 0, 0)]) }
+                                                      }
+                                                      route {
+                                                            r != "" and r[1] == "%" ==> { cur_b = wat30AppendAll(cur_b, [was3Instr("local.get", loc_map[wat30SanitizeSym(r)] as int64, 0, 0), was3Instr("call", fn_val_to_str, 0, 0)]) }
+                                                            _ ==> { cur_b = wat30AppendAll(cur_b, wat30EmitLinMkStr(pool, rt, r)) }
+                                                      }
+                                                      cur_b = wat30AppendAll(cur_b, [
+                                                            was3Instr("call", fn_mk_res, 0, 0),
+                                                            was3Instr("throw", 0, 0, 0)
+                                                      ])
+                                                }
+                                                _ ==> {
+                                                      route {
+                                                            r != "" and r != "ok" ==> {
+                                                                  cur_b = stdListPushBack(cur_b, was3Instr("i32.const", 1, 0, 0))
+                                                                  route {
+                                                                        a1 != "" ==> { cur_b = stdListPushBack(cur_b, was3Instr("local.get", loc_map[wat30SanitizeSym(a1)] as int64, 0, 0)) }
+                                                                        _ ==> { cur_b = wat30AppendAll(cur_b, [was3Instr("i64.const", 0, 0, 0), was3Instr("call", fn_box_i64, 0, 0)]) }
+                                                                  }
+                                                                  route {
+                                                                        r[1] == "%" ==> { cur_b = wat30AppendAll(cur_b, [was3Instr("local.get", loc_map[wat30SanitizeSym(r)] as int64, 0, 0), was3Instr("call", fn_val_to_str, 0, 0)]) }
+                                                                        _ ==> { cur_b = wat30AppendAll(cur_b, wat30EmitLinMkStr(pool, rt, r)) }
+                                                                  }
+                                                                  cur_b = wat30AppendAll(cur_b, [
+                                                                        was3Instr("call", fn_mk_res, 0, 0),
+                                                                        was3Instr("return", 0, 0, 0)
+                                                                  ])
+                                                            }
+                                                            a1 != "" ==> {
+                                                                  cur_b = wat30AppendAll(cur_b, [
+                                                                        was3Instr("local.get", loc_map[wat30SanitizeSym(a1)] as int64, 0, 0),
+                                                                        was3Instr("return", 0, 0, 0)
+                                                                  ])
+                                                            }
+                                                            _ ==> {
+                                                                  cur_b = wat30AppendAll(cur_b, [
+                                                                        was3Instr("i64.const", 0, 0, 0),
+                                                                        was3Instr("call", fn_box_i64, 0, 0),
+                                                                        was3Instr("return", 0, 0, 0)
+                                                                  ])
+                                                            }
+                                                      }
+                                                }
+                                          }
+                                    }
+                                    _ ==> {}
+                              }
+                              i = i + 1
+                        }
+                  }
+            }
+            cur_b = stdListPushBack(cur_b, was3Instr("br", 0, 0, 0))
+            block_bodies = stdListPushBack(block_bodies, cur_b)
+
+            mut as list of data: body_instrs = []
+            route {
+                  n_blocks == 1 ==> {
+                        body_instrs = [was3Instr("block", "empty", block_bodies[1], 0)]
+                  }
+                  _ ==> {
+                        mut as list of data: loop_items = [
+                              was3Instr("local.get", loc_pc, 0, 0),
+                              was3Instr("i32.const", 0, 0, 0),
+                              was3Instr("i32.lt_s", 0, 0, 0),
+                              was3Instr("br_if", 1, 0, 0)
+                        ]
+                        mut as int64: bi = 1
+                        infinite {
+                              route {
+                                    bi > n_blocks ==> { break }
+                                    _ ==> {
+                                          mut as list of data: raw_bb = block_bodies[bi]
+                                          mut as list of data: fixed_bb = []
+                                          mut as int64: ji = 1
+                                          infinite {
+                                                route {
+                                                      ji > stdCollectionLength(raw_bb) ==> { break }
+                                                      _ ==> {
+                                                            mut as map: bins = raw_bb[ji]
+                                                            mut as string: bop = "" + bins["op"]
+                                                            route {
+                                                                  bop == "br" and (bins["a1"] as int64) == 1 ==> {
+                                                                        fixed_bb = stdListPushBack(fixed_bb, was3Instr("br", 0, 0, 0))
+                                                                  }
+                                                                  bop == "br" and (bins["a1"] as int64) == 0 ==> {
+                                                                        fixed_bb = wat30AppendAll(fixed_bb, [
+                                                                              was3Instr("i32.const", -1, 0, 0),
+                                                                              was3Instr("local.set", loc_pc, 0, 0),
+                                                                              was3Instr("br", 0, 0, 0)
+                                                                        ])
+                                                                  }
+                                                                  bop == "if" ==> {
+                                                                        mut as list of data: t_br = bins["a2"]
+                                                                        mut as list of data: e_br = bins["a3"]
+                                                                        route {
+                                                                              stdCollectionLength(t_br) == 3 ==> {
+                                                                                    mut as map: t3 = t_br[3]
+                                                                                    route {
+                                                                                          ("" + t3["op"]) == "br" and (t3["a1"] as int64) == 2 ==> {
+                                                                                                t_br[3] = was3Instr("br", 1, 0, 0)
+                                                                                                route { stdCollectionLength(e_br) == 3 ==> { e_br[3] = was3Instr("br", 1, 0, 0) } _ ==> {} }
+                                                                                                fixed_bb = stdListPushBack(fixed_bb, was3Instr("if", "" + bins["a1"], t_br, e_br))
+                                                                                          }
+                                                                                          _ ==> { fixed_bb = stdListPushBack(fixed_bb, bins) }
+                                                                                    }
+                                                                              }
+                                                                              _ ==> { fixed_bb = stdListPushBack(fixed_bb, bins) }
+                                                                        }
+                                                                  }
+                                                                  _ ==> { fixed_bb = stdListPushBack(fixed_bb, bins) }
+                                                            }
+                                                            ji = ji + 1
+                                                      }
+                                                }
+                                          }
+                                          loop_items = wat30AppendAll(loop_items, [
+                                                was3Instr("local.get", loc_pc, 0, 0),
+                                                was3Instr("i32.const", bi - 1, 0, 0),
+                                                was3Instr("i32.eq", 0, 0, 0),
+                                                was3Instr("if", "empty", fixed_bb, [])
+                                          ])
+                                          bi = bi + 1
+                                    }
+                              }
+                        }
+                        loop_items = stdListPushBack(loop_items, was3Instr("br", 0, 0, 0))
+                        body_instrs = [
+                              was3Instr("i32.const", 0, 0, 0),
+                              was3Instr("local.set", loc_pc, 0, 0),
+                              was3Instr("block", "empty", [
+                                    was3Instr("loop", "empty", loop_items, 0)
+                              ], 0)
+                        ]
+                  }
+            }
+
+            route {
+                  not is_main ==> {
+                        body_instrs = wat30AppendAll(body_instrs, [
+                              was3Instr("i64.const", 0, 0, 0),
+                              was3Instr("call", fn_box_i64, 0, 0)
+                        ])
+                  }
+                  _ ==> {}
+            }
+
+            mut as map: out = map{}
+            out["param_names"] = param_names
+            out["locals"] = locals_list
+            out["instrs"] = body_instrs
+            emit(nice, out, "ok")
+      }
+
+      op wat30BuildLinearWas3Module (as map: fmir_module, as map: options) as map ==> {
+            emit(nice, wat10BuildLinearModuleForVersion(fmir_module, options, 3), "ok")
+      }
+}

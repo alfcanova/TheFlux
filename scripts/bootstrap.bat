@@ -69,8 +69,8 @@ if errorlevel 1 (
 echo [OK] Portao Boot-1 Aprovado: bin/fluxc.exe operacional e autonomo.
 
 :: 5. Portao Boot-2: Fixpoint e Certificacao Deterministica (M5)
-echo [+] [Boot-2] Limpando artefatos intermediarios anteriores (stage2.* / stage3.*)...
-del /q /f build\intermediates\stage2.* build\intermediates\stage3.* 2>nul
+echo [+] [Boot-2] Limpando artefatos intermediarios anteriores (stage2.* / stage3.* / stage4.*)...
+del /q /f build\intermediates\stage2.* build\intermediates\stage3.* build\intermediates\stage4.* 2>nul
 
 echo [+] [Boot-2] Iniciando Certificacao de Fixpoint (Stage 1 -^> Stage 2 -^> Stage 3)...
 
@@ -101,29 +101,56 @@ if not exist "build\intermediates\stage3.ll" (
     echo [ERRO] build/intermediates/stage3.ll nao foi gerado.
     exit /b 1
 )
-
-:: Verificacao de Fixpoint Deterministico: fc /b
-echo [*] Comparando stage2.ll e stage3.ll bit a bit...
-fc /b build\intermediates\stage2.ll build\intermediates\stage3.ll >nul 2>&1
-if errorlevel 1 (
-    echo [ERRO] DIVERGENCIA DETECTADA! stage2.ll e stage3.ll diferem em conteudo.
+if not exist "build\intermediates\stage3.exe" (
+    echo [ERRO] build/intermediates/stage3.exe nao foi gerado.
     exit /b 1
 )
 
+set "PROMOTE_EXE=build\intermediates\stage2.exe"
+set "FIX_LL_A=build\intermediates\stage2.ll"
+set "FIX_LL_B=build\intermediates\stage3.ll"
+
+:: Verificacao de Fixpoint Deterministico: fc /b (com fallback Stage 3 -> Stage 4 quando LlvmBackend evolui)
+echo [*] Comparando stage2.ll e stage3.ll bit a bit...
+fc /b build\intermediates\stage2.ll build\intermediates\stage3.ll >nul 2>&1
+if not errorlevel 1 goto fixpoint_ok
+
+echo [!] stage2.ll ^(Stage 1 anterior^) difere de stage3.ll ^(evolucao no gerador LLVM IR^).
+echo [*] Compilando src/main.flux com stage3.exe ^(Stage 3^) -^> build/intermediates/stage4 para validar fixpoint da nova geracao...
+build\intermediates\stage3.exe --no-run --target llvm -o build\intermediates\stage4 src\main.flux
+if errorlevel 1 (
+    echo [ERRO] Falha ao compilar stage4 com stage3.exe.
+    exit /b 1
+)
+if not exist "build\intermediates\stage4.ll" (
+    echo [ERRO] build/intermediates/stage4.ll nao foi gerado.
+    exit /b 1
+)
+echo [*] Comparando stage3.ll e stage4.ll bit a bit...
+fc /b build\intermediates\stage3.ll build\intermediates\stage4.ll >nul 2>&1
+if errorlevel 1 (
+    echo [ERRO] DIVERGENCIA DETECTADA: stage3.ll e stage4.ll diferem em conteudo ^(nao-determinismo real^).
+    exit /b 1
+)
+set "PROMOTE_EXE=build\intermediates\stage3.exe"
+set "FIX_LL_A=build\intermediates\stage3.ll"
+set "FIX_LL_B=build\intermediates\stage4.ll"
+
+:fixpoint_ok
 echo [*] Registrando hashes SHA-256...
-certutil -hashfile build\intermediates\stage2.ll SHA256 | findstr /v ":"
-certutil -hashfile build\intermediates\stage3.ll SHA256 | findstr /v ":"
+certutil -hashfile "!FIX_LL_A!" SHA256 | findstr /v ":"
+certutil -hashfile "!FIX_LL_B!" SHA256 | findstr /v ":"
 
 echo ==============================================================================
 echo [SUCESSO] FIXPOINT DETERMINISTICO ATINGIDO COM ZERO BYTES DE DIVERGENCIA!
-echo          SHA-256(stage2.ll) == SHA-256(stage3.ll)
+echo          SHA-256^(!FIX_LL_A!^) == SHA-256^(!FIX_LL_B!^)
 echo ==============================================================================
 
-:: Promover Stage 2 para compilador de producao bin/fluxc.exe
-echo [+] Promovendo build/intermediates/stage2.exe para bin/fluxc.exe...
-copy /y build\intermediates\stage2.exe bin\fluxc.exe
+:: Promover compilador certificado para producao bin/fluxc.exe
+echo [+] Promovendo !PROMOTE_EXE! para bin/fluxc.exe...
+copy /y "!PROMOTE_EXE!" bin\fluxc.exe
 if errorlevel 1 (
-    echo [ERRO] Falha ao promover stage2.exe para bin/fluxc.exe. Verifique se o executavel esta em uso.
+    echo [ERRO] Falha ao promover !PROMOTE_EXE! para bin/fluxc.exe. Verifique se o executavel esta em uso.
     goto fail
 )
 
@@ -172,10 +199,10 @@ if errorlevel 1 goto boot3_fail
 del /q /f build\intermediates\boot3_selftest.flux build\intermediates\boot3_out.txt 2>nul
 echo [OK] Portao Boot-3 Aprovado: Recursao universal e Short Circuit verificados em Stage 2!
 
-:: 6. Compilacao do FluxVM Self-Hosted (src\Fvm\fluxvm.flux)
+:: 6. Compilacao do FluxVM Self-Hosted (src\tools\fluxvm\fluxvm.flux)
 echo [+] Compilando bin/fluxvm.exe Self-Hosted via bin/fluxc.exe...
 del /q /f bin\fluxvm.exe bin\fluxvm.ll 2>nul
-bin\fluxc.exe --no-run --target llvm -o bin\fluxvm src\Fvm\fluxvm.flux
+bin\fluxc.exe --no-run --target llvm -o bin\fluxvm src\tools\fluxvm\fluxvm.flux
 if errorlevel 1 (
     echo [ERRO] Falha ao compilar bin/fluxvm.exe.
     exit /b 1

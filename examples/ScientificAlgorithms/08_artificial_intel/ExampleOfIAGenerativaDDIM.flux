@@ -7,11 +7,11 @@
 use ListStdLib
 
 program (ExampleOfIAGenerativaDDIM) {
-      println("=== Algoritmo: DDIM Deterministico ===")
-      mut as int64: xt = 70
-      mut as int64: predX0 = 50
-      mut as int64: alphaPrev = 90
-      mut as int64: ddimStep = (predX0 * alphaPrev) /i 100
-      println("1. Passo deterministico DDIM: " + ddimStep)
-      println("Teste concluido com sucesso.")
+   println("=== Algoritmo: DDIM Deterministico ===")
+   mut as int64: xt = 70
+   mut as int64: predX0 = 50
+   mut as int64: alphaPrev = 90
+   mut as int64: ddimStep = (predX0 * alphaPrev) /i 100
+   println("1. Passo deterministico DDIM: " + ddimStep)
+   println("Teste concluido com sucesso.")
 }

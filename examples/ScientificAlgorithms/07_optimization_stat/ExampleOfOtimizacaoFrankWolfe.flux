@@ -8,31 +8,31 @@
 use ListStdLib
 
 program (ExampleOfOtimizacaoFrankWolfe) {
-      println("==================================================")
-      println("  SciAlgo: Frank-Wolfe (Conditional Gradient)")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Frank-Wolfe (Conditional Gradient)")
+   println("==================================================")
 
-      #L Minimiza f(x) sobre conjunto convexo C = [0, 10]
-      #L Gradiente df/dx > 0 -> oraculo linear escolhe extremo s = 0
-      mut as int64: x = 8
-      mut as int64: iter = 1
-      infinite (iter <= 3) {
-            mut as int64: s_extremo = 0 #L oraculo linear
-            #L Combinacao convexa: x_{t+1} = (1 - gamma) * x_t + gamma * s (gamma = 1/2)
-            x = (x + s_extremo) /i 2
-            iter = iter + 1
+   #L Minimiza f(x) sobre conjunto convexo C = [0, 10]
+   #L Gradiente df/dx > 0 -> oraculo linear escolhe extremo s = 0
+   mut as int64: x = 8
+   mut as int64: iter = 1
+   infinite (iter <= 3) {
+      mut as int64: s_extremo = 0 #L oraculo linear
+      #L Combinacao convexa: x_{t+1} = (1 - gamma) * x_t + gamma * s (gamma = 1/2)
+      x = (x + s_extremo) /i 2
+      iter = iter + 1
+   }
+   println("1. Posicao convergida por combinacoes convexas: x = " + x)
+
+   route {
+      x <= 2 ==> {
+         println("   [PASS] Frank-Wolfe convergiu preservando a convexidade do dominio!")
       }
-      println("1. Posicao convergida por combinacoes convexas: x = " + x)
-
-      route {
-            x <= 2 ==> {
-                  println("   [PASS] Frank-Wolfe convergiu preservando a convexidade do dominio!")
-            }
-            _ ==> {
-                  println("   [ERRO] Falha no Frank-Wolfe.")
-            }
+      _ ==> {
+         println("   [ERRO] Falha no Frank-Wolfe.")
       }
+   }
 
-      println("==================================================")
-      println("Frank-Wolfe concluido com sucesso!")
+   println("==================================================")
+   println("Frank-Wolfe concluido com sucesso!")
 }

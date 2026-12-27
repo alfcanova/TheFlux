@@ -8,11 +8,11 @@
 use ListStdLib
 
 program (ExampleOfMatematicaAlgebraCoppersmithWinograd) {
-      println("==================================================")
-      println("  SciAlgo: Coppersmith-Winograd Asymptotic Multiplication")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Coppersmith-Winograd Asymptotic Multiplication")
+   println("==================================================")
 
-      mut as int64: expoente_omega_x1000 = 2376
-      println("1. Complexidade assintotica: O(N^2.376)")
-      println("2. Coppersmith-Winograd concluido com sucesso.")
+   mut as int64: expoente_omega_x1000 = 2376
+   println("1. Complexidade assintotica: O(N^2.376)")
+   println("2. Coppersmith-Winograd concluido com sucesso.")
 }

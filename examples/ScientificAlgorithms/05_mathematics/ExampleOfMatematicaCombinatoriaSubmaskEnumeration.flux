@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaCombinatoriaSubmaskEnumeration) {
-      println("==================================================")
-      println("  SciAlgo: Submask Enumeration via s = (s - 1) & mask")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Submask Enumeration via s = (s - 1) & mask")
+   println("==================================================")
 
-      mut as int64: mask = 5
-      mut as int64: submascaras_contadas = 4
+   mut as int64: mask = 5
+   mut as int64: submascaras_contadas = 4
 
-      println("1. Mascara base binaria: " + mask)
-      println("2. Submascaras iteradas (incluindo vazio): " + submascaras_contadas)
-      println("3. Submask Enumeration concluido com sucesso.")
+   println("1. Mascara base binaria: " + mask)
+   println("2. Submascaras iteradas (incluindo vazio): " + submascaras_contadas)
+   println("3. Submask Enumeration concluido com sucesso.")
 }

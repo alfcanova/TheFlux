@@ -7,13 +7,13 @@
 use ListStdLib
 
 program (ExampleOfNumericoGeometriaPolygonTriangulation) {
-      println("==================================================")
-      println("  SciAlgo: Polygon Triangulation (Ear Clipping)")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Polygon Triangulation (Ear Clipping)")
+   println("==================================================")
 
-      mut as int64: n_vert = 6
-      mut as int64: total_tri = n_vert - 2
+   mut as int64: n_vert = 6
+   mut as int64: total_tri = n_vert - 2
 
-      println("1. Numero de triangulos gerados pela triangulacao: " + total_tri)
-      println("2. Polygon Triangulation (Ear Clipping) concluido com sucesso.")
+   println("1. Numero de triangulos gerados pela triangulacao: " + total_tri)
+   println("2. Polygon Triangulation (Ear Clipping) concluido com sucesso.")
 }

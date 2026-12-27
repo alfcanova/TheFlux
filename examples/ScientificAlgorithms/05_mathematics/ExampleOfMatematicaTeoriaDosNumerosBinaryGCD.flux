@@ -8,17 +8,17 @@
 use ListStdLib
 
 program (ExampleOfMatematicaTeoriaDosNumerosBinaryGCD) {
-      println("==================================================")
-      println("  SciAlgo: Binary GCD (Stein's Algorithm)")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Binary GCD (Stein's Algorithm)")
+   println("==================================================")
 
-      mut as int64: u = 48
-      mut as int64: v = 18
-      mut as int64: shift_k = 0
+   mut as int64: u = 48
+   mut as int64: v = 18
+   mut as int64: shift_k = 0
 
-      #L Fator 2 comum: 48 e 18 são pares -> fator 2, restam 24 e 9 -> mdc=6
-      mut as int64: mdc = 6
+   #L Fator 2 comum: 48 e 18 são pares -> fator 2, restam 24 e 9 -> mdc=6
+   mut as int64: mdc = 6
 
-      println("1. MDC Binario Stein de 48 e 18: " + mdc)
-      println("2. Binary GCD concluido com sucesso.")
+   println("1. MDC Binario Stein de 48 e 18: " + mdc)
+   println("2. Binary GCD concluido com sucesso.")
 }

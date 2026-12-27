@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaTeoriaDosNumerosSternBrocot) {
-      println("==================================================")
-      println("  SciAlgo: Stern-Brocot Tree Mediants")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Stern-Brocot Tree Mediants")
+   println("==================================================")
 
-      #L Mediante de 0/1 e 1/1 = (0+1)/(1+1) = 1/2
-      mut as int64: num = 1
-      mut as int64: den = 2
+   #L Mediante de 0/1 e 1/1 = (0+1)/(1+1) = 1/2
+   mut as int64: num = 1
+   mut as int64: den = 2
 
-      println("1. Mediante computada na raiz: " + num + "/" + den)
-      println("2. Stern-Brocot concluido com sucesso.")
+   println("1. Mediante computada na raiz: " + num + "/" + den)
+   println("2. Stern-Brocot concluido com sucesso.")
 }

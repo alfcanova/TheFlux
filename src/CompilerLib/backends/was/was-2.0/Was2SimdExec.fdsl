@@ -1,0 +1,1289 @@
+#L ==============================================================================
+#L TheFlux WebAssembly 2.0 Pure Engine (Was2)
+#L Modulo: Was2SimdExec.fdsl
+#L Unidade de Execucao Vetorial 128-bit Completa (Todas as 236 Instrucoes 0xFD)
+#L ==============================================================================
+
+contract (Was2SimdExecContract) {
+      op was2ValV128 (as list of data: b16) as map
+      op was2ValB16 (as data: v) as list of data
+      op was2ClampI64 (as int64: v, as int64: lo, as int64: hi) as int64
+      op was2BytePopcnt (as int64: u8) as int64
+      op was2FloatFloor (as float64: x) as float64
+      op was2FloatCeil (as float64: x) as float64
+      op was2FloatTrunc (as float64: x) as float64
+      op was2FloatNearest (as float64: x) as float64
+      op was2FloatSqrt (as float64: x) as float64
+      op was2FloatMinWasm (as float64: a, as float64: b) as float64
+      op was2FloatMaxWasm (as float64: a, as float64: b) as float64
+      op was2TruncSatF64ToI32S (as float64: x) as int64
+      op was2TruncSatF64ToI32U (as float64: x) as int64
+      op was2TruncSatF64ToI64S (as float64: x) as int64
+      op was2TruncSatF64ToI64U (as float64: x) as int64
+      op was2ExecSimdInstr (as map: store, as int64: subop, as string: op_nm, as data: a1, as data: a2, as data: a3) as map
+}
+
+agent (CompilerLib) impl Was2SimdExecContract {
+      op was2ValV128 (as list of data: b16) as map ==> {
+            mut as map: v = map{}
+            v["k"] = "v128"
+            v["b16"] = b16
+            v["b"] = b16
+            v["i"] = 0
+            v["f"] = 0.0
+            emit(nice, v, "ok")
+      }
+
+      op was2ValB16 (as data: v) as list of data ==> {
+            mut as map: m = v
+            route {
+                  stdMapContainsKey(m, "b16") ==> {
+                        mut as list of data: b = m["b16"]
+                        emit(nice, b, "ok")
+                  }
+                  stdMapContainsKey(m, "b") ==> {
+                        mut as list of data: b = m["b"]
+                        emit(nice, b, "ok")
+                  }
+                  _ ==> { emit(nice, was2ZeroV128Bytes(), "ok") }
+            }
+      }
+
+      op was2ClampI64 (as int64: v, as int64: lo, as int64: hi) as int64 ==> {
+            route {
+                  v < lo ==> { emit(nice, lo, "ok") }
+                  v > hi ==> { emit(nice, hi, "ok") }
+                  _ ==> { emit(nice, v, "ok") }
+            }
+      }
+
+      op was2BytePopcnt (as int64: u8) as int64 ==> {
+            mut as int64: x = u8 & 255
+            mut as int64: c = 0
+            infinite {
+                  route {
+                        x == 0 ==> { break }
+                        _ ==> {
+                              c = c + (x & 1)
+                              x = x >>> 1
+                        }
+                  }
+            }
+            emit(nice, c, "ok")
+      }
+
+      op was2FloatTrunc (as float64: x) as float64 ==> {
+            route {
+                  not (x == x) or not ((x - x) == 0.0) or x == 0.0 ==> { emit(nice, x, "ok") }
+                  x >= 4503599627370496.0 or x <= -4503599627370496.0 ==> { emit(nice, x, "ok") }
+                  _ ==> {
+                        mut as int64: ti = x as int64
+                        mut as float64: tf = ti as float64
+                        route {
+                              tf == 0.0 and x < 0.0 ==> { emit(nice, -0.0, "ok") }
+                              _ ==> { emit(nice, tf, "ok") }
+                        }
+                  }
+            }
+      }
+
+      op was2FloatFloor (as float64: x) as float64 ==> {
+            route {
+                  not (x == x) or not ((x - x) == 0.0) or x == 0.0 ==> { emit(nice, x, "ok") }
+                  _ ==> {
+                        mut as float64: t = was2FloatTrunc(x)
+                        route {
+                              x < t ==> { emit(nice, t - 1.0, "ok") }
+                              _ ==> { emit(nice, t, "ok") }
+                        }
+                  }
+            }
+      }
+
+      op was2FloatCeil (as float64: x) as float64 ==> {
+            route {
+                  not (x == x) or not ((x - x) == 0.0) or x == 0.0 ==> { emit(nice, x, "ok") }
+                  _ ==> {
+                        mut as float64: t = was2FloatTrunc(x)
+                        route {
+                              x > t ==> {
+                                    mut as float64: r = t + 1.0
+                                    route { r == 0.0 and x < 0.0 ==> { emit(nice, -0.0, "ok") } _ ==> { emit(nice, r, "ok") } }
+                              }
+                              _ ==> { emit(nice, t, "ok") }
+                        }
+                  }
+            }
+      }
+
+      op was2FloatNearest (as float64: x) as float64 ==> {
+            route {
+                  not (x == x) or not ((x - x) == 0.0) or x == 0.0 ==> { emit(nice, x, "ok") }
+                  x >= 4503599627370496.0 or x <= -4503599627370496.0 ==> { emit(nice, x, "ok") }
+                  _ ==> {
+                        mut as float64: fl = was2FloatFloor(x)
+                        mut as float64: diff = x - fl
+                        mut as float64: res = fl
+                        route {
+                              diff > 0.5 ==> { res = fl + 1.0 }
+                              diff == 0.5 ==> {
+                                    mut as int64: qi = fl as int64
+                                    route { (qi & 1) != 0 ==> { res = fl + 1.0 } _ ==> {} }
+                              }
+                              _ ==> {}
+                        }
+                        route { res == 0.0 and x < 0.0 ==> { emit(nice, -0.0, "ok") } _ ==> { emit(nice, res, "ok") } }
+                  }
+            }
+      }
+
+      op was2FloatSqrt (as float64: x) as float64 ==> {
+            route {
+                  not (x == x) or x < 0.0 ==> { emit(nice, 0.0 /f 0.0, "ok") }
+                  x == 0.0 or not ((x - x) == 0.0) ==> { emit(nice, x, "ok") }
+                  _ ==> {
+                        mut as float64: g = x
+                        route { g > 1.0 ==> { g = x * 0.5 } _ ==> { g = 1.0 } }
+                        mut as int64: it = 1
+                        infinite {
+                              route {
+                                    it > 32 ==> { break }
+                                    _ ==> {
+                                          g = 0.5 * (g + (x /f g))
+                                          it = it + 1
+                                    }
+                              }
+                        }
+                        emit(nice, g, "ok")
+                  }
+            }
+      }
+
+      op was2FloatMinWasm (as float64: a, as float64: b) as float64 ==> {
+            route {
+                  not (a == a) or not (b == b) ==> { emit(nice, 0.0 /f 0.0, "ok") }
+                  a == 0.0 and b == 0.0 ==> {
+                        route { (1.0 /f a) < 0.0 or (1.0 /f b) < 0.0 ==> { emit(nice, -0.0, "ok") } _ ==> { emit(nice, 0.0, "ok") } }
+                  }
+                  a < b ==> { emit(nice, a, "ok") }
+                  _ ==> { emit(nice, b, "ok") }
+            }
+      }
+
+      op was2FloatMaxWasm (as float64: a, as float64: b) as float64 ==> {
+            route {
+                  not (a == a) or not (b == b) ==> { emit(nice, 0.0 /f 0.0, "ok") }
+                  a == 0.0 and b == 0.0 ==> {
+                        route { (1.0 /f a) > 0.0 or (1.0 /f b) > 0.0 ==> { emit(nice, 0.0, "ok") } _ ==> { emit(nice, -0.0, "ok") } }
+                  }
+                  a > b ==> { emit(nice, a, "ok") }
+                  _ ==> { emit(nice, b, "ok") }
+            }
+      }
+
+      op was2TruncSatF64ToI32S (as float64: x) as int64 ==> {
+            route {
+                  not (x == x) ==> { emit(nice, 0, "ok") }
+                  x >= 2147483647.0 ==> { emit(nice, 2147483647, "ok") }
+                  x <= -2147483648.0 ==> { emit(nice, -2147483648, "ok") }
+                  _ ==> { emit(nice, was2WrapI32(x as int64), "ok") }
+            }
+      }
+
+      op was2TruncSatF64ToI32U (as float64: x) as int64 ==> {
+            route {
+                  not (x == x) or x <= 0.0 ==> { emit(nice, 0, "ok") }
+                  x >= 4294967295.0 ==> { emit(nice, -1, "ok") }
+                  _ ==> { emit(nice, was2WrapI32(x as int64), "ok") }
+            }
+      }
+
+      op was2TruncSatF64ToI64S (as float64: x) as int64 ==> {
+            route {
+                  not (x == x) ==> { emit(nice, 0, "ok") }
+                  x >= 9223372036854775807.0 ==> { emit(nice, 9223372036854775807, "ok") }
+                  x <= -9223372036854775808.0 ==> { emit(nice, (-9223372036854775807) - 1, "ok") }
+                  _ ==> { emit(nice, x as int64, "ok") }
+            }
+      }
+
+      op was2TruncSatF64ToI64U (as float64: x) as int64 ==> {
+            route {
+                  not (x == x) or x <= 0.0 ==> { emit(nice, 0, "ok") }
+                  x >= 18446744073709551616.0 ==> { emit(nice, -1, "ok") }
+                  x >= 9223372036854775808.0 ==> {
+                        mut as int64: hi = (x - 9223372036854775808.0) as int64
+                        emit(nice, hi | ((-9223372036854775807) - 1), "ok")
+                  }
+                  _ ==> { emit(nice, x as int64, "ok") }
+            }
+      }
+
+      op was2ExecSimdInstr (as map: store, as int64: subop, as string: op_nm, as data: a1, as data: a2, as data: a3) as map ==> {
+            mut as map: st = store
+            mut as map: out = map{}
+            out["ctl"] = "normal"
+            out["trap_msg"] = ""
+
+            #L 1. Memory Vector Loads & Stores (0..11, 84..93)
+            route {
+                  (subop >= 0 and subop <= 11) or (subop >= 84 and subop <= 93) ==> {
+                        mut as list of data: mems = st["memories"]
+                        mut as int64: mem_slot = 1
+                        route {
+                              subop <= 11 or subop == 92 or subop == 93 ==> {
+                                    mut as int64: m_arg = (a1 as int64) + 1
+                                    route { m_arg >= 1 and m_arg <= stdCollectionLength(mems) ==> { mem_slot = m_arg } _ ==> {} }
+                              }
+                              _ ==> {}
+                        }
+                        mut as map: mem0 = mems[mem_slot]
+                        route {
+                              subop == 11 ==> {
+                                    mut as map: pv = was3StackPop(st); st = pv["store"]
+                                    mut as map: pa = was3StackPop(st); st = pa["store"]
+                                    mut as list of data: b16 = was2ValB16(pv["val"])
+                                    mut as int64: ea = (was3ValInt(pa["val"]) & 4294967295) + ((a2 as int64) & 4294967295)
+                                    route {
+                                          not was3MemCheckBounds(mem0, ea, 16) ==> { out["ctl"] = "trap"; out["trap_msg"] = "out of bounds memory access"; out["store"] = st; emit(nice, out, "ok") }
+                                          _ ==> {
+                                                mut as int64: k = 0
+                                                infinite { route { k >= 16 ==> { break } _ ==> { mem0 = was3MemWriteByte(mem0, ea + k, b16[k + 1] as int64); k = k + 1 } } }
+                                                mems[mem_slot] = mem0; st["memories"] = mems
+                                          }
+                                    }
+                              }
+                              subop >= 84 and subop <= 87 ==> {
+                                    mut as map: pv = was3StackPop(st); st = pv["store"]
+                                    mut as map: pa = was3StackPop(st); st = pa["store"]
+                                    mut as list of data: b16 = was2ValB16(pv["val"])
+                                    mut as int64: ea = (was3ValInt(pa["val"]) & 4294967295) + ((a1 as int64) & 4294967295)
+                                    mut as int64: ln = a3 as int64
+                                    mut as int64: w = 1
+                                    route { subop == 85 ==> { w = 2 } subop == 86 ==> { w = 4 } subop == 87 ==> { w = 8 } _ ==> {} }
+                                    route {
+                                          not was3MemCheckBounds(mem0, ea, w) ==> { out["ctl"] = "trap"; out["trap_msg"] = "out of bounds memory access"; out["store"] = st; emit(nice, out, "ok") }
+                                          _ ==> {
+                                                mut as list of data: nb = []
+                                                mut as int64: k = 1
+                                                infinite { route { k > 16 ==> { break } _ ==> { nb = stdListPushBack(nb, b16[k]); k = k + 1 } } }
+                                                mut as int64: base = ln * w + 1
+                                                k = 0
+                                                infinite { route { k >= w ==> { break } _ ==> { nb[base + k] = was3MemReadByte(mem0, ea + k); k = k + 1 } } }
+                                                st = was3StackPush(st, was2ValV128(nb))
+                                          }
+                                    }
+                              }
+                              subop >= 88 and subop <= 91 ==> {
+                                    mut as map: pv = was3StackPop(st); st = pv["store"]
+                                    mut as map: pa = was3StackPop(st); st = pa["store"]
+                                    mut as list of data: b16 = was2ValB16(pv["val"])
+                                    mut as int64: ea = (was3ValInt(pa["val"]) & 4294967295) + ((a1 as int64) & 4294967295)
+                                    mut as int64: ln = a3 as int64
+                                    mut as int64: w = 1
+                                    route { subop == 89 ==> { w = 2 } subop == 90 ==> { w = 4 } subop == 91 ==> { w = 8 } _ ==> {} }
+                                    route {
+                                          not was3MemCheckBounds(mem0, ea, w) ==> { out["ctl"] = "trap"; out["trap_msg"] = "out of bounds memory access"; out["store"] = st; emit(nice, out, "ok") }
+                                          _ ==> {
+                                                mut as int64: base = ln * w + 1
+                                                mut as int64: k = 0
+                                                infinite { route { k >= w ==> { break } _ ==> { mem0 = was3MemWriteByte(mem0, ea + k, b16[base + k] as int64); k = k + 1 } } }
+                                                mems[1] = mem0; st["memories"] = mems
+                                          }
+                                    }
+                              }
+                              _ ==> {
+                                    mut as map: pa = was3StackPop(st); st = pa["store"]
+                                    mut as int64: ea = (was3ValInt(pa["val"]) & 4294967295) + ((a2 as int64) & 4294967295)
+                                    mut as int64: w = 16
+                                    route {
+                                          subop >= 1 and subop <= 6 ==> { w = 8 }
+                                          subop == 7 ==> { w = 1 }
+                                          subop == 8 ==> { w = 2 }
+                                          subop == 9 or subop == 92 ==> { w = 4 }
+                                          subop == 10 or subop == 93 ==> { w = 8 }
+                                          _ ==> {}
+                                    }
+                                    route {
+                                          not was3MemCheckBounds(mem0, ea, w) ==> { out["ctl"] = "trap"; out["trap_msg"] = "out of bounds memory access"; out["store"] = st; emit(nice, out, "ok") }
+                                          _ ==> {
+                                                mut as list of data: b16 = was2ZeroV128Bytes()
+                                                route {
+                                                      subop == 0 or subop == 92 or subop == 93 ==> {
+                                                            mut as int64: k = 0
+                                                            infinite { route { k >= w ==> { break } _ ==> { b16[k + 1] = was3MemReadByte(mem0, ea + k); k = k + 1 } } }
+                                                      }
+                                                      subop == 1 or subop == 2 ==> {
+                                                            mut as int64: k = 0
+                                                            infinite {
+                                                                  route {
+                                                                        k >= 8 ==> { break }
+                                                                        _ ==> {
+                                                                              mut as int64: bv = was3MemReadByte(mem0, ea + k)
+                                                                              route { subop == 1 ==> { bv = was2WrapI8(bv) } _ ==> {} }
+                                                                              b16 = was2V128SetLane16(b16, k, bv)
+                                                                              k = k + 1
+                                                                        }
+                                                                  }
+                                                            }
+                                                      }
+                                                      subop == 3 or subop == 4 ==> {
+                                                            mut as int64: k = 0
+                                                            infinite {
+                                                                  route {
+                                                                        k >= 4 ==> { break }
+                                                                        _ ==> {
+                                                                              mut as int64: u16 = was3MemReadByte(mem0, ea + k * 2) | (was3MemReadByte(mem0, ea + k * 2 + 1) << 8)
+                                                                              route { subop == 3 ==> { u16 = was2WrapI16(u16) } _ ==> {} }
+                                                                              b16 = was2V128SetLane32(b16, k, u16)
+                                                                              k = k + 1
+                                                                        }
+                                                                  }
+                                                            }
+                                                      }
+                                                      subop == 5 or subop == 6 ==> {
+                                                            mut as int64: k = 0
+                                                            infinite {
+                                                                  route {
+                                                                        k >= 2 ==> { break }
+                                                                        _ ==> {
+                                                                              mut as int64: s32 = was3MemReadI32(mem0, ea + k * 4)
+                                                                              route { subop == 6 ==> { s32 = s32 & 4294967295 } _ ==> {} }
+                                                                              b16 = was2V128SetLane64(b16, k, s32)
+                                                                              k = k + 1
+                                                                        }
+                                                                  }
+                                                            }
+                                                      }
+                                                      subop == 7 ==> {
+                                                            mut as int64: v = was3MemReadByte(mem0, ea)
+                                                            mut as int64: k = 0
+                                                            infinite { route { k >= 16 ==> { break } _ ==> { b16 = was2V128SetLane8(b16, k, v); k = k + 1 } } }
+                                                      }
+                                                      subop == 8 ==> {
+                                                            mut as int64: v = was3MemReadByte(mem0, ea) | (was3MemReadByte(mem0, ea + 1) << 8)
+                                                            mut as int64: k = 0
+                                                            infinite { route { k >= 8 ==> { break } _ ==> { b16 = was2V128SetLane16(b16, k, v); k = k + 1 } } }
+                                                      }
+                                                      subop == 9 ==> {
+                                                            mut as int64: v = was3MemReadI32(mem0, ea)
+                                                            mut as int64: k = 0
+                                                            infinite { route { k >= 4 ==> { break } _ ==> { b16 = was2V128SetLane32(b16, k, v); k = k + 1 } } }
+                                                      }
+                                                      subop == 10 ==> {
+                                                            mut as int64: v = was3MemReadI64(mem0, ea)
+                                                            b16 = was2V128SetLane64(b16, 0, v)
+                                                            b16 = was2V128SetLane64(b16, 1, v)
+                                                      }
+                                                      _ ==> {}
+                                                }
+                                                st = was3StackPush(st, was2ValV128(b16))
+                                          }
+                                    }
+                              }
+                        }
+                        out["store"] = st
+                        emit(nice, out, "ok")
+                  }
+                  subop == 12 ==> {
+                        st = was3StackPush(st, was2ValV128(was2V128HexToBytes("" + a1)))
+                        out["store"] = st; emit(nice, out, "ok")
+                  }
+                  subop == 13 ==> {
+                        mut as map: p2 = was3StackPop(st); st = p2["store"]
+                        mut as map: p1 = was3StackPop(st); st = p1["store"]
+                        mut as list of data: v1 = was2ValB16(p1["val"])
+                        mut as list of data: v2 = was2ValB16(p2["val"])
+                        mut as list of data: ls = a1
+                        mut as list of data: nb = was2ZeroV128Bytes()
+                        mut as int64: k = 0
+                        infinite {
+                              route {
+                                    k >= 16 ==> { break }
+                                    _ ==> {
+                                          mut as int64: sel = ls[k + 1] as int64
+                                          route {
+                                                sel < 16 ==> { nb[k + 1] = v1[sel + 1] }
+                                                _ ==> { nb[k + 1] = v2[sel - 15] }
+                                          }
+                                          k = k + 1
+                                    }
+                              }
+                        }
+                        st = was3StackPush(st, was2ValV128(nb))
+                        out["store"] = st; emit(nice, out, "ok")
+                  }
+                  subop == 14 ==> {
+                        mut as map: p2 = was3StackPop(st); st = p2["store"]
+                        mut as map: p1 = was3StackPop(st); st = p1["store"]
+                        mut as list of data: v1 = was2ValB16(p1["val"])
+                        mut as list of data: v2 = was2ValB16(p2["val"])
+                        mut as list of data: nb = was2ZeroV128Bytes()
+                        mut as int64: k = 0
+                        infinite {
+                              route {
+                                    k >= 16 ==> { break }
+                                    _ ==> {
+                                          mut as int64: idx = (v2[k + 1] as int64) & 255
+                                          route {
+                                                idx < 16 ==> { nb[k + 1] = v1[idx + 1] }
+                                                _ ==> { nb[k + 1] = 0 }
+                                          }
+                                          k = k + 1
+                                    }
+                              }
+                        }
+                        st = was3StackPush(st, was2ValV128(nb))
+                        out["store"] = st; emit(nice, out, "ok")
+                  }
+                  subop >= 15 and subop <= 20 ==> {
+                        mut as map: p1 = was3StackPop(st); st = p1["store"]
+                        mut as data: sv = p1["val"]
+                        mut as list of data: nb = was2ZeroV128Bytes()
+                        route {
+                              subop == 15 ==> { mut as int64: k = 0; infinite { route { k >= 16 ==> { break } _ ==> { nb = was2V128SetLane8(nb, k, was3ValInt(sv)); k = k + 1 } } } }
+                              subop == 16 ==> { mut as int64: k = 0; infinite { route { k >= 8 ==> { break } _ ==> { nb = was2V128SetLane16(nb, k, was3ValInt(sv)); k = k + 1 } } } }
+                              subop == 17 ==> { mut as int64: k = 0; infinite { route { k >= 4 ==> { break } _ ==> { nb = was2V128SetLane32(nb, k, was3ValInt(sv)); k = k + 1 } } } }
+                              subop == 18 ==> { nb = was2V128SetLane64(nb, 0, was3ValInt(sv)); nb = was2V128SetLane64(nb, 1, was3ValInt(sv)) }
+                              subop == 19 ==> { mut as int64: k = 0; infinite { route { k >= 4 ==> { break } _ ==> { nb = was2V128SetLane32(nb, k, was3ValBits(sv)); k = k + 1 } } } }
+                              _ ==> { nb = was2V128SetLane64(nb, 0, was3ValBits(sv)); nb = was2V128SetLane64(nb, 1, was3ValBits(sv)) }
+                        }
+                        st = was3StackPush(st, was2ValV128(nb))
+                        out["store"] = st; emit(nice, out, "ok")
+                  }
+                  subop >= 21 and subop <= 34 ==> {
+                        mut as int64: ln = a1 as int64
+                        route {
+                              subop == 21 or subop == 22 or subop == 24 or subop == 25 or subop == 27 or subop == 29 or subop == 31 or subop == 33 ==> {
+                                    mut as map: pv = was3StackPop(st); st = pv["store"]
+                                    mut as list of data: b16 = was2ValB16(pv["val"])
+                                    route {
+                                          subop == 21 ==> { st = was3StackPush(st, was3ValI32(was2V128GetLaneS8(b16, ln))) }
+                                          subop == 22 ==> { st = was3StackPush(st, was3ValI32(was2V128GetLaneU8(b16, ln))) }
+                                          subop == 24 ==> { st = was3StackPush(st, was3ValI32(was2V128GetLaneS16(b16, ln))) }
+                                          subop == 25 ==> { st = was3StackPush(st, was3ValI32(was2V128GetLaneU16(b16, ln))) }
+                                          subop == 27 ==> { st = was3StackPush(st, was3ValI32(was2V128GetLaneI32(b16, ln))) }
+                                          subop == 29 ==> { st = was3StackPush(st, was3ValI64(was2V128GetLaneI64(b16, ln))) }
+                                          subop == 31 ==> { st = was3StackPush(st, was3ValF32Bits(was2V128GetLaneU32(b16, ln))) }
+                                          _ ==> { st = was3StackPush(st, was3ValF64Bits(was2V128GetLaneI64(b16, ln))) }
+                                    }
+                              }
+                              _ ==> {
+                                    mut as map: ps = was3StackPop(st); st = ps["store"]
+                                    mut as map: pv = was3StackPop(st); st = pv["store"]
+                                    mut as list of data: b16 = was2ValB16(pv["val"])
+                                    mut as list of data: nb = []
+                                    mut as int64: k = 1
+                                    infinite { route { k > 16 ==> { break } _ ==> { nb = stdListPushBack(nb, b16[k]); k = k + 1 } } }
+                                    mut as data: sv = ps["val"]
+                                    route {
+                                          subop == 23 ==> { nb = was2V128SetLane8(nb, ln, was3ValInt(sv)) }
+                                          subop == 26 ==> { nb = was2V128SetLane16(nb, ln, was3ValInt(sv)) }
+                                          subop == 28 ==> { nb = was2V128SetLane32(nb, ln, was3ValInt(sv)) }
+                                          subop == 30 ==> { nb = was2V128SetLane64(nb, ln, was3ValInt(sv)) }
+                                          subop == 32 ==> { nb = was2V128SetLane32(nb, ln, was3ValBits(sv)) }
+                                          _ ==> { nb = was2V128SetLane64(nb, ln, was3ValBits(sv)) }
+                                    }
+                                    st = was3StackPush(st, was2ValV128(nb))
+                              }
+                        }
+                        out["store"] = st; emit(nice, out, "ok")
+                  }
+                  subop == 82 ==> {
+                        mut as map: pc = was3StackPop(st); st = pc["store"]
+                        mut as map: p2 = was3StackPop(st); st = p2["store"]
+                        mut as map: p1 = was3StackPop(st); st = p1["store"]
+                        mut as list of data: v1 = was2ValB16(p1["val"])
+                        mut as list of data: v2 = was2ValB16(p2["val"])
+                        mut as list of data: vc = was2ValB16(pc["val"])
+                        mut as list of data: nb = was2ZeroV128Bytes()
+                        mut as int64: k = 1
+                        infinite {
+                              route {
+                                    k > 16 ==> { break }
+                                    _ ==> {
+                                          mut as int64: m = (vc[k] as int64) & 255
+                                          nb[k] = ((v1[k] as int64) & m) | ((v2[k] as int64) & (255 - m))
+                                          k = k + 1
+                                    }
+                              }
+                        }
+                        st = was3StackPush(st, was2ValV128(nb))
+                        out["store"] = st; emit(nice, out, "ok")
+                  }
+                  (subop >= 107 and subop <= 109) or (subop >= 139 and subop <= 141) or (subop >= 171 and subop <= 173) or (subop >= 203 and subop <= 205) ==> {
+                        mut as map: ps = was3StackPop(st); st = ps["store"]
+                        mut as map: pv = was3StackPop(st); st = pv["store"]
+                        mut as int64: sh = was3ValInt(ps["val"])
+                        mut as list of data: v1 = was2ValB16(pv["val"])
+                        mut as list of data: nb = was2ZeroV128Bytes()
+                        route {
+                              subop >= 107 and subop <= 109 ==> {
+                                    mut as int64: amt = sh & 7
+                                    mut as int64: k = 0
+                                    infinite {
+                                          route {
+                                                k >= 16 ==> { break }
+                                                _ ==> {
+                                                      route {
+                                                            subop == 107 ==> { nb = was2V128SetLane8(nb, k, was2V128GetLaneU8(v1, k) << amt) }
+                                                            subop == 108 ==> { nb = was2V128SetLane8(nb, k, was2V128GetLaneS8(v1, k) >> amt) }
+                                                            _ ==> { nb = was2V128SetLane8(nb, k, was2V128GetLaneU8(v1, k) >>> amt) }
+                                                      }
+                                                      k = k + 1
+                                                }
+                                          }
+                                    }
+                              }
+                              subop >= 139 and subop <= 141 ==> {
+                                    mut as int64: amt = sh & 15
+                                    mut as int64: k = 0
+                                    infinite {
+                                          route {
+                                                k >= 8 ==> { break }
+                                                _ ==> {
+                                                      route {
+                                                            subop == 139 ==> { nb = was2V128SetLane16(nb, k, was2V128GetLaneU16(v1, k) << amt) }
+                                                            subop == 140 ==> { nb = was2V128SetLane16(nb, k, was2V128GetLaneS16(v1, k) >> amt) }
+                                                            _ ==> { nb = was2V128SetLane16(nb, k, was2V128GetLaneU16(v1, k) >>> amt) }
+                                                      }
+                                                      k = k + 1
+                                                }
+                                          }
+                                    }
+                              }
+                              subop >= 171 and subop <= 173 ==> {
+                                    mut as int64: amt = sh & 31
+                                    mut as int64: k = 0
+                                    infinite {
+                                          route {
+                                                k >= 4 ==> { break }
+                                                _ ==> {
+                                                      route {
+                                                            subop == 171 ==> { nb = was2V128SetLane32(nb, k, was2V128GetLaneU32(v1, k) << amt) }
+                                                            subop == 172 ==> { nb = was2V128SetLane32(nb, k, was2V128GetLaneI32(v1, k) >> amt) }
+                                                            _ ==> { nb = was2V128SetLane32(nb, k, was2V128GetLaneU32(v1, k) >>> amt) }
+                                                      }
+                                                      k = k + 1
+                                                }
+                                          }
+                                    }
+                              }
+                              _ ==> {
+                                    mut as int64: amt = sh & 63
+                                    mut as int64: k = 0
+                                    infinite {
+                                          route {
+                                                k >= 2 ==> { break }
+                                                _ ==> {
+                                                      mut as int64: lv = was2V128GetLaneI64(v1, k)
+                                                      route {
+                                                            subop == 203 ==> { nb = was2V128SetLane64(nb, k, lv << amt) }
+                                                            subop == 204 ==> { nb = was2V128SetLane64(nb, k, lv >> amt) }
+                                                            _ ==> { nb = was2V128SetLane64(nb, k, lv >>> amt) }
+                                                      }
+                                                      k = k + 1
+                                                }
+                                          }
+                                    }
+                              }
+                        }
+                        st = was3StackPush(st, was2ValV128(nb))
+                        out["store"] = st; emit(nice, out, "ok")
+                  }
+                  subop == 83 or subop == 99 or subop == 100 or subop == 131 or subop == 132 or subop == 163 or subop == 164 or subop == 195 or subop == 196 ==> {
+                        mut as map: pv = was3StackPop(st); st = pv["store"]
+                        mut as list of data: v1 = was2ValB16(pv["val"])
+                        mut as int64: rv = 0
+                        route {
+                              subop == 83 ==> {
+                                    mut as int64: k = 1
+                                    infinite { route { k > 16 ==> { break } (v1[k] as int64) != 0 ==> { rv = 1; break } _ ==> { k = k + 1 } } }
+                              }
+                              subop == 99 ==> {
+                                    rv = 1
+                                    mut as int64: k = 0
+                                    infinite { route { k >= 16 ==> { break } was2V128GetLaneU8(v1, k) == 0 ==> { rv = 0; break } _ ==> { k = k + 1 } } }
+                              }
+                              subop == 100 ==> {
+                                    mut as int64: k = 0
+                                    infinite { route { k >= 16 ==> { break } _ ==> { route { was2V128GetLaneS8(v1, k) < 0 ==> { rv = rv | (1 << k) } _ ==> {} }; k = k + 1 } } }
+                              }
+                              subop == 131 ==> {
+                                    rv = 1
+                                    mut as int64: k = 0
+                                    infinite { route { k >= 8 ==> { break } was2V128GetLaneU16(v1, k) == 0 ==> { rv = 0; break } _ ==> { k = k + 1 } } }
+                              }
+                              subop == 132 ==> {
+                                    mut as int64: k = 0
+                                    infinite { route { k >= 8 ==> { break } _ ==> { route { was2V128GetLaneS16(v1, k) < 0 ==> { rv = rv | (1 << k) } _ ==> {} }; k = k + 1 } } }
+                              }
+                              subop == 163 ==> {
+                                    rv = 1
+                                    mut as int64: k = 0
+                                    infinite { route { k >= 4 ==> { break } was2V128GetLaneU32(v1, k) == 0 ==> { rv = 0; break } _ ==> { k = k + 1 } } }
+                              }
+                              subop == 164 ==> {
+                                    mut as int64: k = 0
+                                    infinite { route { k >= 4 ==> { break } _ ==> { route { was2V128GetLaneI32(v1, k) < 0 ==> { rv = rv | (1 << k) } _ ==> {} }; k = k + 1 } } }
+                              }
+                              subop == 195 ==> {
+                                    route { was2V128GetLaneI64(v1, 0) != 0 and was2V128GetLaneI64(v1, 1) != 0 ==> { rv = 1 } _ ==> { rv = 0 } }
+                              }
+                              _ ==> {
+                                    route { was2V128GetLaneI64(v1, 0) < 0 ==> { rv = rv | 1 } _ ==> {} }
+                                    route { was2V128GetLaneI64(v1, 1) < 0 ==> { rv = rv | 2 } _ ==> {} }
+                              }
+                        }
+                        st = was3StackPush(st, was3ValI32(rv))
+                        out["store"] = st; emit(nice, out, "ok")
+                  }
+                  subop == 77 or subop == 94 or subop == 95 or (subop >= 96 and subop <= 98) or (subop >= 103 and subop <= 106) or subop == 116 or subop == 117 or subop == 122 or (subop >= 124 and subop <= 129) or (subop >= 135 and subop <= 138) or subop == 148 or subop == 160 or subop == 161 or (subop >= 167 and subop <= 170) or subop == 192 or subop == 193 or (subop >= 199 and subop <= 202) or subop == 224 or subop == 225 or subop == 227 or subop == 236 or subop == 237 or subop == 239 or (subop >= 248 and subop <= 255) ==> {
+                        mut as map: pv = was3StackPop(st); st = pv["store"]
+                        mut as list of data: v1 = was2ValB16(pv["val"])
+                        mut as list of data: nb = was2ZeroV128Bytes()
+                        route {
+                              subop == 77 ==> { mut as int64: k = 1; infinite { route { k > 16 ==> { break } _ ==> { nb[k] = 255 - ((v1[k] as int64) & 255); k = k + 1 } } } }
+                              subop == 94 ==> {
+                                    nb = was2V128SetLane32(nb, 0, was3F64BitsToF32Bits(was2V128GetLaneI64(v1, 0)))
+                                    nb = was2V128SetLane32(nb, 1, was3F64BitsToF32Bits(was2V128GetLaneI64(v1, 1)))
+                              }
+                              subop == 95 ==> {
+                                    nb = was2V128SetLane64(nb, 0, was3F32BitsToF64Bits(was2V128GetLaneU32(v1, 0)))
+                                    nb = was2V128SetLane64(nb, 1, was3F32BitsToF64Bits(was2V128GetLaneU32(v1, 1)))
+                              }
+                              subop >= 96 and subop <= 98 ==> {
+                                    mut as int64: k = 0
+                                    infinite {
+                                          route {
+                                                k >= 16 ==> { break }
+                                                _ ==> {
+                                                      mut as int64: s8 = was2V128GetLaneS8(v1, k)
+                                                      route {
+                                                            subop == 96 ==> { route { s8 < 0 ==> { nb = was2V128SetLane8(nb, k, 0 - s8) } _ ==> { nb = was2V128SetLane8(nb, k, s8) } } }
+                                                            subop == 97 ==> { nb = was2V128SetLane8(nb, k, 0 - s8) }
+                                                            _ ==> { nb = was2V128SetLane8(nb, k, was2BytePopcnt(s8)) }
+                                                      }
+                                                      k = k + 1
+                                                }
+                                          }
+                                    }
+                              }
+                              (subop >= 103 and subop <= 106) or subop == 224 or subop == 225 or subop == 227 ==> {
+                                    mut as int64: k = 0
+                                    mut as string: u32_op = "sqrt"
+                                    route {
+                                          subop == 103 ==> { u32_op = "ceil" }
+                                          subop == 104 ==> { u32_op = "floor" }
+                                          subop == 105 ==> { u32_op = "trunc" }
+                                          subop == 106 ==> { u32_op = "nearest" }
+                                          subop == 224 ==> { u32_op = "abs" }
+                                          subop == 225 ==> { u32_op = "neg" }
+                                          _ ==> {}
+                                    }
+                                    infinite {
+                                          route {
+                                                k >= 4 ==> { break }
+                                                _ ==> {
+                                                      nb = was2V128SetLane32(nb, k, was3FloatUnOpBits(u32_op, was2V128GetLaneU32(v1, k), true))
+                                                      k = k + 1
+                                                }
+                                          }
+                                    }
+                              }
+                              subop == 116 or subop == 117 or subop == 122 or subop == 148 or subop == 236 or subop == 237 or subop == 239 ==> {
+                                    mut as int64: k = 0
+                                    mut as string: u64_op = "sqrt"
+                                    route {
+                                          subop == 116 ==> { u64_op = "ceil" }
+                                          subop == 117 ==> { u64_op = "floor" }
+                                          subop == 122 ==> { u64_op = "trunc" }
+                                          subop == 148 ==> { u64_op = "nearest" }
+                                          subop == 236 ==> { u64_op = "abs" }
+                                          subop == 237 ==> { u64_op = "neg" }
+                                          _ ==> {}
+                                    }
+                                    infinite {
+                                          route {
+                                                k >= 2 ==> { break }
+                                                _ ==> {
+                                                      nb = was2V128SetLane64(nb, k, was3FloatUnOpBits(u64_op, was2V128GetLaneI64(v1, k), false))
+                                                      k = k + 1
+                                                }
+                                          }
+                                    }
+                              }
+                              subop == 124 or subop == 125 ==> {
+                                    mut as int64: k = 0
+                                    infinite {
+                                          route {
+                                                k >= 8 ==> { break }
+                                                _ ==> {
+                                                      route {
+                                                            subop == 124 ==> { nb = was2V128SetLane16(nb, k, was2V128GetLaneS8(v1, k * 2) + was2V128GetLaneS8(v1, k * 2 + 1)) }
+                                                            _ ==> { nb = was2V128SetLane16(nb, k, was2V128GetLaneU8(v1, k * 2) + was2V128GetLaneU8(v1, k * 2 + 1)) }
+                                                      }
+                                                      k = k + 1
+                                                }
+                                          }
+                                    }
+                              }
+                              subop == 126 or subop == 127 ==> {
+                                    mut as int64: k = 0
+                                    infinite {
+                                          route {
+                                                k >= 4 ==> { break }
+                                                _ ==> {
+                                                      route {
+                                                            subop == 126 ==> { nb = was2V128SetLane32(nb, k, was2V128GetLaneS16(v1, k * 2) + was2V128GetLaneS16(v1, k * 2 + 1)) }
+                                                            _ ==> { nb = was2V128SetLane32(nb, k, was2V128GetLaneU16(v1, k * 2) + was2V128GetLaneU16(v1, k * 2 + 1)) }
+                                                      }
+                                                      k = k + 1
+                                                }
+                                          }
+                                    }
+                              }
+                              subop == 128 or subop == 129 ==> {
+                                    mut as int64: k = 0
+                                    infinite {
+                                          route {
+                                                k >= 8 ==> { break }
+                                                _ ==> {
+                                                      mut as int64: s16 = was2V128GetLaneS16(v1, k)
+                                                      route {
+                                                            subop == 128 and s16 < 0 ==> { nb = was2V128SetLane16(nb, k, 0 - s16) }
+                                                            subop == 128 ==> { nb = was2V128SetLane16(nb, k, s16) }
+                                                            _ ==> { nb = was2V128SetLane16(nb, k, 0 - s16) }
+                                                      }
+                                                      k = k + 1
+                                                }
+                                          }
+                                    }
+                              }
+                              subop >= 135 and subop <= 138 ==> {
+                                    mut as int64: base = 0
+                                    route { subop == 136 or subop == 138 ==> { base = 8 } _ ==> {} }
+                                    mut as int64: k = 0
+                                    infinite {
+                                          route {
+                                                k >= 8 ==> { break }
+                                                _ ==> {
+                                                      route {
+                                                            subop == 135 or subop == 136 ==> { nb = was2V128SetLane16(nb, k, was2V128GetLaneS8(v1, base + k)) }
+                                                            _ ==> { nb = was2V128SetLane16(nb, k, was2V128GetLaneU8(v1, base + k)) }
+                                                      }
+                                                      k = k + 1
+                                                }
+                                          }
+                                    }
+                              }
+                              subop == 160 or subop == 161 ==> {
+                                    mut as int64: k = 0
+                                    infinite {
+                                          route {
+                                                k >= 4 ==> { break }
+                                                _ ==> {
+                                                      mut as int64: s32 = was2V128GetLaneI32(v1, k)
+                                                      route {
+                                                            subop == 160 and s32 < 0 ==> { nb = was2V128SetLane32(nb, k, 0 - s32) }
+                                                            subop == 160 ==> { nb = was2V128SetLane32(nb, k, s32) }
+                                                            _ ==> { nb = was2V128SetLane32(nb, k, 0 - s32) }
+                                                      }
+                                                      k = k + 1
+                                                }
+                                          }
+                                    }
+                              }
+                              subop >= 167 and subop <= 170 ==> {
+                                    mut as int64: base = 0
+                                    route { subop == 168 or subop == 170 ==> { base = 4 } _ ==> {} }
+                                    mut as int64: k = 0
+                                    infinite {
+                                          route {
+                                                k >= 4 ==> { break }
+                                                _ ==> {
+                                                      route {
+                                                            subop == 167 or subop == 168 ==> { nb = was2V128SetLane32(nb, k, was2V128GetLaneS16(v1, base + k)) }
+                                                            _ ==> { nb = was2V128SetLane32(nb, k, was2V128GetLaneU16(v1, base + k)) }
+                                                      }
+                                                      k = k + 1
+                                                }
+                                          }
+                                    }
+                              }
+                              subop == 192 or subop == 193 ==> {
+                                    mut as int64: k = 0
+                                    infinite {
+                                          route {
+                                                k >= 2 ==> { break }
+                                                _ ==> {
+                                                      mut as int64: s64 = was2V128GetLaneI64(v1, k)
+                                                      route {
+                                                            subop == 192 and s64 < 0 ==> { nb = was2V128SetLane64(nb, k, 0 - s64) }
+                                                            subop == 192 ==> { nb = was2V128SetLane64(nb, k, s64) }
+                                                            _ ==> { nb = was2V128SetLane64(nb, k, 0 - s64) }
+                                                      }
+                                                      k = k + 1
+                                                }
+                                          }
+                                    }
+                              }
+                              subop >= 199 and subop <= 202 ==> {
+                                    mut as int64: base = 0
+                                    route { subop == 200 or subop == 202 ==> { base = 2 } _ ==> {} }
+                                    mut as int64: k = 0
+                                    infinite {
+                                          route {
+                                                k >= 2 ==> { break }
+                                                _ ==> {
+                                                      route {
+                                                            subop == 199 or subop == 200 ==> { nb = was2V128SetLane64(nb, k, was2V128GetLaneI32(v1, base + k)) }
+                                                            _ ==> { nb = was2V128SetLane64(nb, k, was2V128GetLaneU32(v1, base + k)) }
+                                                      }
+                                                      k = k + 1
+                                                }
+                                          }
+                                    }
+                              }
+                              _ ==> {
+                                    route {
+                                          subop == 248 or subop == 249 ==> {
+                                                mut as int64: k = 0
+                                                infinite {
+                                                      route {
+                                                            k >= 4 ==> { break }
+                                                            _ ==> {
+                                                                  mut as float64: fx = was3BitsToF32Direct(was2V128GetLaneU32(v1, k))
+                                                                  route {
+                                                                        subop == 248 ==> { nb = was2V128SetLane32(nb, k, was2TruncSatF64ToI32S(fx)) }
+                                                                        _ ==> { nb = was2V128SetLane32(nb, k, was2TruncSatF64ToI32U(fx)) }
+                                                                  }
+                                                                  k = k + 1
+                                                            }
+                                                      }
+                                                }
+                                          }
+                                          subop == 250 or subop == 251 ==> {
+                                                mut as int64: k = 0
+                                                infinite {
+                                                      route {
+                                                            k >= 4 ==> { break }
+                                                            _ ==> {
+                                                                  route {
+                                                                        subop == 250 ==> { nb = was2V128SetLane32(nb, k, was3I64ToF32Bits(was2V128GetLaneI32(v1, k), false)) }
+                                                                        _ ==> { nb = was2V128SetLane32(nb, k, was3I64ToF32Bits(was2V128GetLaneU32(v1, k), true)) }
+                                                                  }
+                                                                  k = k + 1
+                                                            }
+                                                      }
+                                                }
+                                          }
+                                          subop == 252 or subop == 253 ==> {
+                                                mut as int64: k = 0
+                                                infinite {
+                                                      route {
+                                                            k >= 2 ==> { break }
+                                                            _ ==> {
+                                                                  mut as float64: fx = was3BitsToF64Direct(was2V128GetLaneI64(v1, k))
+                                                                  route {
+                                                                        subop == 252 ==> { nb = was2V128SetLane32(nb, k, was2TruncSatF64ToI32S(fx)) }
+                                                                        _ ==> { nb = was2V128SetLane32(nb, k, was2TruncSatF64ToI32U(fx)) }
+                                                                  }
+                                                                  k = k + 1
+                                                            }
+                                                      }
+                                                }
+                                          }
+                                          _ ==> {
+                                                mut as int64: k = 0
+                                                infinite {
+                                                      route {
+                                                            k >= 2 ==> { break }
+                                                            _ ==> {
+                                                                  route {
+                                                                        subop == 254 ==> { nb = was2V128SetLane64(nb, k, was3I64ToF64Bits(was2V128GetLaneI32(v1, k), false)) }
+                                                                        _ ==> { nb = was2V128SetLane64(nb, k, was3I64ToF64Bits(was2V128GetLaneU32(v1, k), true)) }
+                                                                  }
+                                                                  k = k + 1
+                                                            }
+                                                      }
+                                                }
+                                          }
+                                    }
+                              }
+                        }
+                        st = was3StackPush(st, was2ValV128(nb))
+                        out["store"] = st; emit(nice, out, "ok")
+                  }
+                  _ ==> {
+                        mut as map: p2 = was3StackPop(st); st = p2["store"]
+                        mut as map: p1 = was3StackPop(st); st = p1["store"]
+                        mut as list of data: v1 = was2ValB16(p1["val"])
+                        mut as list of data: v2 = was2ValB16(p2["val"])
+                        mut as list of data: nb = was2ZeroV128Bytes()
+
+                        route {
+                              subop >= 78 and subop <= 81 ==> {
+                                    mut as int64: k = 1
+                                    infinite {
+                                          route {
+                                                k > 16 ==> { break }
+                                                _ ==> {
+                                                      mut as int64: b1 = (v1[k] as int64) & 255
+                                                      mut as int64: b2 = (v2[k] as int64) & 255
+                                                      route {
+                                                            subop == 78 ==> { nb[k] = b1 & b2 }
+                                                            subop == 79 ==> { nb[k] = b1 & (255 - b2) }
+                                                            subop == 80 ==> { nb[k] = b1 | b2 }
+                                                            _ ==> { nb[k] = b1 ^ b2 }
+                                                      }
+                                                      k = k + 1
+                                                }
+                                          }
+                                    }
+                              }
+                              (subop >= 35 and subop <= 44) or (subop >= 110 and subop <= 115) or (subop >= 118 and subop <= 121) or subop == 123 ==> {
+                                    mut as int64: k = 0
+                                    infinite {
+                                          route {
+                                                k >= 16 ==> { break }
+                                                _ ==> {
+                                                      mut as int64: s1 = was2V128GetLaneS8(v1, k)
+                                                      mut as int64: s2 = was2V128GetLaneS8(v2, k)
+                                                      mut as int64: u1 = was2V128GetLaneU8(v1, k)
+                                                      mut as int64: u2 = was2V128GetLaneU8(v2, k)
+                                                      mut as int64: r = 0
+                                                      route {
+                                                            subop == 35 and u1 == u2 ==> { r = 255 }
+                                                            subop == 36 and u1 != u2 ==> { r = 255 }
+                                                            subop == 37 and s1 < s2 ==> { r = 255 }
+                                                            subop == 38 and u1 < u2 ==> { r = 255 }
+                                                            subop == 39 and s1 > s2 ==> { r = 255 }
+                                                            subop == 40 and u1 > u2 ==> { r = 255 }
+                                                            subop == 41 and s1 <= s2 ==> { r = 255 }
+                                                            subop == 42 and u1 <= u2 ==> { r = 255 }
+                                                            subop == 43 and s1 >= s2 ==> { r = 255 }
+                                                            subop == 44 and u1 >= u2 ==> { r = 255 }
+                                                            subop == 110 ==> { r = u1 + u2 }
+                                                            subop == 111 ==> { r = was2ClampI64(s1 + s2, -128, 127) }
+                                                            subop == 112 ==> { r = was2ClampI64(u1 + u2, 0, 255) }
+                                                            subop == 113 ==> { r = u1 - u2 }
+                                                            subop == 114 ==> { r = was2ClampI64(s1 - s2, -128, 127) }
+                                                            subop == 115 ==> { r = was2ClampI64(u1 - u2, 0, 255) }
+                                                            subop == 118 ==> { route { s1 < s2 ==> { r = s1 } _ ==> { r = s2 } } }
+                                                            subop == 119 ==> { route { u1 < u2 ==> { r = u1 } _ ==> { r = u2 } } }
+                                                            subop == 120 ==> { route { s1 > s2 ==> { r = s1 } _ ==> { r = s2 } } }
+                                                            subop == 121 ==> { route { u1 > u2 ==> { r = u1 } _ ==> { r = u2 } } }
+                                                            subop == 123 ==> { r = (u1 + u2 + 1) >>> 1 }
+                                                            _ ==> {}
+                                                      }
+                                                      nb = was2V128SetLane8(nb, k, r)
+                                                      k = k + 1
+                                                }
+                                          }
+                                    }
+                              }
+                              subop == 101 or subop == 102 ==> {
+                                    mut as int64: k = 0
+                                    infinite {
+                                          route {
+                                                k >= 8 ==> { break }
+                                                _ ==> {
+                                                      mut as int64: x1 = was2V128GetLaneS16(v1, k)
+                                                      mut as int64: x2 = was2V128GetLaneS16(v2, k)
+                                                      route {
+                                                            subop == 101 ==> {
+                                                                  nb = was2V128SetLane8(nb, k, was2ClampI64(x1, -128, 127))
+                                                                  nb = was2V128SetLane8(nb, k + 8, was2ClampI64(x2, -128, 127))
+                                                            }
+                                                            _ ==> {
+                                                                  nb = was2V128SetLane8(nb, k, was2ClampI64(x1, 0, 255))
+                                                                  nb = was2V128SetLane8(nb, k + 8, was2ClampI64(x2, 0, 255))
+                                                            }
+                                                      }
+                                                      k = k + 1
+                                                }
+                                          }
+                                    }
+                              }
+                              (subop >= 45 and subop <= 54) or subop == 130 or (subop >= 142 and subop <= 147) or (subop >= 149 and subop <= 153) or subop == 155 ==> {
+                                    mut as int64: k = 0
+                                    infinite {
+                                          route {
+                                                k >= 8 ==> { break }
+                                                _ ==> {
+                                                      mut as int64: s1 = was2V128GetLaneS16(v1, k)
+                                                      mut as int64: s2 = was2V128GetLaneS16(v2, k)
+                                                      mut as int64: u1 = was2V128GetLaneU16(v1, k)
+                                                      mut as int64: u2 = was2V128GetLaneU16(v2, k)
+                                                      mut as int64: r = 0
+                                                      route {
+                                                            subop == 45 and u1 == u2 ==> { r = 65535 }
+                                                            subop == 46 and u1 != u2 ==> { r = 65535 }
+                                                            subop == 47 and s1 < s2 ==> { r = 65535 }
+                                                            subop == 48 and u1 < u2 ==> { r = 65535 }
+                                                            subop == 49 and s1 > s2 ==> { r = 65535 }
+                                                            subop == 50 and u1 > u2 ==> { r = 65535 }
+                                                            subop == 51 and s1 <= s2 ==> { r = 65535 }
+                                                            subop == 52 and u1 <= u2 ==> { r = 65535 }
+                                                            subop == 53 and s1 >= s2 ==> { r = 65535 }
+                                                            subop == 54 and u1 >= u2 ==> { r = 65535 }
+                                                            subop == 130 ==> { r = was2ClampI64((s1 * s2 + 16384) >> 15, -32768, 32767) }
+                                                            subop == 142 ==> { r = u1 + u2 }
+                                                            subop == 143 ==> { r = was2ClampI64(s1 + s2, -32768, 32767) }
+                                                            subop == 144 ==> { r = was2ClampI64(u1 + u2, 0, 65535) }
+                                                            subop == 145 ==> { r = u1 - u2 }
+                                                            subop == 146 ==> { r = was2ClampI64(s1 - s2, -32768, 32767) }
+                                                            subop == 147 ==> { r = was2ClampI64(u1 - u2, 0, 65535) }
+                                                            subop == 149 ==> { r = s1 * s2 }
+                                                            subop == 150 ==> { route { s1 < s2 ==> { r = s1 } _ ==> { r = s2 } } }
+                                                            subop == 151 ==> { route { u1 < u2 ==> { r = u1 } _ ==> { r = u2 } } }
+                                                            subop == 152 ==> { route { s1 > s2 ==> { r = s1 } _ ==> { r = s2 } } }
+                                                            subop == 153 ==> { route { u1 > u2 ==> { r = u1 } _ ==> { r = u2 } } }
+                                                            subop == 155 ==> { r = (u1 + u2 + 1) >>> 1 }
+                                                            _ ==> {}
+                                                      }
+                                                      nb = was2V128SetLane16(nb, k, r)
+                                                      k = k + 1
+                                                }
+                                          }
+                                    }
+                              }
+                              subop == 133 or subop == 134 ==> {
+                                    mut as int64: k = 0
+                                    infinite {
+                                          route {
+                                                k >= 4 ==> { break }
+                                                _ ==> {
+                                                      mut as int64: x1 = was2V128GetLaneI32(v1, k)
+                                                      mut as int64: x2 = was2V128GetLaneI32(v2, k)
+                                                      route {
+                                                            subop == 133 ==> {
+                                                                  nb = was2V128SetLane16(nb, k, was2ClampI64(x1, -32768, 32767))
+                                                                  nb = was2V128SetLane16(nb, k + 4, was2ClampI64(x2, -32768, 32767))
+                                                            }
+                                                            _ ==> {
+                                                                  nb = was2V128SetLane16(nb, k, was2ClampI64(x1, 0, 65535))
+                                                                  nb = was2V128SetLane16(nb, k + 4, was2ClampI64(x2, 0, 65535))
+                                                            }
+                                                      }
+                                                      k = k + 1
+                                                }
+                                          }
+                                    }
+                              }
+                              subop >= 156 and subop <= 159 ==> {
+                                    mut as int64: base = 0
+                                    route { subop == 157 or subop == 159 ==> { base = 8 } _ ==> {} }
+                                    mut as int64: k = 0
+                                    infinite {
+                                          route {
+                                                k >= 8 ==> { break }
+                                                _ ==> {
+                                                      route {
+                                                            subop == 156 or subop == 157 ==> { nb = was2V128SetLane16(nb, k, was2V128GetLaneS8(v1, base + k) * was2V128GetLaneS8(v2, base + k)) }
+                                                            _ ==> { nb = was2V128SetLane16(nb, k, was2V128GetLaneU8(v1, base + k) * was2V128GetLaneU8(v2, base + k)) }
+                                                      }
+                                                      k = k + 1
+                                                }
+                                          }
+                                    }
+                              }
+                              (subop >= 55 and subop <= 64) or subop == 174 or subop == 177 or (subop >= 181 and subop <= 185) ==> {
+                                    mut as int64: k = 0
+                                    infinite {
+                                          route {
+                                                k >= 4 ==> { break }
+                                                _ ==> {
+                                                      mut as int64: s1 = was2V128GetLaneI32(v1, k)
+                                                      mut as int64: s2 = was2V128GetLaneI32(v2, k)
+                                                      mut as int64: u1 = was2V128GetLaneU32(v1, k)
+                                                      mut as int64: u2 = was2V128GetLaneU32(v2, k)
+                                                      mut as int64: r = 0
+                                                      route {
+                                                            subop == 55 and u1 == u2 ==> { r = -1 }
+                                                            subop == 56 and u1 != u2 ==> { r = -1 }
+                                                            subop == 57 and s1 < s2 ==> { r = -1 }
+                                                            subop == 58 and u1 < u2 ==> { r = -1 }
+                                                            subop == 59 and s1 > s2 ==> { r = -1 }
+                                                            subop == 60 and u1 > u2 ==> { r = -1 }
+                                                            subop == 61 and s1 <= s2 ==> { r = -1 }
+                                                            subop == 62 and u1 <= u2 ==> { r = -1 }
+                                                            subop == 63 and s1 >= s2 ==> { r = -1 }
+                                                            subop == 64 and u1 >= u2 ==> { r = -1 }
+                                                            subop == 174 ==> { r = s1 + s2 }
+                                                            subop == 177 ==> { r = s1 - s2 }
+                                                            subop == 181 ==> { r = s1 * s2 }
+                                                            subop == 182 ==> { route { s1 < s2 ==> { r = s1 } _ ==> { r = s2 } } }
+                                                            subop == 183 ==> { route { u1 < u2 ==> { r = u1 } _ ==> { r = u2 } } }
+                                                            subop == 184 ==> { route { s1 > s2 ==> { r = s1 } _ ==> { r = s2 } } }
+                                                            subop == 185 ==> { route { u1 > u2 ==> { r = u1 } _ ==> { r = u2 } } }
+                                                            _ ==> {}
+                                                      }
+                                                      nb = was2V128SetLane32(nb, k, r)
+                                                      k = k + 1
+                                                }
+                                          }
+                                    }
+                              }
+                              subop == 186 ==> {
+                                    mut as int64: k = 0
+                                    infinite {
+                                          route {
+                                                k >= 4 ==> { break }
+                                                _ ==> {
+                                                      mut as int64: prod = was2V128GetLaneS16(v1, k * 2) * was2V128GetLaneS16(v2, k * 2) + was2V128GetLaneS16(v1, k * 2 + 1) * was2V128GetLaneS16(v2, k * 2 + 1)
+                                                      nb = was2V128SetLane32(nb, k, prod)
+                                                      k = k + 1
+                                                }
+                                          }
+                                    }
+                              }
+                              subop >= 188 and subop <= 191 ==> {
+                                    mut as int64: base = 0
+                                    route { subop == 189 or subop == 191 ==> { base = 4 } _ ==> {} }
+                                    mut as int64: k = 0
+                                    infinite {
+                                          route {
+                                                k >= 4 ==> { break }
+                                                _ ==> {
+                                                      route {
+                                                            subop == 188 or subop == 189 ==> { nb = was2V128SetLane32(nb, k, was2V128GetLaneS16(v1, base + k) * was2V128GetLaneS16(v2, base + k)) }
+                                                            _ ==> { nb = was2V128SetLane32(nb, k, was2V128GetLaneU16(v1, base + k) * was2V128GetLaneU16(v2, base + k)) }
+                                                      }
+                                                      k = k + 1
+                                                }
+                                          }
+                                    }
+                              }
+                              subop == 206 or subop == 209 or (subop >= 213 and subop <= 219) ==> {
+                                    mut as int64: k = 0
+                                    infinite {
+                                          route {
+                                                k >= 2 ==> { break }
+                                                _ ==> {
+                                                      mut as int64: s1 = was2V128GetLaneI64(v1, k)
+                                                      mut as int64: s2 = was2V128GetLaneI64(v2, k)
+                                                      mut as int64: r = 0
+                                                      route {
+                                                            subop == 206 ==> { r = s1 + s2 }
+                                                            subop == 209 ==> { r = s1 - s2 }
+                                                            subop == 213 ==> { r = s1 * s2 }
+                                                            subop == 214 and s1 == s2 ==> { r = -1 }
+                                                            subop == 215 and s1 != s2 ==> { r = -1 }
+                                                            subop == 216 and s1 < s2 ==> { r = -1 }
+                                                            subop == 217 and s1 > s2 ==> { r = -1 }
+                                                            subop == 218 and s1 <= s2 ==> { r = -1 }
+                                                            subop == 219 and s1 >= s2 ==> { r = -1 }
+                                                            _ ==> {}
+                                                      }
+                                                      nb = was2V128SetLane64(nb, k, r)
+                                                      k = k + 1
+                                                }
+                                          }
+                                    }
+                              }
+                              subop >= 220 and subop <= 223 ==> {
+                                    mut as int64: base = 0
+                                    route { subop == 221 or subop == 223 ==> { base = 2 } _ ==> {} }
+                                    mut as int64: k = 0
+                                    infinite {
+                                          route {
+                                                k >= 2 ==> { break }
+                                                _ ==> {
+                                                      route {
+                                                            subop == 220 or subop == 221 ==> { nb = was2V128SetLane64(nb, k, was2V128GetLaneI32(v1, base + k) * was2V128GetLaneI32(v2, base + k)) }
+                                                            _ ==> { nb = was2V128SetLane64(nb, k, was2V128GetLaneU32(v1, base + k) * was2V128GetLaneU32(v2, base + k)) }
+                                                      }
+                                                      k = k + 1
+                                                }
+                                          }
+                                    }
+                              }
+                              (subop >= 65 and subop <= 70) or (subop >= 228 and subop <= 235) ==> {
+                                    mut as int64: k = 0
+                                    mut as string: f32_cmp = "ge"
+                                    mut as string: f32_bin = "pmax"
+                                    route {
+                                          subop == 65 ==> { f32_cmp = "eq" }
+                                          subop == 66 ==> { f32_cmp = "ne" }
+                                          subop == 67 ==> { f32_cmp = "lt" }
+                                          subop == 68 ==> { f32_cmp = "gt" }
+                                          subop == 69 ==> { f32_cmp = "le" }
+                                          subop == 228 ==> { f32_bin = "add" }
+                                          subop == 229 ==> { f32_bin = "sub" }
+                                          subop == 230 ==> { f32_bin = "mul" }
+                                          subop == 231 ==> { f32_bin = "div" }
+                                          subop == 232 ==> { f32_bin = "min" }
+                                          subop == 233 ==> { f32_bin = "max" }
+                                          subop == 234 ==> { f32_bin = "pmin" }
+                                          _ ==> {}
+                                    }
+                                    infinite {
+                                          route {
+                                                k >= 4 ==> { break }
+                                                _ ==> {
+                                                      mut as int64: b1 = was2V128GetLaneU32(v1, k)
+                                                      mut as int64: b2 = was2V128GetLaneU32(v2, k)
+                                                      route {
+                                                            subop >= 65 and subop <= 70 ==> {
+                                                                  mut as int64: m = 0
+                                                                  route { was3FloatCmpBits(f32_cmp, b1, b2, true) == 1 ==> { m = -1 } _ ==> {} }
+                                                                  nb = was2V128SetLane32(nb, k, m)
+                                                            }
+                                                            _ ==> {
+                                                                  nb = was2V128SetLane32(nb, k, was3FloatBinOpBits(f32_bin, b1, b2, true))
+                                                            }
+                                                      }
+                                                      k = k + 1
+                                                }
+                                          }
+                                    }
+                              }
+                              _ ==> {
+                                    mut as int64: k = 0
+                                    mut as string: f64_cmp = "ge"
+                                    mut as string: f64_bin = "pmax"
+                                    route {
+                                          subop == 71 ==> { f64_cmp = "eq" }
+                                          subop == 72 ==> { f64_cmp = "ne" }
+                                          subop == 73 ==> { f64_cmp = "lt" }
+                                          subop == 74 ==> { f64_cmp = "gt" }
+                                          subop == 75 ==> { f64_cmp = "le" }
+                                          subop == 240 ==> { f64_bin = "add" }
+                                          subop == 241 ==> { f64_bin = "sub" }
+                                          subop == 242 ==> { f64_bin = "mul" }
+                                          subop == 243 ==> { f64_bin = "div" }
+                                          subop == 244 ==> { f64_bin = "min" }
+                                          subop == 245 ==> { f64_bin = "max" }
+                                          subop == 246 ==> { f64_bin = "pmin" }
+                                          _ ==> {}
+                                    }
+                                    infinite {
+                                          route {
+                                                k >= 2 ==> { break }
+                                                _ ==> {
+                                                      mut as int64: b1 = was2V128GetLaneI64(v1, k)
+                                                      mut as int64: b2 = was2V128GetLaneI64(v2, k)
+                                                      route {
+                                                            subop >= 71 and subop <= 76 ==> {
+                                                                  mut as int64: m = 0
+                                                                  route { was3FloatCmpBits(f64_cmp, b1, b2, false) == 1 ==> { m = -1 } _ ==> {} }
+                                                                  nb = was2V128SetLane64(nb, k, m)
+                                                            }
+                                                            _ ==> {
+                                                                  nb = was2V128SetLane64(nb, k, was3FloatBinOpBits(f64_bin, b1, b2, false))
+                                                            }
+                                                      }
+                                                      k = k + 1
+                                                }
+                                          }
+                                    }
+                              }
+                        }
+                        st = was3StackPush(st, was2ValV128(nb))
+                        out["store"] = st; emit(nice, out, "ok")
+                  }
+            }
+      }
+}

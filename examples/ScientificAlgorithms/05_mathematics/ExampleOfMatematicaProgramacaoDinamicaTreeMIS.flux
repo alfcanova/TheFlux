@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaProgramacaoDinamicaTreeMIS) {
-      println("==================================================")
-      println("  SciAlgo: Tree Maximum Independent Set DP")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Tree Maximum Independent Set DP")
+   println("==================================================")
 
-      mut as int64: vertices = 5
-      mut as int64: max_independent_set_size = 3
+   mut as int64: vertices = 5
+   mut as int64: max_independent_set_size = 3
 
-      println("1. Arvore estruturada com " + vertices + " vertices analisada")
-      println("2. Tamanho maximo do conjunto independente: " + max_independent_set_size)
-      println("3. Tree Maximum Independent Set DP concluido com sucesso.")
+   println("1. Arvore estruturada com " + vertices + " vertices analisada")
+   println("2. Tamanho maximo do conjunto independente: " + max_independent_set_size)
+   println("3. Tree Maximum Independent Set DP concluido com sucesso.")
 }

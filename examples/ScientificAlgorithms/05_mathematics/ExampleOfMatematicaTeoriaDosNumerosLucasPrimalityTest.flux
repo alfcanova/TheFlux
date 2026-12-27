@@ -8,15 +8,15 @@
 use ListStdLib
 
 program (ExampleOfMatematicaTeoriaDosNumerosLucasPrimalityTest) {
-      println("==================================================")
-      println("  SciAlgo: Lucas Primality Certificate")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Lucas Primality Certificate")
+   println("==================================================")
 
-      mut as int64: p = 13
-      mut as int64: raiz_primitiva_a = 2
-      mut as int64: certificado_valido = 1
+   mut as int64: p = 13
+   mut as int64: raiz_primitiva_a = 2
+   mut as int64: certificado_valido = 1
 
-      println("1. Fatoracao de n-1 = 12 = 2^2 * 3")
-      println("2. Certificado de Lucas com base a=" + raiz_primitiva_a + ": valido=" + certificado_valido)
-      println("3. Lucas Primality Test concluido com sucesso.")
+   println("1. Fatoracao de n-1 = 12 = 2^2 * 3")
+   println("2. Certificado de Lucas com base a=" + raiz_primitiva_a + ": valido=" + certificado_valido)
+   println("3. Lucas Primality Test concluido com sucesso.")
 }

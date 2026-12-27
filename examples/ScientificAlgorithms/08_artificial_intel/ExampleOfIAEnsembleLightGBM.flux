@@ -7,10 +7,10 @@
 use ListStdLib
 
 program (ExampleOfIAEnsembleLightGBM) {
-      println("=== Algoritmo: LightGBM GOSS ===")
-      mut as list of int64: gradBins = [10, 45, 12, 80]
-      mut as int64: topGradSample = gradBins[4]
-      println("1. Gradiente alto amostrado via GOSS: " + topGradSample)
-      println("2. Bin discreto de histograma: 4")
-      println("Teste concluido com sucesso.")
+   println("=== Algoritmo: LightGBM GOSS ===")
+   mut as list of int64: gradBins = [10, 45, 12, 80]
+   mut as int64: topGradSample = gradBins[4]
+   println("1. Gradiente alto amostrado via GOSS: " + topGradSample)
+   println("2. Bin discreto de histograma: 4")
+   println("Teste concluido com sucesso.")
 }

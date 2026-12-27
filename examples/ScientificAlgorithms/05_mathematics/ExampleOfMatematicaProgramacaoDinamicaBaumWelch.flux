@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaProgramacaoDinamicaBaumWelch) {
-      println("==================================================")
-      println("  SciAlgo: Baum-Welch HMM Expectation-Maximization")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Baum-Welch HMM Expectation-Maximization")
+   println("==================================================")
 
-      mut as int64: iteracoes = 5
-      mut as int64: log_likelihood = 95
+   mut as int64: iteracoes = 5
+   mut as int64: log_likelihood = 95
 
-      println("1. Treinamento de transicoes e emissoes: " + iteracoes + " passos")
-      println("2. Log-verossimilhanca convergida: " + log_likelihood)
-      println("3. Baum-Welch concluido com sucesso.")
+   println("1. Treinamento de transicoes e emissoes: " + iteracoes + " passos")
+   println("2. Log-verossimilhanca convergida: " + log_likelihood)
+   println("3. Baum-Welch concluido com sucesso.")
 }

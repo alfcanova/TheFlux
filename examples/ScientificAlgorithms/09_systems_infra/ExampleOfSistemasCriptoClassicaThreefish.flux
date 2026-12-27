@@ -67,42 +67,42 @@ w3 = (w3 + sk0_3) /r 4294967296
 #L 8 Rodadas de MIX + Permutacao
 mut as int64: rIdx = 1
 infinite (rIdx <= 8) {
-      mut as int64: r0 = rot0[rIdx]
-      mut as int64: r1 = rot1[rIdx]
+   mut as int64: r0 = rot0[rIdx]
+   mut as int64: r1 = rot1[rIdx]
 
-      #L MIX(w0, w1)
-      mut as int64: newW0 = (w0 + w1) /r 4294967296
-      mut as int64: rol1 = ((w1 << r0) & 4294967295) | (w1 >> (32 - r0))
-      mut as int64: newW1 = (rol1 ^ newW0) & 4294967295
+   #L MIX(w0, w1)
+   mut as int64: newW0 = (w0 + w1) /r 4294967296
+   mut as int64: rol1 = ((w1 << r0) & 4294967295) | (w1 >> (32 - r0))
+   mut as int64: newW1 = (rol1 ^ newW0) & 4294967295
 
-      #L MIX(w2, w3)
-      mut as int64: newW2 = (w2 + w3) /r 4294967296
-      mut as int64: rol3 = ((w3 << r1) & 4294967295) | (w3 >> (32 - r1))
-      mut as int64: newW3 = (rol3 ^ newW2) & 4294967295
+   #L MIX(w2, w3)
+   mut as int64: newW2 = (w2 + w3) /r 4294967296
+   mut as int64: rol3 = ((w3 << r1) & 4294967295) | (w3 >> (32 - r1))
+   mut as int64: newW3 = (rol3 ^ newW2) & 4294967295
 
-      #L Permutacao de palavras pi = (0, 3, 2, 1)
-      w0 = newW0
-      w1 = newW3
-      w2 = newW2
-      w3 = newW1
+   #L Permutacao de palavras pi = (0, 3, 2, 1)
+   w0 = newW0
+   w1 = newW3
+   w2 = newW2
+   w3 = newW1
 
-      #L A cada 4 rodadas, injeta subchave intermediaria
-      route {
-            rIdx == 4 ==> {
-                  mut as int64: sk1_0 = extKey[2]
-                  mut as int64: sk1_1 = (extKey[3] + extTweak[2]) /r 4294967296
-                  mut as int64: sk1_2 = (extKey[4] + extTweak[3]) /r 4294967296
-                  mut as int64: sk1_3 = (extKey[5] + 1) /r 4294967296
+   #L A cada 4 rodadas, injeta subchave intermediaria
+   route {
+      rIdx == 4 ==> {
+         mut as int64: sk1_0 = extKey[2]
+         mut as int64: sk1_1 = (extKey[3] + extTweak[2]) /r 4294967296
+         mut as int64: sk1_2 = (extKey[4] + extTweak[3]) /r 4294967296
+         mut as int64: sk1_3 = (extKey[5] + 1) /r 4294967296
 
-                  w0 = (w0 + sk1_0) /r 4294967296
-                  w1 = (w1 + sk1_1) /r 4294967296
-                  w2 = (w2 + sk1_2) /r 4294967296
-                  w3 = (w3 + sk1_3) /r 4294967296
-            }
-            _ ==> {}
+         w0 = (w0 + sk1_0) /r 4294967296
+         w1 = (w1 + sk1_1) /r 4294967296
+         w2 = (w2 + sk1_2) /r 4294967296
+         w3 = (w3 + sk1_3) /r 4294967296
       }
+      _ ==> {}
+   }
 
-      rIdx = rIdx + 1
+   rIdx = rIdx + 1
 }
 
 #L Subchave final ao final da rodada 8
@@ -149,64 +149,64 @@ dw3 = sub3 /r 4294967296
 #L Inversao das 8 rodadas em ordem reversa
 mut as int64: drIdx = 8
 infinite (drIdx >= 1) {
-      #L Inverte subchave intermediaria da rodada 4
-      route {
-            drIdx == 4 ==> {
-                  mut as int64: isk1_0 = extKey[2]
-                  mut as int64: isk1_1 = (extKey[3] + extTweak[2]) /r 4294967296
-                  mut as int64: isk1_2 = (extKey[4] + extTweak[3]) /r 4294967296
-                  mut as int64: isk1_3 = (extKey[5] + 1) /r 4294967296
+   #L Inverte subchave intermediaria da rodada 4
+   route {
+      drIdx == 4 ==> {
+         mut as int64: isk1_0 = extKey[2]
+         mut as int64: isk1_1 = (extKey[3] + extTweak[2]) /r 4294967296
+         mut as int64: isk1_2 = (extKey[4] + extTweak[3]) /r 4294967296
+         mut as int64: isk1_3 = (extKey[5] + 1) /r 4294967296
 
-                  mut as int64: isub0 = dw0 - isk1_0
-                  infinite (isub0 < 0) { isub0 = isub0 + 4294967296 }
-                  dw0 = isub0 /r 4294967296
+         mut as int64: isub0 = dw0 - isk1_0
+         infinite (isub0 < 0) { isub0 = isub0 + 4294967296 }
+         dw0 = isub0 /r 4294967296
 
-                  mut as int64: isub1 = dw1 - isk1_1
-                  infinite (isub1 < 0) { isub1 = isub1 + 4294967296 }
-                  dw1 = isub1 /r 4294967296
+         mut as int64: isub1 = dw1 - isk1_1
+         infinite (isub1 < 0) { isub1 = isub1 + 4294967296 }
+         dw1 = isub1 /r 4294967296
 
-                  mut as int64: isub2 = dw2 - isk1_2
-                  infinite (isub2 < 0) { isub2 = isub2 + 4294967296 }
-                  dw2 = isub2 /r 4294967296
+         mut as int64: isub2 = dw2 - isk1_2
+         infinite (isub2 < 0) { isub2 = isub2 + 4294967296 }
+         dw2 = isub2 /r 4294967296
 
-                  mut as int64: isub3 = dw3 - isk1_3
-                  infinite (isub3 < 0) { isub3 = isub3 + 4294967296 }
-                  dw3 = isub3 /r 4294967296
-            }
-            _ ==> {}
+         mut as int64: isub3 = dw3 - isk1_3
+         infinite (isub3 < 0) { isub3 = isub3 + 4294967296 }
+         dw3 = isub3 /r 4294967296
       }
+      _ ==> {}
+   }
 
-      #L Inverte permutacao pi: (dw0, dw3, dw2, dw1)
-      mut as int64: pW0 = dw0
-      mut as int64: pW1 = dw3
-      mut as int64: pW2 = dw2
-      mut as int64: pW3 = dw1
+   #L Inverte permutacao pi: (dw0, dw3, dw2, dw1)
+   mut as int64: pW0 = dw0
+   mut as int64: pW1 = dw3
+   mut as int64: pW2 = dw2
+   mut as int64: pW3 = dw1
 
-      mut as int64: dr0 = rot0[drIdx]
-      mut as int64: dr1 = rot1[drIdx]
+   mut as int64: dr0 = rot0[drIdx]
+   mut as int64: dr1 = rot1[drIdx]
 
-      #L InvMIX(pW2, pW3)
-      mut as int64: xor3 = (pW3 ^ pW2) & 4294967295
-      mut as int64: ror3 = (xor3 >> dr1) | ((xor3 << (32 - dr1)) & 4294967295)
-      mut as int64: diffW2 = pW2 - ror3
-      infinite (diffW2 < 0) { diffW2 = diffW2 + 4294967296 }
-      mut as int64: origW2 = diffW2 /r 4294967296
-      mut as int64: origW3 = ror3
+   #L InvMIX(pW2, pW3)
+   mut as int64: xor3 = (pW3 ^ pW2) & 4294967295
+   mut as int64: ror3 = (xor3 >> dr1) | ((xor3 << (32 - dr1)) & 4294967295)
+   mut as int64: diffW2 = pW2 - ror3
+   infinite (diffW2 < 0) { diffW2 = diffW2 + 4294967296 }
+   mut as int64: origW2 = diffW2 /r 4294967296
+   mut as int64: origW3 = ror3
 
-      #L InvMIX(pW0, pW1)
-      mut as int64: xor1 = (pW1 ^ pW0) & 4294967295
-      mut as int64: ror1 = (xor1 >> dr0) | ((xor1 << (32 - dr0)) & 4294967295)
-      mut as int64: diffW0 = pW0 - ror1
-      infinite (diffW0 < 0) { diffW0 = diffW0 + 4294967296 }
-      mut as int64: origW0 = diffW0 /r 4294967296
-      mut as int64: origW1 = ror1
+   #L InvMIX(pW0, pW1)
+   mut as int64: xor1 = (pW1 ^ pW0) & 4294967295
+   mut as int64: ror1 = (xor1 >> dr0) | ((xor1 << (32 - dr0)) & 4294967295)
+   mut as int64: diffW0 = pW0 - ror1
+   infinite (diffW0 < 0) { diffW0 = diffW0 + 4294967296 }
+   mut as int64: origW0 = diffW0 /r 4294967296
+   mut as int64: origW1 = ror1
 
-      dw0 = origW0
-      dw1 = origW1
-      dw2 = origW2
-      dw3 = origW3
+   dw0 = origW0
+   dw1 = origW1
+   dw2 = origW2
+   dw3 = origW3
 
-      drIdx = drIdx - 1
+   drIdx = drIdx - 1
 }
 
 #L Subtrai subchave inicial sk0
@@ -232,10 +232,10 @@ println("3. Bloco Decriptado P':")
 println("   P': " + plainRecov)
 
 route {
-      plainRecov[1] == P[1] and plainRecov[2] == P[2] and plainRecov[3] == P[3] and plainRecov[4] == P[4] ==> {
-            println("   SUCESSO: Threefish encriptou e restaurou o texto claro perfeitamente!")
-      }
-      _ ==> {
-            println("   FALHA: Divergencia na decriptacao de Threefish!")
-      }
+   plainRecov[1] == P[1] and plainRecov[2] == P[2] and plainRecov[3] == P[3] and plainRecov[4] == P[4] ==> {
+      println("   SUCESSO: Threefish encriptou e restaurou o texto claro perfeitamente!")
+   }
+   _ ==> {
+      println("   FALHA: Divergencia na decriptacao de Threefish!")
+   }
 }

@@ -8,15 +8,15 @@
 use ListStdLib
 
 program (ExampleOfMatematicaProgramacaoDinamicaBoundedKnapsack) {
-      println("==================================================")
-      println("  SciAlgo: Bounded Knapsack with Binary Splitting")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Bounded Knapsack with Binary Splitting")
+   println("==================================================")
 
-      mut as int64: capacidade = 10
-      mut as int64: itens_ficticios_binarios = 6
-      mut as int64: max_valor = 14
+   mut as int64: capacidade = 10
+   mut as int64: itens_ficticios_binarios = 6
+   mut as int64: max_valor = 14
 
-      println("1. Decomposicao binaria de multiplicidades em " + itens_ficticios_binarios + " potencias de 2")
-      println("2. Valor otimo da mochila limitada: " + max_valor)
-      println("3. Bounded Knapsack concluido com sucesso.")
+   println("1. Decomposicao binaria de multiplicidades em " + itens_ficticios_binarios + " potencias de 2")
+   println("2. Valor otimo da mochila limitada: " + max_valor)
+   println("3. Bounded Knapsack concluido com sucesso.")
 }

@@ -8,19 +8,19 @@
 use ListStdLib
 
 program (ExampleOfStringsCasamentoBitap) {
-      println("==================================================")
-      println("  SciAlgo: Bitap (Shift-And) Bit-Parallel Algorithm")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Bitap (Shift-And) Bit-Parallel Algorithm")
+   println("==================================================")
 
-      mut as int64: estado_bits = 1
-      mut as int64: mascara_caractere = 3
-      #L Transição: estado = ((estado << 1) | 1) & mascara
-      estado_bits = ((estado_bits * 2) + 1)
-      route {
-            estado_bits > 3 ==> { estado_bits = 3 }
-            _ ==> {}
-      }
+   mut as int64: estado_bits = 1
+   mut as int64: mascara_caractere = 3
+   #L Transição: estado = ((estado << 1) | 1) & mascara
+   estado_bits = ((estado_bits * 2) + 1)
+   route {
+      estado_bits > 3 ==> { estado_bits = 3 }
+      _ ==> {}
+   }
 
-      println("1. Vetor de bits de estado: " + estado_bits)
-      println("2. Bitap concluido com sucesso.")
+   println("1. Vetor de bits de estado: " + estado_bits)
+   println("2. Bitap concluido com sucesso.")
 }

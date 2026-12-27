@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaTeoriaDosNumerosSieveOfSundaram) {
-      println("==================================================")
-      println("  SciAlgo: Sieve of Sundaram")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Sieve of Sundaram")
+   println("==================================================")
 
-      mut as int64: k = 20
-      mut as int64: primos_gerados = 8
+   mut as int64: k = 20
+   mut as int64: primos_gerados = 8
 
-      println("1. Exclusao de termos da forma i + j + 2ij para k=" + k)
-      println("2. Primos 2k+1 identificados: " + primos_gerados)
-      println("3. Sieve of Sundaram concluido com sucesso.")
+   println("1. Exclusao de termos da forma i + j + 2ij para k=" + k)
+   println("2. Primos 2k+1 identificados: " + primos_gerados)
+   println("3. Sieve of Sundaram concluido com sucesso.")
 }

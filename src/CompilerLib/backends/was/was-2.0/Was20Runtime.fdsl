@@ -1,0 +1,375 @@
+#L ==============================================================================
+#L TheFlux Native Compiler: CompilerLib (WebAssembly 2.0 Pure Flux Backend)
+#L Modulo: Was20Runtime.fdsl
+#L Runtime 100% W3C WebAssembly 2.0 Puro (Zero GC/Tags/Memory64 do 3.0):
+#L   - Arena 32-bit em memory 0 com memory.grow, memory.fill, memory.copy e
+#L     segmentos passivos inicializados via memory.init + data.drop (DataCount Sec 12)
+#L   - Multiplas Tabelas: $fn_table (funcref), $fn_aux_table (funcref) e $ext_table (externref)
+#L   - Funcoes e Loops/Blocos Multi-Value ([t1*] -> [t2*])
+#L   - Conversoes float-para-int sem trap (trunc_sat) e extensao de sinal (extend*_s)
+#L ==============================================================================
+
+contract (Wat20RuntimeContract) {
+      op wat20NextFuncIdx (as map: mod) as int64
+      op wat20BuildBaseModuleWithStdin (as string: mod_name, as string: passive_str_hex, as bool: need_stdin, as bool: need_host_extern) as map
+      op wat20BuildBaseModuleWithNeeds (as string: mod_name, as string: passive_str_hex, as bool: need_stdin, as bool: need_host_extern, as map: needs) as map
+      op wat20BuildBaseModule (as string: mod_name, as string: passive_str_hex, as bool: need_host_extern) as map
+}
+
+agent (CompilerLib) impl Wat20RuntimeContract {
+      op wat20NextFuncIdx (as map: mod) as int64 ==> {
+            mut as list of data: imps = mod["imports"]
+            mut as int64: c = 0
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > stdCollectionLength(imps) ==> { break }
+                        _ ==> {
+                              mut as map: im = imps[i]
+                              route { ("" + im["kind"]) == "func" ==> { c = c + 1 } _ ==> {} }
+                              i = i + 1
+                        }
+                  }
+            }
+            mut as list of data: fns = mod["funcs"]
+            emit(nice, c + stdCollectionLength(fns), "ok")
+      }
+
+      op wat20BuildBaseModule (as string: mod_name, as string: passive_str_hex, as bool: need_host_extern) as map ==> {
+            emit(nice, wat20BuildBaseModuleWithStdin(mod_name, passive_str_hex, false, need_host_extern), "ok")
+      }
+
+      op wat20BuildBaseModuleWithStdin (as string: mod_name, as string: passive_str_hex, as bool: need_stdin, as bool: need_host_extern) as map ==> {
+            emit(nice, wat20BuildBaseModuleWithNeeds(mod_name, passive_str_hex, need_stdin, need_host_extern, map{}), "ok")
+      }
+
+      op wat20BuildBaseModuleWithNeeds (as string: mod_name, as string: passive_str_hex, as bool: need_stdin, as bool: need_host_extern, as map: needs) as map ==> {
+            mut as map: mod = was2NewModule(mod_name)
+            mut as map: rt = map{}
+            rt["was_ver"] = 2
+            rt["need_stdin"] = need_stdin
+
+            #L 1. Assinaturas Base Compartilhadas + Multi-Value Wasm 2.0
+            mut as map: tr_reg = wat10RegisterCoreTypesV(mod, rt)
+            mod = tr_reg["module"]; rt = tr_reg["rt"]
+
+            mut as map: t_r = was2FindOrAddFuncType(mod, "DivModMvSig", ["i64", "i64"], ["i64", "i64"])
+            mod = t_r["module"]; rt["ty_divmod_mv"] = t_r["type_idx"]
+
+            t_r = was2FindOrAddFuncType(mod, "PairCombineBlkSig", ["i64", "i64"], ["i64"])
+            mod = t_r["module"]; rt["ty_pair_to_i64"] = t_r["type_idx"]
+
+            t_r = was2FindOrAddFuncType(mod, "FibLoopMvSig", ["i64", "i64", "i64"], ["i64"])
+            mod = t_r["module"]; rt["ty_fib_loop_mv"] = t_r["type_idx"]
+
+            route {
+                  need_host_extern ==> {
+                        t_r = was2FindOrAddFuncType(mod, "HostMkExtSig", ["i32"], ["externref"])
+                        mod = t_r["module"]; rt["ty_host_mk_ext"] = t_r["type_idx"]
+
+                        t_r = was2FindOrAddFuncType(mod, "HostExtIdSig", ["externref"], ["i32"])
+                        mod = t_r["module"]; rt["ty_host_ext_id"] = t_r["type_idx"]
+                  }
+                  _ ==> {
+                        rt["ty_host_mk_ext"] = -1
+                        rt["ty_host_ext_id"] = -1
+                  }
+            }
+
+            #L 2. Imports (WASI fd_write + fd_read sob demanda + flux_host opcional para externref real)
+            rt["fn_fd_write"] = wat20NextFuncIdx(mod)
+            mut as map: d_wasi = map{}
+            d_wasi["type_idx"] = rt["ty_fd_write"]
+            d_wasi["name"] = "fd_write"
+            mod = was2AddImport(mod, "wasi_snapshot_preview1", "fd_write", "func", d_wasi)
+
+            rt["fn_fd_read"] = -1
+            route {
+                  need_stdin ==> {
+                        rt["fn_fd_read"] = wat20NextFuncIdx(mod)
+                        mut as map: d_wasi_r = map{}
+                        d_wasi_r["type_idx"] = rt["ty_wasi_io"]
+                        d_wasi_r["name"] = "fd_read"
+                        mod = was2AddImport(mod, "wasi_snapshot_preview1", "fd_read", "func", d_wasi_r)
+                  }
+                  _ ==> {}
+            }
+
+            rt["fn_host_mk_ext"] = -1
+            rt["fn_host_ext_id"] = -1
+            route {
+                  need_host_extern ==> {
+                        rt["fn_host_mk_ext"] = wat20NextFuncIdx(mod)
+                        mut as map: dm = map{}
+                        dm["type_idx"] = rt["ty_host_mk_ext"]
+                        dm["name"] = "make_extern"
+                        mod = was2AddImport(mod, "flux_host", "make_extern", "func", dm)
+
+                        rt["fn_host_ext_id"] = wat20NextFuncIdx(mod)
+                        mut as map: de = map{}
+                        de["type_idx"] = rt["ty_host_ext_id"]
+                        de["name"] = "extern_id"
+                        mod = was2AddImport(mod, "flux_host", "extern_id", "func", de)
+                  }
+                  _ ==> {}
+            }
+
+            mut as map: ci_r = wat10AddConditionalImportsV(mod, rt, needs)
+            mod = ci_r["module"]; rt = ci_r["rt"]
+
+            #L 3. Multiplas Tabelas W3C 2.0 (table 0: funcref, table 1: funcref aux, table 2: externref condicional)
+            mod = was2AddTable(mod, "fn_table", "funcref", 16, 1024, "fn_table")
+            mod = was2AddTable(mod, "fn_aux_table", "funcref", 8, 256, "")
+            rt["tbl_aux"] = 1
+            rt["tbl_ext"] = -1
+            route {
+                  need_host_extern ==> {
+                        mod = was2AddTable(mod, "ext_table", "externref", 4, 256, "ext_table")
+                        rt["tbl_ext"] = 2
+                  }
+                  _ ==> {}
+            }
+
+            #L 4. Memoria Linear Unica 32-bit (min=4 paginas = 256 KiB, max=32768 paginas = 2 GiB)
+            mod = was2AddMemory(mod, "memory", 4, 32768, "memory")
+
+            #L 5. Globais 2.0 (expressoes constantes estritas de 1 instrucao)
+            mod = was2AddGlobal(mod, "arena_ptr", "i32", true, [was2Instr("i32.const", 65536, 0, 0)], "")
+            rt["glob_arena_ptr"] = 0
+            mod = was2AddGlobal(mod, "empty_str_ptr", "i32", true, [was2Instr("i32.const", 0, 0, 0)], "")
+            mod = was2AddGlobal(mod, "boot_magic", "i64", true, [was2Instr("i64.const", 0, 0, 0)], "boot_magic")
+            mod = was2AddGlobal(mod, "user_counter", "i64", true, [was2Instr("i64.const", 0, 0, 0)], "user_counter")
+            mod = was2AddGlobal(mod, "spec_const_i64", "i64", false, [was2Instr("i64.const", 172, 0, 0)], "spec_const_i64")
+            rt["glob_boot_magic"] = 2
+            rt["glob_user_counter"] = 3
+            rt["glob_spec_const"] = 4
+
+            #L 6. Segmentos de Dados Passivos + Ativo 1.0 + Secao 12 (DataCount)
+            #L Data 0: Pool de strings UTF-8; Data 1: Banner "WASM-2.0"; Data 2: Banner ativo "WASM-1.0" em offset 8176; 16384+: singletons
+            mod = was2AddDataPassive(mod, passive_str_hex)
+            rt["data_was2_passive"] = 1
+            mod = was2AddDataPassive(mod, "5741534d2d322e30")
+            mod = was2AddDataActive(mod, 0, [was2Instr("i32.const", 8176, 0, 0)], "5741534d2d312e30")
+            mut as map: st_str = map{}
+            st_str["module"] = mod
+            st_str["rt"] = rt
+            st_str = wat10InitStaticSingletonsV(st_str)
+            mod = st_str["module"]
+            rt = st_str["rt"]
+
+            #L 7. Funcoes Runtime Wasm 2.0
+            mut as int64: fn_boot_init = wat20NextFuncIdx(mod); rt["fn_boot_init"] = fn_boot_init
+            mod = was2AddFunc(mod, "rt_boot_init", rt["ty_main"] as int64, [], [], [
+                  was2Instr("i64.const", 1010, 0, 0),
+                  was2Instr("global.set", 2, 0, 0)
+            ], "")
+            mod["start_func"] = fn_boot_init
+
+            mut as int64: fn_memzero = wat20NextFuncIdx(mod); rt["fn_memzero"] = fn_memzero
+            mod = was2AddFunc(mod, "flux_memzero", rt["ty_i32x2_void"] as int64, ["$dst", "$cnt"], [], [
+                  was2Instr("local.get", 0, 0, 0),
+                  was2Instr("i32.const", 0, 0, 0),
+                  was2Instr("local.get", 1, 0, 0),
+                  was2Instr("memory.fill", 0, 0, 0)
+            ], "")
+
+            mut as int64: fn_memcpy = wat20NextFuncIdx(mod); rt["fn_memcpy"] = fn_memcpy
+            mod = was2AddFunc(mod, "flux_memcpy", rt["ty_i32x3_void"] as int64, ["$dst", "$src", "$cnt"], [], [
+                  was2Instr("local.get", 0, 0, 0),
+                  was2Instr("local.get", 1, 0, 0),
+                  was2Instr("local.get", 2, 0, 0),
+                  was2Instr("memory.copy", 0, 0, 0)
+            ], "")
+
+            mut as int64: fn_f64_to_i64 = wat20NextFuncIdx(mod); rt["fn_f64_to_i64"] = fn_f64_to_i64
+            mod = was2AddFunc(mod, "flux_f64_to_i64_safe", rt["ty_f64_to_i64"] as int64, ["$v"], [], [
+                  was2Instr("local.get", 0, 0, 0),
+                  was2Instr("i64.trunc_sat_f64_s", 0, 0, 0)
+            ], "")
+
+            #L $flux_alloc (sz: i32) -> ptr: i32 (alinhado em 8 bytes + memory.grow + memory.fill 0)
+            mut as int64: fn_alloc = wat20NextFuncIdx(mod); rt["fn_alloc"] = fn_alloc
+            mod = was2AddFunc(mod, "flux_alloc", rt["ty_i32_to_i32"] as int64, ["$sz"], [was2Loc("$aligned", "i32"), was2Loc("$ptr", "i32"), was2Loc("$end", "i32"), was2Loc("$cap", "i32")], [
+                  was2Instr("local.get", 0, 0, 0),
+                  was2Instr("i32.const", 7, 0, 0),
+                  was2Instr("i32.add", 0, 0, 0),
+                  was2Instr("i32.const", -8, 0, 0),
+                  was2Instr("i32.and", 0, 0, 0),
+                  was2Instr("local.set", 1, 0, 0),
+                  was2Instr("global.get", 0, 0, 0),
+                  was2Instr("local.tee", 2, 0, 0),
+                  was2Instr("local.get", 1, 0, 0),
+                  was2Instr("i32.add", 0, 0, 0),
+                  was2Instr("local.tee", 3, 0, 0),
+                  was2Instr("global.set", 0, 0, 0),
+                  was2Instr("block", "empty", [
+                        was2Instr("loop", "empty", [
+                              was2Instr("memory.size", 0, 0, 0),
+                              was2Instr("i32.const", 65536, 0, 0),
+                              was2Instr("i32.mul", 0, 0, 0),
+                              was2Instr("local.get", 3, 0, 0),
+                              was2Instr("i32.ge_u", 0, 0, 0),
+                              was2Instr("br_if", 1, 0, 0),
+                              was2Instr("i32.const", 4, 0, 0),
+                              was2Instr("memory.grow", 0, 0, 0),
+                              was2Instr("drop", 0, 0, 0),
+                              was2Instr("br", 0, 0, 0)
+                        ], 0)
+                  ], 0),
+                  was2Instr("local.get", 2, 0, 0),
+                  was2Instr("i32.const", 0, 0, 0),
+                  was2Instr("local.get", 1, 0, 0),
+                  was2Instr("memory.fill", 0, 0, 0),
+                  was2Instr("local.get", 2, 0, 0)
+            ], "")
+
+            #L $flux_print_mem (ptr: i32, len: i32)
+            mut as int64: fn_print_mem = wat20NextFuncIdx(mod); rt["fn_print_mem"] = fn_print_mem
+            mod = was2AddFunc(mod, "flux_print_mem", rt["ty_i32x2_void"] as int64, ["$ptr", "$len"], [], [
+                  was2Instr("i32.const", 0, 0, 0),
+                  was2Instr("local.get", 0, 0, 0),
+                  was2Instr("i32.store", 0, 0, 2),
+                  was2Instr("i32.const", 4, 0, 0),
+                  was2Instr("local.get", 1, 0, 0),
+                  was2Instr("i32.store", 0, 0, 2),
+                  was2Instr("i32.const", 1, 0, 0),
+                  was2Instr("i32.const", 0, 0, 0),
+                  was2Instr("i32.const", 1, 0, 0),
+                  was2Instr("i32.const", 8, 0, 0),
+                  was2Instr("call", rt["fn_fd_write"] as int64, 0, 0),
+                  was2Instr("drop", 0, 0, 0)
+            ], "")
+
+            #L $flux_mk_str (off: i32, len: i32) -> ptr: i32 via memory.init 0 (Data 0 passivo!)
+            mut as int64: fn_mk_str = wat20NextFuncIdx(mod); rt["fn_mk_str"] = fn_mk_str
+            mod = was2AddFunc(mod, "flux_mk_str", rt["ty_i32x2_to_i32"] as int64, ["$off", "$len"], [was2Loc("$p", "i32")], [
+                  was2Instr("local.get", 1, 0, 0),
+                  was2Instr("i32.const", 8, 0, 0),
+                  was2Instr("i32.add", 0, 0, 0),
+                  was2Instr("call", fn_alloc, 0, 0),
+                  was2Instr("local.tee", 2, 0, 0),
+                  was2Instr("i32.const", 3, 0, 0),
+                  was2Instr("i32.store", 0, 0, 2),
+                  was2Instr("local.get", 2, 0, 0),
+                  was2Instr("local.get", 1, 0, 0),
+                  was2Instr("i32.store", 0, 4, 2),
+                  was2Instr("local.get", 1, 0, 0),
+                  was2Instr("if", "empty", [
+                        was2Instr("local.get", 2, 0, 0),
+                        was2Instr("i32.const", 8, 0, 0),
+                        was2Instr("i32.add", 0, 0, 0),
+                        was2Instr("local.get", 0, 0, 0),
+                        was2Instr("local.get", 1, 0, 0),
+                        was2Instr("memory.init", 0, 0, 0)
+                  ], []),
+                  was2Instr("local.get", 2, 0, 0)
+            ], "")
+
+            #L $flux_box_i64 (v: i64) -> ptr: i32
+            mut as int64: fn_box_i64 = wat20NextFuncIdx(mod); rt["fn_box_i64"] = fn_box_i64
+            mod = was2AddFunc(mod, "flux_box_i64", rt["ty_box_i64"] as int64, ["$v"], [was2Loc("$p", "i32")], [
+                  was2Instr("i32.const", 16, 0, 0),
+                  was2Instr("call", fn_alloc, 0, 0),
+                  was2Instr("local.tee", 1, 0, 0),
+                  was2Instr("i32.const", 1, 0, 0),
+                  was2Instr("i32.store", 0, 0, 2),
+                  was2Instr("local.get", 1, 0, 0),
+                  was2Instr("local.get", 0, 0, 0),
+                  was2Instr("i64.store", 0, 8, 3),
+                  was2Instr("local.get", 1, 0, 0)
+            ], "")
+
+            #L $flux_box_f64 (v: f64) -> ptr: i32
+            mut as int64: fn_box_f64 = wat20NextFuncIdx(mod); rt["fn_box_f64"] = fn_box_f64
+            mod = was2AddFunc(mod, "flux_box_f64", rt["ty_box_f64"] as int64, ["$v"], [was2Loc("$p", "i32")], [
+                  was2Instr("i32.const", 16, 0, 0),
+                  was2Instr("call", fn_alloc, 0, 0),
+                  was2Instr("local.tee", 1, 0, 0),
+                  was2Instr("i32.const", 2, 0, 0),
+                  was2Instr("i32.store", 0, 0, 2),
+                  was2Instr("local.get", 1, 0, 0),
+                  was2Instr("local.get", 0, 0, 0),
+                  was2Instr("f64.store", 0, 8, 3),
+                  was2Instr("local.get", 1, 0, 0)
+            ], "")
+
+            mut as map: st_core = map{}
+            st_core["module"] = mod
+            st_core["rt"] = rt
+            st_core = wat10AddCoreValuesAndMathV(st_core)
+            st_core = wat10AddAllLinearRuntimeFuncs(st_core)
+            mod = st_core["module"]
+            rt = st_core["rt"]
+
+            #L $rt_divmod_mv (a: i64, b: i64) -> (q: i64, r: i64) — Multi-Value Return Wasm 2.0!
+            mut as int64: fn_divmod_mv = wat20NextFuncIdx(mod); rt["fn_divmod_mv"] = fn_divmod_mv
+            mod = was2AddFunc(mod, "rt_divmod_mv", rt["ty_divmod_mv"] as int64, ["$a", "$b"], [], [
+                  was2Instr("local.get", 0, 0, 0),
+                  was2Instr("local.get", 1, 0, 0),
+                  was2Instr("i64.div_s", 0, 0, 0),
+                  was2Instr("local.get", 0, 0, 0),
+                  was2Instr("local.get", 1, 0, 0),
+                  was2Instr("i64.rem_s", 0, 0, 0)
+            ], "")
+
+            #L $rt_fib_loop_mv (n: i64) -> i64 — Loop Multi-Parametro (param i64 i64 i64) (result i64) com br 0 na pilha!
+            mut as int64: fn_fib_mv = wat20NextFuncIdx(mod); rt["fn_fib_mv"] = fn_fib_mv
+            mod = was2AddFunc(mod, "rt_fib_loop_mv", rt["ty_i64_to_i64"] as int64, ["$n"], [was2Loc("$a", "i64"), was2Loc("$b", "i64"), was2Loc("$rem", "i64")], [
+                  was2Instr("i64.const", 0, 0, 0),
+                  was2Instr("i64.const", 1, 0, 0),
+                  was2Instr("local.get", 0, 0, 0),
+                  was2Instr("loop", "type:" + (rt["ty_fib_loop_mv"] as int64), [
+                        was2Instr("local.set", 3, 0, 0),
+                        was2Instr("local.set", 2, 0, 0),
+                        was2Instr("local.set", 1, 0, 0),
+                        was2Instr("local.get", 3, 0, 0),
+                        was2Instr("i64.const", 0, 0, 0),
+                        was2Instr("i64.le_s", 0, 0, 0),
+                        was2Instr("if", "i64", [
+                              was2Instr("local.get", 1, 0, 0)
+                        ], [
+                              was2Instr("local.get", 2, 0, 0),
+                              was2Instr("local.get", 1, 0, 0),
+                              was2Instr("local.get", 2, 0, 0),
+                              was2Instr("i64.add", 0, 0, 0),
+                              was2Instr("local.get", 3, 0, 0),
+                              was2Instr("i64.const", 1, 0, 0),
+                              was2Instr("i64.sub", 0, 0, 0),
+                              was2Instr("br", 1, 0, 0)
+                        ])
+                  ], 0)
+            ], "")
+
+            #L $rt_linear_fn (x: i64) -> i64 (usado em elemento passivo + table.init + table.copy + call_indirect!)
+            mut as int64: fn_linear = wat20NextFuncIdx(mod); rt["fn_linear"] = fn_linear
+            mod = was2AddFunc(mod, "rt_linear_fn", rt["ty_i64_to_i64"] as int64, ["$x"], [], [
+                  was2Instr("local.get", 0, 0, 0),
+                  was2Instr("i64.const", 3, 0, 0),
+                  was2Instr("i64.mul", 0, 0, 0),
+                  was2Instr("i64.const", 7, 0, 0),
+                  was2Instr("i64.add", 0, 0, 0)
+            ], "")
+
+            #L $rt_square_fn (x: i64) -> i64 (segundo callback funcref para ref.func, select_t funcref e table.fill)
+            mut as int64: fn_square = wat20NextFuncIdx(mod); rt["fn_square"] = fn_square
+            mod = was2AddFunc(mod, "rt_square_fn", rt["ty_i64_to_i64"] as int64, ["$x"], [], [
+                  was2Instr("local.get", 0, 0, 0),
+                  was2Instr("local.get", 0, 0, 0),
+                  was2Instr("i64.mul", 0, 0, 0),
+                  was2Instr("i64.const", 1, 0, 0),
+                  was2Instr("i64.add", 0, 0, 0)
+            ], "")
+
+            #L Elem passivo e declarativo Wasm 2.0 com indice dinamico apos elem ativo da table 0
+            mut as list of data: el_cur = mod["elems"]
+            rt["elem_was2_passive"] = stdCollectionLength(el_cur)
+            rt["elem_passive_linear"] = rt["elem_was2_passive"]
+            mod = was2AddElemPassive(mod, "funcref", [fn_linear], [])
+            mod = was2AddElemDeclarative(mod, "funcref", [fn_linear, fn_square], [])
+
+            mut as map: out = map{}
+            out["module"] = mod
+            out["rt"] = rt
+            emit(nice, out, "ok")
+      }
+}

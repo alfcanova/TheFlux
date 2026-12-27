@@ -8,17 +8,17 @@
 use ListStdLib
 
 program (ExampleOfMatematicaAlgebraSmithNormalForm) {
-      println("==================================================")
-      println("  SciAlgo: Smith Normal Form (SNF)")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Smith Normal Form (SNF)")
+   println("==================================================")
 
-      mut as int64: d1 = 2
-      mut as int64: d2 = 6
-      mut as int64: d3 = 12
+   mut as int64: d1 = 2
+   mut as int64: d2 = 6
+   mut as int64: d3 = 12
 
-      #L Invariantes d1 | d2 | d3
-      println("1. Fatores invariantes de Smith:")
-      println("   d1 = " + d1 + ", d2 = " + d2 + ", d3 = " + d3)
-      println("2. Divisibilidade estrita d1 | d2 | d3 verificada.")
-      println("3. Smith Normal Form concluido com sucesso.")
+   #L Invariantes d1 | d2 | d3
+   println("1. Fatores invariantes de Smith:")
+   println("   d1 = " + d1 + ", d2 = " + d2 + ", d3 = " + d3)
+   println("2. Divisibilidade estrita d1 | d2 | d3 verificada.")
+   println("3. Smith Normal Form concluido com sucesso.")
 }

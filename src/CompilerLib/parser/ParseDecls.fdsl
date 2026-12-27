@@ -366,6 +366,109 @@ agent (CompilerLib) impl ParseDeclsContract {
                         }
                         ar = astArenaAllocNode(ar, "DECL_USE", target_name, use_meta_nid, 0, [])
                   }
+                  cval == "meta" and ("" + (tokenStreamPeekNext(ts))["type"]) == "IDENT" ==> {
+                        ts = tokenStreamAdvance(ts)
+                        mut as map: m_ntok = tokenStreamPeek(ts)
+                        mut as string: meta_name = "" + m_ntok["val"]
+                        ts = tokenStreamAdvance(ts)
+                        mut as string: m_params_csv = ""
+                        mut as map: m_pop = tokenStreamMatch(ts, "OP", "(")
+                        route {
+                              m_pop["matched"] ==> {
+                                    ts = m_pop["stream"]
+                                    mut as string: last_pname = ""
+                                    infinite {
+                                          mut as map: ptok = tokenStreamPeek(ts)
+                                          mut as string: pval = "" + ptok["val"]
+                                          mut as string: ptyp = "" + ptok["type"]
+                                          route {
+                                                pval == ")" or tokenIsEof(ptok) ==> {
+                                                      route {
+                                                            last_pname != "" ==> {
+                                                                  route {
+                                                                        m_params_csv == "" ==> { m_params_csv = last_pname }
+                                                                        _ ==> { m_params_csv = m_params_csv + "," + last_pname }
+                                                                  }
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                      ts = tokenStreamAdvance(ts)
+                                                      break
+                                                }
+                                                pval == "," ==> {
+                                                      route {
+                                                            last_pname != "" ==> {
+                                                                  route {
+                                                                        m_params_csv == "" ==> { m_params_csv = last_pname }
+                                                                        _ ==> { m_params_csv = m_params_csv + "," + last_pname }
+                                                                  }
+                                                                  last_pname = ""
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                      ts = tokenStreamAdvance(ts)
+                                                }
+                                                ptyp == "IDENT" or ptyp == "TYPE" or ptyp == "KEYWORD" ==> {
+                                                      last_pname = pval
+                                                      ts = tokenStreamAdvance(ts)
+                                                }
+                                                _ ==> {
+                                                      ts = tokenStreamAdvance(ts)
+                                                }
+                                          }
+                                    }
+                              }
+                              _ ==> {}
+                        }
+                        mut as list of data: meta_body = []
+                        mut as map: m_mob = tokenStreamMatch(ts, "OP", "{")
+                        route {
+                              m_mob["matched"] ==> {
+                                    ts = m_mob["stream"]
+                                    infinite {
+                                          mut as map: btok = tokenStreamPeek(ts)
+                                          mut as string: bval = "" + btok["val"]
+                                          route {
+                                                bval == "}" or tokenIsEof(btok) ==> {
+                                                      ts = tokenStreamAdvance(ts)
+                                                      break
+                                                }
+                                                bval == "\n" or btok["type"] == "NEWLINE" or bval == ";" ==> {
+                                                      ts = tokenStreamAdvance(ts)
+                                                }
+                                                _ ==> {
+                                                      mut as map: sres = parseStatement(ts, ar)
+                                                      ts = sres["stream"]
+                                                      ar = sres["arena"]
+                                                      mut as list of data: snids = sres["node_ids"]
+                                                      mut as int64: nsn = stdCollectionLength(snids)
+                                                      route {
+                                                            nsn > 0 ==> {
+                                                                  mut as int64: si = 1
+                                                                  infinite {
+                                                                        route {
+                                                                              si > nsn ==> { break }
+                                                                              _ ==> {
+                                                                                    meta_body = stdListPushBack(meta_body, snids[si])
+                                                                                    si = si + 1
+                                                                              }
+                                                                        }
+                                                                  }
+                                                            }
+                                                            _ ==> {
+                                                                  meta_body = stdListPushBack(meta_body, sres["node_id"])
+                                                            }
+                                                      }
+                                                }
+                                          }
+                                    }
+                              }
+                              _ ==> {}
+                        }
+                        ar = astArenaAllocNode(ar, "PARAMS", m_params_csv, 0, 0, [])
+                        mut as int64: mp_nid = ar["last_id"]
+                        ar = astArenaAllocNode(ar, "DECL_META", meta_name, mp_nid, 0, meta_body)
+                  }
                   cval == "op" ==> {
                         mut as map: op_res = parseOpDecl(ts, ar)
                         ts = op_res["stream"]

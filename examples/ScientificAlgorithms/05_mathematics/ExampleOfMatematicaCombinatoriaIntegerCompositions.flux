@@ -8,15 +8,15 @@
 use ListStdLib
 
 program (ExampleOfMatematicaCombinatoriaIntegerCompositions) {
-      println("==================================================")
-      println("  SciAlgo: Integer Compositions")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Integer Compositions")
+   println("==================================================")
 
-      mut as int64: n = 4
-      #L 2^(4-1) = 8 composicoes
-      mut as int64: total_composicoes = 8
+   mut as int64: n = 4
+   #L 2^(4-1) = 8 composicoes
+   mut as int64: total_composicoes = 8
 
-      println("1. Inteiro de entrada para composicao: n = " + n)
-      println("2. Total de particoes ordenadas 2^(n-1) = " + total_composicoes)
-      println("3. Integer Compositions concluido com sucesso.")
+   println("1. Inteiro de entrada para composicao: n = " + n)
+   println("2. Total de particoes ordenadas 2^(n-1) = " + total_composicoes)
+   println("3. Integer Compositions concluido com sucesso.")
 }

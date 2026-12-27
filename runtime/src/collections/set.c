@@ -1,5 +1,7 @@
 /* ==============================================================================
  * TheFlux Native Runtime: String Set
+ * Ownership: heap-allocated (malloc/strdup/free) — callers MUST release via
+ * flux_set_free(). Do NOT pass arena-allocated sets to flux_set_free().
  * Source: runtime/src/collections/set.c
  * ============================================================================== */
 
@@ -174,7 +176,8 @@ size_t flux_set_len(FluxSet *set) {
 void flux_set_free(FluxSet *set) {
     if (!set) return;
     FluxSetObj *obj = as_set_obj(set);
-    if (obj && obj->hash_idx) {
+    if (!obj) return; /* Safety: only free FluxSetObj allocated by flux_set_create */
+    if (obj->hash_idx) {
         free(obj->hash_idx->slots);
         free(obj->hash_idx->item_hashes);
         free(obj->hash_idx);
@@ -184,5 +187,6 @@ void flux_set_free(FluxSet *set) {
         free(set->items[i]);
     }
     free(set->items);
-    free(set);
+    obj->magic = 0;
+    free(obj);
 }

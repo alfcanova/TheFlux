@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaTeoriaDosNumerosIndexCalculus) {
-      println("==================================================")
-      println("  SciAlgo: Index Calculus Algorithm")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Index Calculus Algorithm")
+   println("==================================================")
 
-      mut as int64: base_primos_suaves = 5
-      mut as int64: relacoes_coletadas = 6
+   mut as int64: base_primos_suaves = 5
+   mut as int64: relacoes_coletadas = 6
 
-      println("1. Base de primos suaves: " + base_primos_suaves)
-      println("2. Sistema linear de logaritmos resolvido mod (p-1): " + relacoes_coletadas + " relacoes")
-      println("3. Index Calculus concluido com sucesso.")
+   println("1. Base de primos suaves: " + base_primos_suaves)
+   println("2. Sistema linear de logaritmos resolvido mod (p-1): " + relacoes_coletadas + " relacoes")
+   println("3. Index Calculus concluido com sucesso.")
 }

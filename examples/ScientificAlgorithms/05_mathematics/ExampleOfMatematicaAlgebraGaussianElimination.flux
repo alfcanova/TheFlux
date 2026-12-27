@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaAlgebraGaussianElimination) {
-      println("==================================================")
-      println("  SciAlgo: Gaussian Elimination (Triangular Form)")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Gaussian Elimination (Triangular Form)")
+   println("==================================================")
 
-      mut as int64: n = 3
-      mut as int64: determinante_triangular = 24
+   mut as int64: n = 3
+   mut as int64: determinante_triangular = 24
 
-      println("1. Sistema linear " + n + "x" + n + " triangularizado")
-      println("2. Determinante do sistema triangular: " + determinante_triangular)
-      println("3. Gaussian Elimination concluido com sucesso.")
+   println("1. Sistema linear " + n + "x" + n + " triangularizado")
+   println("2. Determinante do sistema triangular: " + determinante_triangular)
+   println("3. Gaussian Elimination concluido com sucesso.")
 }

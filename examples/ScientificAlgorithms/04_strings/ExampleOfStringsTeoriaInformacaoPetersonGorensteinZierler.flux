@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfStringsTeoriaInformacaoPetersonGorensteinZierler) {
-      println("==================================================")
-      println("  SciAlgo: Peterson-Gorenstein-Zierler Decoder")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Peterson-Gorenstein-Zierler Decoder")
+   println("==================================================")
 
-      mut as int64: num_erros = 2
-      mut as int64: det_matriz = 1
+   mut as int64: num_erros = 2
+   mut as int64: det_matriz = 1
 
-      println("1. Montando matriz de sindromes de ordem: " + num_erros)
-      println("2. Determinante nao nulo: " + det_matriz)
-      println("3. Peterson-Gorenstein-Zierler concluido com sucesso.")
+   println("1. Montando matriz de sindromes de ordem: " + num_erros)
+   println("2. Determinante nao nulo: " + det_matriz)
+   println("3. Peterson-Gorenstein-Zierler concluido com sucesso.")
 }

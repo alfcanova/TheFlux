@@ -7,16 +7,16 @@
 use ListStdLib
 
 program (ExampleOfNumericoMetodosNumericosVerletIntegration) {
-      println("==================================================")
-      println("  SciAlgo: Verlet Integration")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Verlet Integration")
+   println("==================================================")
 
-      mut as int64: x_prev = 90
-      mut as int64: x_curr = 100
-      mut as int64: accel = -2
-      mut as int64: dt_sq = 1
-      mut as int64: x_next = 2 * x_curr - x_prev + accel * dt_sq
+   mut as int64: x_prev = 90
+   mut as int64: x_curr = 100
+   mut as int64: accel = -2
+   mut as int64: dt_sq = 1
+   mut as int64: x_next = 2 * x_curr - x_prev + accel * dt_sq
 
-      println("1. Posicao no instante seguinte via Verlet: " + x_next)
-      println("2. Verlet Integration concluido com sucesso.")
+   println("1. Posicao no instante seguinte via Verlet: " + x_next)
+   println("2. Verlet Integration concluido com sucesso.")
 }

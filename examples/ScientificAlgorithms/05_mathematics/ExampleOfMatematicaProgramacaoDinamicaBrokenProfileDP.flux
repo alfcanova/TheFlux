@@ -8,11 +8,11 @@
 use ListStdLib
 
 program (ExampleOfMatematicaProgramacaoDinamicaBrokenProfileDP) {
-      println("==================================================")
-      println("  SciAlgo: Broken Profile DP")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Broken Profile DP")
+   println("==================================================")
 
-      mut as int64: formas = 8
-      println("1. Transicoes celula por celula computadas: " + formas)
-      println("2. Broken Profile DP concluido com sucesso.")
+   mut as int64: formas = 8
+   println("1. Transicoes celula por celula computadas: " + formas)
+   println("2. Broken Profile DP concluido com sucesso.")
 }

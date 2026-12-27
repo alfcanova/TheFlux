@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaTeoriaDosNumerosMobiusSieve) {
-      println("==================================================")
-      println("  SciAlgo: Mobius Sieve mu(n)")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Mobius Sieve mu(n)")
+   println("==================================================")
 
-      #L mu(1)=1, mu(2)=-1, mu(3)=-1, mu(4)=0, mu(5)=-1, mu(6)=1
-      mut as int64: n = 6
-      mut as int64: mu_6 = 1
+   #L mu(1)=1, mu(2)=-1, mu(3)=-1, mu(4)=0, mu(5)=-1, mu(6)=1
+   mut as int64: n = 6
+   mut as int64: mu_6 = 1
 
-      println("1. Inversao de Mobius para n=" + n + ": mu(" + n + ") = " + mu_6)
-      println("2. Mobius Sieve concluido com sucesso.")
+   println("1. Inversao de Mobius para n=" + n + ": mu(" + n + ") = " + mu_6)
+   println("2. Mobius Sieve concluido com sucesso.")
 }

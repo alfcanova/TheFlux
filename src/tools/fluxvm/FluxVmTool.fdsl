@@ -1,0 +1,119 @@
+#L ==============================================================================
+#L TheFlux Virtual Machine Toolchain Core (fluxvm)
+#L Arquivo: src/tools/fluxvm/FluxVmTool.fdsl
+#L Versao: 1.1.0
+#L ==============================================================================
+
+use RuntimeStdLib
+use IoStdLib
+use OsStdLib
+use CompilerLib
+
+contract (FluxVmToolContract) {
+      op fluxVmMain (as list of data: args) as int64
+}
+
+agent (FluxVmTool) impl FluxVmToolContract {
+      op fluxVmMain (as list of data: args) as int64 ==> {
+            mut as int64: n_args = stdCollectionLength(args)
+
+            route {
+                  n_args < 1 ==> {
+                        print("TheFlux Virtual Machine (fluxvm) v1.1.0")
+                        print("Uso: fluxvm [opcoes] <arquivo.fvmbc>")
+                        print("")
+                        print("Opcoes de Execucao:")
+                        print("  <arquivo.fvmbc>             Executa arquivo de bytecode localmente")
+                        print("  --inject <arquivo.fvmbc>    Injeta bytecode no Servico Windows via Named Pipe")
+                        print("  --status, --ping            Verifica se o servico/daemon FVM esta ativo")
+                        print("  --bench                     Mede e exibe tempo de execucao e operacoes")
+                        print("  --stdin <texto>             Injeta texto de entrada via argumento")
+                        print("  --version, -v               Exibe versao da FVM")
+                        print("  --help, -h                  Exibe esta mensagem de ajuda")
+                        emit(nice, 0, "ok")
+                  }
+                  _ ==> {}
+            }
+
+            mut as string: input_file = ""
+            mut as string: stdin_text = ""
+            mut as bool: flag_version = false
+            mut as bool: flag_help = false
+            mut as bool: flag_status = false
+            mut as bool: flag_bench = false
+            mut as bool: flag_inject = false
+
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > n_args ==> { break }
+                        _ ==> {
+                              mut as string: arg = "" + args[i]
+                              route {
+                                    arg == "--version" or arg == "-v" ==> {
+                                          flag_version = true
+                                    }
+                                    arg == "--help" or arg == "-h" ==> {
+                                          flag_help = true
+                                    }
+                                    arg == "--status" or arg == "--ping" ==> {
+                                          flag_status = true
+                                    }
+                                    arg == "--bench" ==> {
+                                          flag_bench = true
+                                    }
+                                    arg == "--inject" ==> {
+                                          flag_inject = true
+                                          i = i + 1
+                                          route {
+                                                i <= n_args ==> { input_file = "" + args[i] }
+                                                _ ==> {}
+                                          }
+                                    }
+                                    arg == "--stdin" ==> {
+                                          i = i + 1
+                                          route {
+                                                i <= n_args ==> { stdin_text = "" + args[i] }
+                                                _ ==> {}
+                                          }
+                                    }
+                                    stdCollectionLength(arg) > 0 and arg[1] == "-" ==> {
+                                          #L Opcao adicional
+                                    }
+                                    _ ==> {
+                                          input_file = arg
+                                    }
+                              }
+                              i = i + 1
+                        }
+                  }
+            }
+
+            route {
+                  flag_version ==> {
+                        print("fluxvm version 1.1.0 (TheFlux Fast Virtual Machine)")
+                        emit(nice, 0, "ok")
+                  }
+                  flag_help ==> {
+                        print("TheFlux Virtual Machine (fluxvm) v1.1.0")
+                        print("Uso: fluxvm [opcoes] <arquivo.fvmbc>")
+                        emit(nice, 0, "ok")
+                  }
+                  flag_status ==> {
+                        print("inactive")
+                        emit(nice, 1, "ok")
+                  }
+                  input_file == "" ==> {
+                        print("Erro: Nenhum arquivo .fvmbc especificado.")
+                        emit(nice, 1, "ok")
+                  }
+                  _ ==> {
+                        mut as map: res = CompilerLib::vmrExecuteFile(input_file)
+                        route {
+                              not res["success"] ==> { emit(nice, 1, "ok") }
+                              _ ==> { emit(nice, 0, "ok") }
+                        }
+                  }
+            }
+      }
+}

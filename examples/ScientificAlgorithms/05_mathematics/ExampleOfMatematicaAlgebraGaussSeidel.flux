@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaAlgebraGaussSeidel) {
-      println("==================================================")
-      println("  SciAlgo: Gauss-Seidel Iterative Method")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Gauss-Seidel Iterative Method")
+   println("==================================================")
 
-      mut as int64: iteracoes = 6
-      mut as int64: residuo_final = 0
+   mut as int64: iteracoes = 6
+   mut as int64: residuo_final = 0
 
-      println("1. Atualizacao in-place Gauss-Seidel em " + iteracoes + " passos")
-      println("2. Residuo final convergido: " + residuo_final)
-      println("3. Gauss-Seidel concluido com sucesso.")
+   println("1. Atualizacao in-place Gauss-Seidel em " + iteracoes + " passos")
+   println("2. Residuo final convergido: " + residuo_final)
+   println("3. Gauss-Seidel concluido com sucesso.")
 }

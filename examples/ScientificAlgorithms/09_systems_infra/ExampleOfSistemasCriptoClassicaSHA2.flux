@@ -34,24 +34,24 @@ mut as list of int64: W = [1416127814, 1819637888, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 #L Expansao das palavras W[17..64]
 mut as int64: t = 17
 infinite (t <= 64) {
-      mut as int64: w15 = W[t - 15]
-      mut as int64: r15_7 = (w15 >> 7) | ((w15 << 25) & 4294967295)
-      mut as int64: r15_18 = (w15 >> 18) | ((w15 << 14) & 4294967295)
-      mut as int64: s15_3 = w15 >> 3
-      mut as int64: sig0 = (r15_7 ^ r15_18 ^ s15_3) & 4294967295
+   mut as int64: w15 = W[t - 15]
+   mut as int64: r15_7 = (w15 >> 7) | ((w15 << 25) & 4294967295)
+   mut as int64: r15_18 = (w15 >> 18) | ((w15 << 14) & 4294967295)
+   mut as int64: s15_3 = w15 >> 3
+   mut as int64: sig0 = (r15_7 ^ r15_18 ^ s15_3) & 4294967295
 
-      mut as int64: w2 = W[t - 2]
-      mut as int64: r2_17 = (w2 >> 17) | ((w2 << 15) & 4294967295)
-      mut as int64: r2_19 = (w2 >> 19) | ((w2 << 13) & 4294967295)
-      mut as int64: s2_10 = w2 >> 10
-      mut as int64: sig1 = (r2_17 ^ r2_19 ^ s2_10) & 4294967295
+   mut as int64: w2 = W[t - 2]
+   mut as int64: r2_17 = (w2 >> 17) | ((w2 << 15) & 4294967295)
+   mut as int64: r2_19 = (w2 >> 19) | ((w2 << 13) & 4294967295)
+   mut as int64: s2_10 = w2 >> 10
+   mut as int64: sig1 = (r2_17 ^ r2_19 ^ s2_10) & 4294967295
 
-      mut as int64: w16 = W[t - 16]
-      mut as int64: w7 = W[t - 7]
-      mut as int64: sumW = (w16 + sig0 + w7 + sig1) /r 4294967296
-      W[t] = sumW
+   mut as int64: w16 = W[t - 16]
+   mut as int64: w7 = W[t - 7]
+   mut as int64: sumW = (w16 + sig0 + w7 + sig1) /r 4294967296
+   W[t] = sumW
 
-      t = t + 1
+   t = t + 1
 }
 
 #L Estado inicial H0..H7
@@ -76,34 +76,34 @@ mut as int64: h = h7
 #L 64 Rodadas de compressao
 mut as int64: step = 1
 infinite (step <= 64) {
-      mut as int64: rE6 = (e >> 6) | ((e << 26) & 4294967295)
-      mut as int64: rE11 = (e >> 11) | ((e << 21) & 4294967295)
-      mut as int64: rE25 = (e >> 25) | ((e << 7) & 4294967295)
-      mut as int64: bigS1 = (rE6 ^ rE11 ^ rE25) & 4294967295
+   mut as int64: rE6 = (e >> 6) | ((e << 26) & 4294967295)
+   mut as int64: rE11 = (e >> 11) | ((e << 21) & 4294967295)
+   mut as int64: rE25 = (e >> 25) | ((e << 7) & 4294967295)
+   mut as int64: bigS1 = (rE6 ^ rE11 ^ rE25) & 4294967295
 
-      mut as int64: notE = 4294967295 - e
-      mut as int64: ch = ((e & f) ^ (notE & g)) & 4294967295
+   mut as int64: notE = 4294967295 - e
+   mut as int64: ch = ((e & f) ^ (notE & g)) & 4294967295
 
-      mut as int64: t1 = (h + bigS1 + ch + K[step] + W[step]) /r 4294967296
+   mut as int64: t1 = (h + bigS1 + ch + K[step] + W[step]) /r 4294967296
 
-      mut as int64: rA2 = (a >> 2) | ((a << 30) & 4294967295)
-      mut as int64: rA13 = (a >> 13) | ((a << 19) & 4294967295)
-      mut as int64: rA22 = (a >> 22) | ((a << 10) & 4294967295)
-      mut as int64: bigS0 = (rA2 ^ rA13 ^ rA22) & 4294967295
+   mut as int64: rA2 = (a >> 2) | ((a << 30) & 4294967295)
+   mut as int64: rA13 = (a >> 13) | ((a << 19) & 4294967295)
+   mut as int64: rA22 = (a >> 22) | ((a << 10) & 4294967295)
+   mut as int64: bigS0 = (rA2 ^ rA13 ^ rA22) & 4294967295
 
-      mut as int64: maj = ((a & b) ^ (a & c) ^ (b & c)) & 4294967295
-      mut as int64: t2 = (bigS0 + maj) /r 4294967296
+   mut as int64: maj = ((a & b) ^ (a & c) ^ (b & c)) & 4294967295
+   mut as int64: t2 = (bigS0 + maj) /r 4294967296
 
-      h = g
-      g = f
-      f = e
-      e = (d + t1) /r 4294967296
-      d = c
-      c = b
-      b = a
-      a = (t1 + t2) /r 4294967296
+   h = g
+   g = f
+   f = e
+   e = (d + t1) /r 4294967296
+   d = c
+   c = b
+   b = a
+   a = (t1 + t2) /r 4294967296
 
-      step = step + 1
+   step = step + 1
 }
 
 #L Adicao aos valores acumulados de estado
@@ -127,10 +127,10 @@ println("   Digest: " + digest)
 mut as bool: isMatch = (dig0 == 3701136543) and (dig1 == 2430053406) and (dig2 == 1863392756) and (dig3 == 3750517106) and (dig4 == 1176408895) and (dig5 == 356766024) and (dig6 == 2445522556) and (dig7 == 2022070232)
 
 route {
-      isMatch ==> {
-            println("   SUCESSO: Digest SHA-256 validado estritamente com FIPS PUB 180-4!")
-      }
-      _ ==> {
-            println("   FALHA: Divergencia no calculo do hash SHA-256!")
-      }
+   isMatch ==> {
+      println("   SUCESSO: Digest SHA-256 validado estritamente com FIPS PUB 180-4!")
+   }
+   _ ==> {
+      println("   FALHA: Divergencia no calculo do hash SHA-256!")
+   }
 }

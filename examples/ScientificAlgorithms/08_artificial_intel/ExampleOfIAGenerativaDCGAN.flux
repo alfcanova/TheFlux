@@ -7,11 +7,11 @@
 use ListStdLib
 
 program (ExampleOfIAGenerativaDCGAN) {
-      println("=== Algoritmo: DCGAN ===")
-      mut as int64: latentDim = 100
-      mut as int64: featureMaps = 64
-      mut as int64: imageChannels = 3
-      println("1. Dimensao do vetor de ruido z: " + latentDim)
-      println("2. Canais na camada convolucional transposta: " + featureMaps)
-      println("Teste concluido com sucesso.")
+   println("=== Algoritmo: DCGAN ===")
+   mut as int64: latentDim = 100
+   mut as int64: featureMaps = 64
+   mut as int64: imageChannels = 3
+   println("1. Dimensao do vetor de ruido z: " + latentDim)
+   println("2. Canais na camada convolucional transposta: " + featureMaps)
+   println("Teste concluido com sucesso.")
 }

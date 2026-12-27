@@ -1,0 +1,359 @@
+#L ==============================================================================
+#L TheFlux WebAssembly 2.0 Pure Engine (Was2)
+#L Modulo: Was2Encoding.fdsl
+#L Empacotadores e Desempacotadores v128 (i8x16, i16x8, i32x4, i64x2, f32x4, f64x2),
+#L Reinterpretacao IEEE-754 f32/f64 <-> i32/i64 e Inteiros de Largura Fixa LE
+#L ==============================================================================
+
+contract (Was2EncodingContract) {
+      op was2WrapI8 (as int64: v) as int64
+      op was2WrapU8 (as int64: v) as int64
+      op was2WrapI16 (as int64: v) as int64
+      op was2WrapU16 (as int64: v) as int64
+      op was2WrapI32 (as int64: v) as int64
+      op was2WrapU32 (as int64: v) as int64
+      op was2F32ToBits (as float64: f) as int64
+      op was2BitsToF32 (as int64: bits) as float64
+      op was2F64ToBits (as float64: f) as int64
+      op was2BitsToF64 (as int64: bits) as float64
+      op was2RoundF32 (as float64: f) as float64
+      op was2ZeroV128Bytes () as list of data
+      op was2V128HexToBytes (as string: hex32) as list of data
+      op was2V128BytesToHex (as list of data: b16) as string
+      op was2V128GetLaneU8 (as list of data: b16, as int64: lane) as int64
+      op was2V128GetLaneS8 (as list of data: b16, as int64: lane) as int64
+      op was2V128SetLane8 (as list of data: b16, as int64: lane, as int64: val) as list of data
+      op was2V128GetLaneU16 (as list of data: b16, as int64: lane) as int64
+      op was2V128GetLaneS16 (as list of data: b16, as int64: lane) as int64
+      op was2V128SetLane16 (as list of data: b16, as int64: lane, as int64: val) as list of data
+      op was2V128GetLaneI32 (as list of data: b16, as int64: lane) as int64
+      op was2V128GetLaneU32 (as list of data: b16, as int64: lane) as int64
+      op was2V128SetLane32 (as list of data: b16, as int64: lane, as int64: val) as list of data
+      op was2V128GetLaneI64 (as list of data: b16, as int64: lane) as int64
+      op was2V128SetLane64 (as list of data: b16, as int64: lane, as int64: val) as list of data
+      op was2V128GetLaneF32 (as list of data: b16, as int64: lane) as float64
+      op was2V128SetLaneF32 (as list of data: b16, as int64: lane, as float64: val) as list of data
+      op was2V128GetLaneF64 (as list of data: b16, as int64: lane) as float64
+      op was2V128SetLaneF64 (as list of data: b16, as int64: lane, as float64: val) as list of data
+      op was2PackV128ShapeHex (as string: shape, as list of data: lane_tokens) as string
+      op was2FormatV128Wat (as string: hex32) as string
+}
+
+agent (CompilerLib) impl Was2EncodingContract {
+      op was2WrapU8 (as int64: v) as int64 ==> {
+            emit(nice, v & 255, "ok")
+      }
+
+      op was2WrapI8 (as int64: v) as int64 ==> {
+            mut as int64: u = v & 255
+            route {
+                  u >= 128 ==> { emit(nice, u - 256, "ok") }
+                  _ ==> { emit(nice, u, "ok") }
+            }
+      }
+
+      op was2WrapU16 (as int64: v) as int64 ==> {
+            emit(nice, v & 65535, "ok")
+      }
+
+      op was2WrapI16 (as int64: v) as int64 ==> {
+            mut as int64: u = v & 65535
+            route {
+                  u >= 32768 ==> { emit(nice, u - 65536, "ok") }
+                  _ ==> { emit(nice, u, "ok") }
+            }
+      }
+
+      op was2WrapU32 (as int64: v) as int64 ==> {
+            emit(nice, v & 4294967295, "ok")
+      }
+
+      op was2WrapI32 (as int64: v) as int64 ==> {
+            mut as int64: u = v & 4294967295
+            route {
+                  (u & 2147483648) != 0 ==> { emit(nice, u - 4294967296, "ok") }
+                  _ ==> { emit(nice, u, "ok") }
+            }
+      }
+
+      op was2F32ToBits (as float64: f) as int64 ==> {
+            mut as string: hx = was3EncodeF32Hex(f)
+            mut as list of data: bs = was3HexToBytes(hx)
+            mut as int64: b0 = bs[1] as int64
+            mut as int64: b1 = bs[2] as int64
+            mut as int64: b2 = bs[3] as int64
+            mut as int64: b3 = bs[4] as int64
+            emit(nice, was2WrapI32(b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)), "ok")
+      }
+
+      op was2BitsToF32 (as int64: bits) as float64 ==> {
+            mut as list of data: bs = [bits & 255, (bits >>> 8) & 255, (bits >>> 16) & 255, (bits >>> 24) & 255]
+            emit(nice, was3DecodeF32Bytes(bs, 1), "ok")
+      }
+
+      op was2RoundF32 (as float64: f) as float64 ==> {
+            emit(nice, was2BitsToF32(was2F32ToBits(f)), "ok")
+      }
+
+      op was2F64ToBits (as float64: f) as int64 ==> {
+            mut as string: hx = was3EncodeF64Hex(f)
+            mut as list of data: bs = was3HexToBytes(hx)
+            mut as int64: acc = 0
+            mut as int64: i = 0
+            infinite {
+                  route {
+                        i > 7 ==> { break }
+                        _ ==> {
+                              acc = acc | ((bs[i + 1] as int64) << (i * 8))
+                              i = i + 1
+                        }
+                  }
+            }
+            emit(nice, acc, "ok")
+      }
+
+      op was2BitsToF64 (as int64: bits) as float64 ==> {
+            mut as list of data: bs = []
+            mut as int64: i = 0
+            infinite {
+                  route {
+                        i > 7 ==> { break }
+                        _ ==> {
+                              bs = stdListPushBack(bs, (bits >>> (i * 8)) & 255)
+                              i = i + 1
+                        }
+                  }
+            }
+            emit(nice, was3DecodeF64Bytes(bs, 1), "ok")
+      }
+
+      op was2ZeroV128Bytes () as list of data ==> {
+            mut as list of data: z = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+            emit(nice, z, "ok")
+      }
+
+      op was2V128HexToBytes (as string: hex32) as list of data ==> {
+            mut as list of data: raw = was3HexToBytes(hex32)
+            mut as list of data: out = []
+            mut as int64: n = stdCollectionLength(raw)
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > 16 ==> { break }
+                        i <= n ==> { out = stdListPushBack(out, (raw[i] as int64) & 255); i = i + 1 }
+                        _ ==> { out = stdListPushBack(out, 0); i = i + 1 }
+                  }
+            }
+            emit(nice, out, "ok")
+      }
+
+      op was2V128BytesToHex (as list of data: b16) as string ==> {
+            mut as list of data: parts = []
+            mut as int64: n = stdCollectionLength(b16)
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > 16 ==> { break }
+                        i <= n ==> { parts = stdListPushBack(parts, was3ByteToHex((b16[i] as int64) & 255)); i = i + 1 }
+                        _ ==> { parts = stdListPushBack(parts, "00"); i = i + 1 }
+                  }
+            }
+            emit(nice, was3JoinParts(parts), "ok")
+      }
+
+      op was2V128GetLaneU8 (as list of data: b16, as int64: lane) as int64 ==> {
+            emit(nice, (b16[lane + 1] as int64) & 255, "ok")
+      }
+
+      op was2V128GetLaneS8 (as list of data: b16, as int64: lane) as int64 ==> {
+            emit(nice, was2WrapI8(b16[lane + 1] as int64), "ok")
+      }
+
+      op was2V128SetLane8 (as list of data: b16, as int64: lane, as int64: val) as list of data ==> {
+            mut as list of data: out = b16
+            out[lane + 1] = val & 255
+            emit(nice, out, "ok")
+      }
+
+      op was2V128GetLaneU16 (as list of data: b16, as int64: lane) as int64 ==> {
+            mut as int64: p = lane * 2 + 1
+            emit(nice, ((b16[p] as int64) & 255) | (((b16[p + 1] as int64) & 255) << 8), "ok")
+      }
+
+      op was2V128GetLaneS16 (as list of data: b16, as int64: lane) as int64 ==> {
+            emit(nice, was2WrapI16(was2V128GetLaneU16(b16, lane)), "ok")
+      }
+
+      op was2V128SetLane16 (as list of data: b16, as int64: lane, as int64: val) as list of data ==> {
+            mut as list of data: out = b16
+            mut as int64: p = lane * 2 + 1
+            out[p] = val & 255
+            out[p + 1] = (val >>> 8) & 255
+            emit(nice, out, "ok")
+      }
+
+      op was2V128GetLaneU32 (as list of data: b16, as int64: lane) as int64 ==> {
+            mut as int64: p = lane * 4 + 1
+            mut as int64: u = ((b16[p] as int64) & 255) | (((b16[p + 1] as int64) & 255) << 8) | (((b16[p + 2] as int64) & 255) << 16) | (((b16[p + 3] as int64) & 255) << 24)
+            emit(nice, u & 4294967295, "ok")
+      }
+
+      op was2V128GetLaneI32 (as list of data: b16, as int64: lane) as int64 ==> {
+            emit(nice, was2WrapI32(was2V128GetLaneU32(b16, lane)), "ok")
+      }
+
+      op was2V128SetLane32 (as list of data: b16, as int64: lane, as int64: val) as list of data ==> {
+            mut as list of data: out = b16
+            mut as int64: p = lane * 4 + 1
+            out[p] = val & 255
+            out[p + 1] = (val >>> 8) & 255
+            out[p + 2] = (val >>> 16) & 255
+            out[p + 3] = (val >>> 24) & 255
+            emit(nice, out, "ok")
+      }
+
+      op was2V128GetLaneI64 (as list of data: b16, as int64: lane) as int64 ==> {
+            mut as int64: p = lane * 8 + 1
+            mut as int64: acc = 0
+            mut as int64: i = 0
+            infinite {
+                  route {
+                        i > 7 ==> { break }
+                        _ ==> {
+                              acc = acc | (((b16[p + i] as int64) & 255) << (i * 8))
+                              i = i + 1
+                        }
+                  }
+            }
+            emit(nice, acc, "ok")
+      }
+
+      op was2V128SetLane64 (as list of data: b16, as int64: lane, as int64: val) as list of data ==> {
+            mut as list of data: out = b16
+            mut as int64: p = lane * 8 + 1
+            mut as int64: i = 0
+            infinite {
+                  route {
+                        i > 7 ==> { break }
+                        _ ==> {
+                              out[p + i] = (val >>> (i * 8)) & 255
+                              i = i + 1
+                        }
+                  }
+            }
+            emit(nice, out, "ok")
+      }
+
+      op was2V128GetLaneF32 (as list of data: b16, as int64: lane) as float64 ==> {
+            emit(nice, was2BitsToF32(was2V128GetLaneI32(b16, lane)), "ok")
+      }
+
+      op was2V128SetLaneF32 (as list of data: b16, as int64: lane, as float64: val) as list of data ==> {
+            emit(nice, was2V128SetLane32(b16, lane, was2F32ToBits(val)), "ok")
+      }
+
+      op was2V128GetLaneF64 (as list of data: b16, as int64: lane) as float64 ==> {
+            emit(nice, was2BitsToF64(was2V128GetLaneI64(b16, lane)), "ok")
+      }
+
+      op was2V128SetLaneF64 (as list of data: b16, as int64: lane, as float64: val) as list of data ==> {
+            emit(nice, was2V128SetLane64(b16, lane, was2F64ToBits(val)), "ok")
+      }
+
+      op was2PackV128ShapeHex (as string: shape, as list of data: lane_tokens) as string ==> {
+            mut as list of data: b16 = was2ZeroV128Bytes()
+            mut as int64: nt = stdCollectionLength(lane_tokens)
+            route {
+                  shape == "i8x16" ==> {
+                        mut as int64: i = 0
+                        infinite {
+                              route {
+                                    i >= 16 or (i + 1) > nt ==> { break }
+                                    _ ==> {
+                                          b16 = was2V128SetLane8(b16, i, was3ParseInt("" + lane_tokens[i + 1]))
+                                          i = i + 1
+                                    }
+                              }
+                        }
+                  }
+                  shape == "i16x8" ==> {
+                        mut as int64: i = 0
+                        infinite {
+                              route {
+                                    i >= 8 or (i + 1) > nt ==> { break }
+                                    _ ==> {
+                                          b16 = was2V128SetLane16(b16, i, was3ParseInt("" + lane_tokens[i + 1]))
+                                          i = i + 1
+                                    }
+                              }
+                        }
+                  }
+                  shape == "i32x4" ==> {
+                        mut as int64: i = 0
+                        infinite {
+                              route {
+                                    i >= 4 or (i + 1) > nt ==> { break }
+                                    _ ==> {
+                                          b16 = was2V128SetLane32(b16, i, was3ParseInt("" + lane_tokens[i + 1]))
+                                          i = i + 1
+                                    }
+                              }
+                        }
+                  }
+                  shape == "i64x2" ==> {
+                        mut as int64: i = 0
+                        infinite {
+                              route {
+                                    i >= 2 or (i + 1) > nt ==> { break }
+                                    _ ==> {
+                                          b16 = was2V128SetLane64(b16, i, was3ParseInt("" + lane_tokens[i + 1]))
+                                          i = i + 1
+                                    }
+                              }
+                        }
+                  }
+                  shape == "f32x4" ==> {
+                        mut as int64: i = 0
+                        infinite {
+                              route {
+                                    i >= 4 or (i + 1) > nt ==> { break }
+                                    _ ==> {
+                                          b16 = was2V128SetLane32(b16, i, was3ParseFloatBits("" + lane_tokens[i + 1], true))
+                                          i = i + 1
+                                    }
+                              }
+                        }
+                  }
+                  shape == "f64x2" ==> {
+                        mut as int64: i = 0
+                        infinite {
+                              route {
+                                    i >= 2 or (i + 1) > nt ==> { break }
+                                    _ ==> {
+                                          b16 = was2V128SetLane64(b16, i, was3ParseFloatBits("" + lane_tokens[i + 1], false))
+                                          i = i + 1
+                                    }
+                              }
+                        }
+                  }
+                  _ ==> {}
+            }
+            emit(nice, was2V128BytesToHex(b16), "ok")
+      }
+
+      op was2FormatV128Wat (as string: hex32) as string ==> {
+            mut as list of data: b16 = was2V128HexToBytes(hex32)
+            mut as list of data: parts = ["i8x16"]
+            mut as int64: i = 0
+            infinite {
+                  route {
+                        i >= 16 ==> { break }
+                        _ ==> {
+                              parts = stdListPushBack(parts, " " + was2V128GetLaneU8(b16, i))
+                              i = i + 1
+                        }
+                  }
+            }
+            emit(nice, was3JoinParts(parts), "ok")
+      }
+}

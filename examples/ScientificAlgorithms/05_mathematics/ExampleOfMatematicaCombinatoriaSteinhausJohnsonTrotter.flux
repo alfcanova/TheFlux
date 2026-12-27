@@ -8,13 +8,13 @@
 use ListStdLib
 
 program (ExampleOfMatematicaCombinatoriaSteinhausJohnsonTrotter) {
-      println("==================================================")
-      println("  SciAlgo: Steinhaus-Johnson-Trotter Algorithm")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Steinhaus-Johnson-Trotter Algorithm")
+   println("==================================================")
 
-      mut as int64: n = 3
-      mut as int64: total_trocas = 6
+   mut as int64: n = 3
+   mut as int64: total_trocas = 6
 
-      println("1. Permutações geradas por trocas de elementos adjacentes: " + total_trocas)
-      println("2. Steinhaus-Johnson-Trotter concluido com sucesso.")
+   println("1. Permutações geradas por trocas de elementos adjacentes: " + total_trocas)
+   println("2. Steinhaus-Johnson-Trotter concluido com sucesso.")
 }

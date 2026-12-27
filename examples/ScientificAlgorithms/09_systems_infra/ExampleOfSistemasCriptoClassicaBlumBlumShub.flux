@@ -48,11 +48,11 @@ mut as list of int64: states = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 mut as int64: curX = x0
 mut as int64: step = 1
 infinite (step <= 16) {
-      curX = (curX * curX) /r M
-      mut as int64: b = curX /r 2
-      bits[step] = b
-      states[step] = curX
-      step = step + 1
+   curX = (curX * curX) /r M
+   mut as int64: b = curX /r 2
+   bits[step] = b
+   states[step] = curX
+   step = step + 1
 }
 
 println("   Estados intermediarios (primeiros 4): [" + states[1] + ", " + states[2] + ", " + states[3] + ", " + states[4] + "]")
@@ -63,10 +63,10 @@ println("   Sequencia de 16 bits gerada: " + bits)
 mut as bool: isMatch = (bits[1] == 1) and (bits[2] == 1) and (bits[3] == 1) and (bits[4] == 0) and (bits[5] == 0) and (bits[6] == 0) and (bits[7] == 0) and (bits[8] == 1) and (bits[9] == 1) and (bits[10] == 1) and (bits[11] == 1) and (bits[12] == 0) and (bits[13] == 0) and (bits[14] == 0) and (bits[15] == 1) and (bits[16] == 1)
 
 route {
-      isMatch ==> {
-            println("   SUCESSO: Gerador Blum Blum Shub validado com reducao quadratica exata!")
-      }
-      _ ==> {
-            println("   FALHA: Divergencia na sequencia gerada pelo BBS!")
-      }
+   isMatch ==> {
+      println("   SUCESSO: Gerador Blum Blum Shub validado com reducao quadratica exata!")
+   }
+   _ ==> {
+      println("   FALHA: Divergencia na sequencia gerada pelo BBS!")
+   }
 }

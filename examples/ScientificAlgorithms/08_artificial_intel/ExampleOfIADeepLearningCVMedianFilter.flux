@@ -7,9 +7,9 @@
 use ListStdLib
 
 program (ExampleOfIADeepLearningCVMedianFilter) {
-      println("=== Algoritmo: Median Filter ===")
-      mut as list of int64: windowVals = [10, 15, 80]
-      mut as int64: medianVal = windowVals[2]
-      println("1. Mediana dos 3 pixels vizinhos: " + medianVal)
-      println("Teste concluido com sucesso.")
+   println("=== Algoritmo: Median Filter ===")
+   mut as list of int64: windowVals = [10, 15, 80]
+   mut as int64: medianVal = windowVals[2]
+   println("1. Mediana dos 3 pixels vizinhos: " + medianVal)
+   println("Teste concluido com sucesso.")
 }

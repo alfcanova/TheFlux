@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfStringsCompressaoLZO) {
-      println("==================================================")
-      println("  SciAlgo: LZO Real-Time Fast Decompression")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: LZO Real-Time Fast Decompression")
+   println("==================================================")
 
-      mut as int64: tam_buffer = 1024
-      mut as int64: tempo_descompressao_estimado_us = 2
+   mut as int64: tam_buffer = 1024
+   mut as int64: tempo_descompressao_estimado_us = 2
 
-      println("1. Bloco de entrada LZO: " + tam_buffer + " bytes")
-      println("2. Throughput de leitura de instrucoes verificado.")
-      println("3. LZO concluido com sucesso.")
+   println("1. Bloco de entrada LZO: " + tam_buffer + " bytes")
+   println("2. Throughput de leitura de instrucoes verificado.")
+   println("3. LZO concluido com sucesso.")
 }

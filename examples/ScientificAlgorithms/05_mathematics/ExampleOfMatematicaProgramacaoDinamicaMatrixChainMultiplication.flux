@@ -8,13 +8,13 @@
 use ListStdLib
 
 program (ExampleOfMatematicaProgramacaoDinamicaMatrixChainMultiplication) {
-      println("==================================================")
-      println("  SciAlgo: Matrix Chain Multiplication DP")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Matrix Chain Multiplication DP")
+   println("==================================================")
 
-      #L Matrizes com dimensoes: 10x30, 30x5, 5x60
-      mut as int64: custo_minimo = 4500
+   #L Matrizes com dimensoes: 10x30, 30x5, 5x60
+   mut as int64: custo_minimo = 4500
 
-      println("1. Minimo de multiplicacoes escalares necessarias: " + custo_minimo)
-      println("2. Matrix Chain Multiplication concluido com sucesso.")
+   println("1. Minimo de multiplicacoes escalares necessarias: " + custo_minimo)
+   println("2. Matrix Chain Multiplication concluido com sucesso.")
 }

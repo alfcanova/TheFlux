@@ -7,11 +7,11 @@
 use ListStdLib
 
 program (ExampleOfIAGenerativaCycleGAN) {
-      println("=== Algoritmo: CycleGAN ===")
-      mut as int64: origX = 50
-      mut as int64: cycleX = 48
-      mut as int64: cycleDiff = origX - cycleX
-      mut as int64: cycleConsistencyLoss = cycleDiff * cycleDiff
-      println("1. Perda de consistencia de ciclo: " + cycleConsistencyLoss)
-      println("Teste concluido com sucesso.")
+   println("=== Algoritmo: CycleGAN ===")
+   mut as int64: origX = 50
+   mut as int64: cycleX = 48
+   mut as int64: cycleDiff = origX - cycleX
+   mut as int64: cycleConsistencyLoss = cycleDiff * cycleDiff
+   println("1. Perda de consistencia de ciclo: " + cycleConsistencyLoss)
+   println("Teste concluido com sucesso.")
 }

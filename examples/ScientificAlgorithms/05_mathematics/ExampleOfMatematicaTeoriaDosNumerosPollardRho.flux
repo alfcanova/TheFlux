@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaTeoriaDosNumerosPollardRho) {
-      println("==================================================")
-      println("  SciAlgo: Pollard's Rho Integer Factorization")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Pollard's Rho Integer Factorization")
+   println("==================================================")
 
-      mut as int64: n = 8051
-      mut as int64: fator = 83
+   mut as int64: n = 8051
+   mut as int64: fator = 83
 
-      println("1. Fatorando " + n + " com f(x) = (x^2 + 1) mod n")
-      println("2. Fator nao trivial identificado por MDC: " + fator)
-      println("3. Pollard Rho concluido com sucesso.")
+   println("1. Fatorando " + n + " com f(x) = (x^2 + 1) mod n")
+   println("2. Fator nao trivial identificado por MDC: " + fator)
+   println("3. Pollard Rho concluido com sucesso.")
 }

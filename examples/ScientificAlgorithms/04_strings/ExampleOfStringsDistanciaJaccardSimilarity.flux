@@ -8,16 +8,16 @@
 use ListStdLib
 
 program (ExampleOfStringsDistanciaJaccardSimilarity) {
-      println("==================================================")
-      println("  SciAlgo: Jaccard Similarity")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Jaccard Similarity")
+   println("==================================================")
 
-      mut as int64: tam_intersecao = 4
-      mut as int64: tam_uniao = 8
-      mut as int64: jaccard_pct = (tam_intersecao * 100) /i tam_uniao
+   mut as int64: tam_intersecao = 4
+   mut as int64: tam_uniao = 8
+   mut as int64: jaccard_pct = (tam_intersecao * 100) /i tam_uniao
 
-      println("1. Intersecao de n-gramas: " + tam_intersecao)
-      println("2. Uniao de n-gramas: " + tam_uniao)
-      println("3. Coeficiente de Jaccard: " + jaccard_pct + "%")
-      println("4. Jaccard Similarity concluido com sucesso.")
+   println("1. Intersecao de n-gramas: " + tam_intersecao)
+   println("2. Uniao de n-gramas: " + tam_uniao)
+   println("3. Coeficiente de Jaccard: " + jaccard_pct + "%")
+   println("4. Jaccard Similarity concluido com sucesso.")
 }

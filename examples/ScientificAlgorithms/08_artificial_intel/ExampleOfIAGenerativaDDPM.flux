@@ -7,11 +7,11 @@
 use ListStdLib
 
 program (ExampleOfIAGenerativaDDPM) {
-      println("=== Algoritmo: DDPM Sampling ===")
-      mut as int64: xt = 60
-      mut as int64: epsPred = 10
-      mut as int64: beta = 5
-      mut as int64: xPrev = xt - (beta * epsPred) /i 100
-      println("1. Amostra desnoizada no passo anterior: " + xPrev)
-      println("Teste concluido com sucesso.")
+   println("=== Algoritmo: DDPM Sampling ===")
+   mut as int64: xt = 60
+   mut as int64: epsPred = 10
+   mut as int64: beta = 5
+   mut as int64: xPrev = xt - (beta * epsPred) /i 100
+   println("1. Amostra desnoizada no passo anterior: " + xPrev)
+   println("Teste concluido com sucesso.")
 }

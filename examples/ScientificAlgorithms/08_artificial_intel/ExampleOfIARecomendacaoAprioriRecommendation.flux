@@ -7,10 +7,10 @@
 use ListStdLib
 
 program (ExampleOfIARecomendacaoAprioriRecommendation) {
-      println("=== Algoritmo: Apriori Association Rules ===")
-      mut as int64: supportAB = 30
-      mut as int64: supportA = 50
-      mut as int64: confidenceRule = (supportAB * 100) /i supportA
-      println("1. Confianca da regra de recomendacao A -> B: " + confidenceRule)
-      println("Teste concluido com sucesso.")
+   println("=== Algoritmo: Apriori Association Rules ===")
+   mut as int64: supportAB = 30
+   mut as int64: supportA = 50
+   mut as int64: confidenceRule = (supportAB * 100) /i supportA
+   println("1. Confianca da regra de recomendacao A -> B: " + confidenceRule)
+   println("Teste concluido com sucesso.")
 }

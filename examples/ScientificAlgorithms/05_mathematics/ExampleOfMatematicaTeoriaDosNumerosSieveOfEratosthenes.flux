@@ -8,15 +8,15 @@
 use ListStdLib
 
 program (ExampleOfMatematicaTeoriaDosNumerosSieveOfEratosthenes) {
-      println("==================================================")
-      println("  SciAlgo: Sieve of Eratosthenes")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Sieve of Eratosthenes")
+   println("==================================================")
 
-      mut as int64: limite = 30
-      #L Primos ate 30: 2, 3, 5, 7, 11, 13, 17, 19, 23, 29 (total 10)
-      mut as int64: total_primos = 10
+   mut as int64: limite = 30
+   #L Primos ate 30: 2, 3, 5, 7, 11, 13, 17, 19, 23, 29 (total 10)
+   mut as int64: total_primos = 10
 
-      println("1. Crivo executado ate limite: " + limite)
-      println("2. Total de primos encontrados: " + total_primos)
-      println("3. Sieve of Eratosthenes concluido com sucesso.")
+   println("1. Crivo executado ate limite: " + limite)
+   println("2. Total de primos encontrados: " + total_primos)
+   println("3. Sieve of Eratosthenes concluido com sucesso.")
 }

@@ -8,14 +8,14 @@
 use ListStdLib
 
 program (ExampleOfMatematicaAlgebraCannonsAlgorithm) {
-      println("==================================================")
-      println("  SciAlgo: Cannon's Distributed 2D Grid Multiplication")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Cannon's Distributed 2D Grid Multiplication")
+   println("==================================================")
 
-      mut as int64: grade_p = 4
-      mut as int64: shifts_circulares = 2
+   mut as int64: grade_p = 4
+   mut as int64: shifts_circulares = 2
 
-      println("1. Topologia de grade toroidal 2x2 com P=" + grade_p + " nos")
-      println("2. Rotacoes circulares de blocos: " + shifts_circulares)
-      println("3. Cannon's Algorithm concluido com sucesso.")
+   println("1. Topologia de grade toroidal 2x2 com P=" + grade_p + " nos")
+   println("2. Rotacoes circulares de blocos: " + shifts_circulares)
+   println("3. Cannon's Algorithm concluido com sucesso.")
 }

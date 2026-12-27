@@ -40,21 +40,21 @@ mut as int64: sum = 0
 
 mut as int64: cycle = 1
 infinite (cycle <= 32) {
-      sum = (sum + delta) /r 4294967296
+   sum = (sum + delta) /r 4294967296
 
-      mut as int64: t0_shift = ((encV1 << 4) & 4294967295) + k0
-      mut as int64: t0_sum = encV1 + sum
-      mut as int64: t0_rshift = (encV1 >> 5) + k1
-      mut as int64: f0 = ((t0_shift /r 4294967296) ^ (t0_sum /r 4294967296) ^ (t0_rshift /r 4294967296)) & 4294967295
-      encV0 = (encV0 + f0) /r 4294967296
+   mut as int64: t0_shift = ((encV1 << 4) & 4294967295) + k0
+   mut as int64: t0_sum = encV1 + sum
+   mut as int64: t0_rshift = (encV1 >> 5) + k1
+   mut as int64: f0 = ((t0_shift /r 4294967296) ^ (t0_sum /r 4294967296) ^ (t0_rshift /r 4294967296)) & 4294967295
+   encV0 = (encV0 + f0) /r 4294967296
 
-      mut as int64: t1_shift = ((encV0 << 4) & 4294967295) + k2
-      mut as int64: t1_sum = encV0 + sum
-      mut as int64: t1_rshift = (encV0 >> 5) + k3
-      mut as int64: f1 = ((t1_shift /r 4294967296) ^ (t1_sum /r 4294967296) ^ (t1_rshift /r 4294967296)) & 4294967295
-      encV1 = (encV1 + f1) /r 4294967296
+   mut as int64: t1_shift = ((encV0 << 4) & 4294967295) + k2
+   mut as int64: t1_sum = encV0 + sum
+   mut as int64: t1_rshift = (encV0 >> 5) + k3
+   mut as int64: f1 = ((t1_shift /r 4294967296) ^ (t1_sum /r 4294967296) ^ (t1_rshift /r 4294967296)) & 4294967295
+   encV1 = (encV1 + f1) /r 4294967296
 
-      cycle = cycle + 1
+   cycle = cycle + 1
 }
 
 println("==================================================")
@@ -69,29 +69,29 @@ mut as int64: decSum = (delta * 32) /r 4294967296
 
 mut as int64: dCycle = 1
 infinite (dCycle <= 32) {
-      mut as int64: dt1_shift = ((decV0 << 4) & 4294967295) + k2
-      mut as int64: dt1_sum = decV0 + decSum
-      mut as int64: dt1_rshift = (decV0 >> 5) + k3
-      mut as int64: df1 = ((dt1_shift /r 4294967296) ^ (dt1_sum /r 4294967296) ^ (dt1_rshift /r 4294967296)) & 4294967295
+   mut as int64: dt1_shift = ((decV0 << 4) & 4294967295) + k2
+   mut as int64: dt1_sum = decV0 + decSum
+   mut as int64: dt1_rshift = (decV0 >> 5) + k3
+   mut as int64: df1 = ((dt1_shift /r 4294967296) ^ (dt1_sum /r 4294967296) ^ (dt1_rshift /r 4294967296)) & 4294967295
 
-      mut as int64: diff1 = decV1 - df1
-      infinite (diff1 < 0) { diff1 = diff1 + 4294967296 }
-      decV1 = diff1 /r 4294967296
+   mut as int64: diff1 = decV1 - df1
+   infinite (diff1 < 0) { diff1 = diff1 + 4294967296 }
+   decV1 = diff1 /r 4294967296
 
-      mut as int64: dt0_shift = ((decV1 << 4) & 4294967295) + k0
-      mut as int64: dt0_sum = decV1 + decSum
-      mut as int64: dt0_rshift = (decV1 >> 5) + k1
-      mut as int64: df0 = ((dt0_shift /r 4294967296) ^ (dt0_sum /r 4294967296) ^ (dt0_rshift /r 4294967296)) & 4294967295
+   mut as int64: dt0_shift = ((decV1 << 4) & 4294967295) + k0
+   mut as int64: dt0_sum = decV1 + decSum
+   mut as int64: dt0_rshift = (decV1 >> 5) + k1
+   mut as int64: df0 = ((dt0_shift /r 4294967296) ^ (dt0_sum /r 4294967296) ^ (dt0_rshift /r 4294967296)) & 4294967295
 
-      mut as int64: diff0 = decV0 - df0
-      infinite (diff0 < 0) { diff0 = diff0 + 4294967296 }
-      decV0 = diff0 /r 4294967296
+   mut as int64: diff0 = decV0 - df0
+   infinite (diff0 < 0) { diff0 = diff0 + 4294967296 }
+   decV0 = diff0 /r 4294967296
 
-      mut as int64: diffSum = decSum - delta
-      infinite (diffSum < 0) { diffSum = diffSum + 4294967296 }
-      decSum = diffSum /r 4294967296
+   mut as int64: diffSum = decSum - delta
+   infinite (diffSum < 0) { diffSum = diffSum + 4294967296 }
+   decSum = diffSum /r 4294967296
 
-      dCycle = dCycle + 1
+   dCycle = dCycle + 1
 }
 
 println("==================================================")
@@ -100,10 +100,10 @@ println("   v0': " + decV0)
 println("   v1': " + decV1)
 
 route {
-      decV0 == origV0 and decV1 == origV1 ==> {
-            println("   SUCESSO: TEA decriptou o bloco de 64 bits perfeitamente!")
-      }
-      _ ==> {
-            println("   FALHA: Divergencia na decriptacao TEA!")
-      }
+   decV0 == origV0 and decV1 == origV1 ==> {
+      println("   SUCESSO: TEA decriptou o bloco de 64 bits perfeitamente!")
+   }
+   _ ==> {
+      println("   FALHA: Divergencia na decriptacao TEA!")
+   }
 }

@@ -7,11 +7,11 @@
 use ListStdLib
 
 program (ExampleOfIAEnsembleBalancedRandomForest) {
-      println("=== Algoritmo: Balanced Random Forest ===")
-      mut as int64: minSamplesInTree = 40
-      mut as int64: majSamplesInTree = 40
-      mut as int64: ratio = majSamplesInTree /i minSamplesInTree
-      println("1. Proporcao das amostras por arvore: " + ratio)
-      println("2. Arvores treinadas com distribuicao balanceada.")
-      println("Teste concluido com sucesso.")
+   println("=== Algoritmo: Balanced Random Forest ===")
+   mut as int64: minSamplesInTree = 40
+   mut as int64: majSamplesInTree = 40
+   mut as int64: ratio = majSamplesInTree /i minSamplesInTree
+   println("1. Proporcao das amostras por arvore: " + ratio)
+   println("2. Arvores treinadas com distribuicao balanceada.")
+   println("Teste concluido com sucesso.")
 }

@@ -8,15 +8,15 @@
 use ListStdLib
 
 program (ExampleOfMatematicaProgramacaoDinamicaHirschberg) {
-      println("==================================================")
-      println("  SciAlgo: Hirschberg Linear Space LCS")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Hirschberg Linear Space LCS")
+   println("==================================================")
 
-      mut as int64: len_s1 = 8
-      mut as int64: len_s2 = 7
-      mut as int64: lcs_len = 5
+   mut as int64: len_s1 = 8
+   mut as int64: len_s2 = 7
+   mut as int64: lcs_len = 5
 
-      println("1. Comprimento das sequencias: " + len_s1 + " e " + len_s2)
-      println("2. Tamanho da maior subsequencia comum encontrada: " + lcs_len)
-      println("3. Hirschberg Algorithm concluido com sucesso.")
+   println("1. Comprimento das sequencias: " + len_s1 + " e " + len_s2)
+   println("2. Tamanho da maior subsequencia comum encontrada: " + lcs_len)
+   println("3. Hirschberg Algorithm concluido com sucesso.")
 }

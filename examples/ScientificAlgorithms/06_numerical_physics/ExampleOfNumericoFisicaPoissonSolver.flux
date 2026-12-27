@@ -7,14 +7,14 @@
 use ListStdLib
 
 program (ExampleOfNumericoFisicaPoissonSolver) {
-      println("==================================================")
-      println("  SciAlgo: Poisson Potential Field Solver")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Poisson Potential Field Solver")
+   println("==================================================")
 
-      mut as int64: rho = 4
-      mut as int64: h_sq = 9
-      mut as int64: pot_scale = rho * h_sq
+   mut as int64: rho = 4
+   mut as int64: h_sq = 9
+   mut as int64: pot_scale = rho * h_sq
 
-      println("1. Fonte de densidade no potencial de Poisson: " + pot_scale)
-      println("2. Poisson Potential Field Solver concluido com sucesso.")
+   println("1. Fonte de densidade no potencial de Poisson: " + pot_scale)
+   println("2. Poisson Potential Field Solver concluido com sucesso.")
 }

@@ -37,9 +37,9 @@ mut as list of int64: K_ipad = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 mut as list of int64: K_opad = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 mut as int64: ki = 1
 infinite (ki <= 16) {
-      K_ipad[ki] = (K0[ki] ^ 909522486) & 4294967295
-      K_opad[ki] = (K0[ki] ^ 1549556828) & 4294967295
-      ki = ki + 1
+   K_ipad[ki] = (K0[ki] ^ 909522486) & 4294967295
+   K_opad[ki] = (K0[ki] ^ 1549556828) & 4294967295
+   ki = ki + 1
 }
 
 #L Constantes de deslocamento s e aditivas K para a funcao compressora MD5
@@ -59,102 +59,102 @@ mut as list of int64: authTag = [0, 0, 0, 0]
 
 mut as int64: stage = 1
 infinite (stage <= 4) {
-      mut as list of int64: curBlock = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+   mut as list of int64: curBlock = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 
+   route {
+      stage == 1 ==> {
+         curBlock = K_ipad
+      }
+      stage == 2 ==> {
+         curBlock = [msgWords[1], msgWords[2], msgWords[3], msgWords[4], 128, 0, 0, 0, 0, 0, 0, 0, 0, 0, 640, 0]
+      }
+      stage == 3 ==> {
+         #L Reinicializa estado hash para a passagem externa (outer pass)
+         st[1] = 1732584193
+         st[2] = 4023233417
+         st[3] = 2562383102
+         st[4] = 271733878
+         curBlock = K_opad
+      }
+      _ ==> {
+         curBlock = [innerHash[1], innerHash[2], innerHash[3], innerHash[4], 128, 0, 0, 0, 0, 0, 0, 0, 0, 0, 640, 0]
+      }
+   }
+
+   #L Compressao MD5 das 16 palavras do bloco
+   mut as int64: a0 = st[1]
+   mut as int64: b0 = st[2]
+   mut as int64: c0 = st[3]
+   mut as int64: d0 = st[4]
+
+   mut as int64: a = a0
+   mut as int64: b = b0
+   mut as int64: c = c0
+   mut as int64: d = d0
+
+   mut as int64: step = 0
+   infinite (step < 64) {
+      mut as int64: f = 0
+      mut as int64: g = 0
       route {
-            stage == 1 ==> {
-                  curBlock = K_ipad
-            }
-            stage == 2 ==> {
-                  curBlock = [msgWords[1], msgWords[2], msgWords[3], msgWords[4], 128, 0, 0, 0, 0, 0, 0, 0, 0, 0, 640, 0]
-            }
-            stage == 3 ==> {
-                  #L Reinicializa estado hash para a passagem externa (outer pass)
-                  st[1] = 1732584193
-                  st[2] = 4023233417
-                  st[3] = 2562383102
-                  st[4] = 271733878
-                  curBlock = K_opad
-            }
-            _ ==> {
-                  curBlock = [innerHash[1], innerHash[2], innerHash[3], innerHash[4], 128, 0, 0, 0, 0, 0, 0, 0, 0, 0, 640, 0]
-            }
+         step <= 15 ==> {
+            mut as int64: notB = 4294967295 - b
+            f = (b & c) | (notB & d)
+            g = step
+         }
+         step <= 31 ==> {
+            mut as int64: notD = 4294967295 - d
+            f = (d & b) | (notD & c)
+            g = ((5 * step) + 1) /r 16
+         }
+         step <= 47 ==> {
+            f = (b ^ c ^ d) & 4294967295
+            g = ((3 * step) + 5) /r 16
+         }
+         _ ==> {
+            mut as int64: notD2 = 4294967295 - d
+            f = (c ^ (b | notD2)) & 4294967295
+            g = (7 * step) /r 16
+         }
       }
 
-      #L Compressao MD5 das 16 palavras do bloco
-      mut as int64: a0 = st[1]
-      mut as int64: b0 = st[2]
-      mut as int64: c0 = st[3]
-      mut as int64: d0 = st[4]
+      mut as int64: mVal = curBlock[g + 1]
+      mut as int64: kVal = KMD5[step + 1]
+      mut as int64: sVal = sMD5[step + 1]
 
-      mut as int64: a = a0
-      mut as int64: b = b0
-      mut as int64: c = c0
-      mut as int64: d = d0
+      mut as int64: sumVal = (f + a + kVal + mVal) /r 4294967296
+      mut as int64: rolVal = ((sumVal << sVal) & 4294967295) | (sumVal >> (32 - sVal))
 
-      mut as int64: step = 0
-      infinite (step < 64) {
-            mut as int64: f = 0
-            mut as int64: g = 0
-            route {
-                  step <= 15 ==> {
-                        mut as int64: notB = 4294967295 - b
-                        f = (b & c) | (notB & d)
-                        g = step
-                  }
-                  step <= 31 ==> {
-                        mut as int64: notD = 4294967295 - d
-                        f = (d & b) | (notD & c)
-                        g = ((5 * step) + 1) /r 16
-                  }
-                  step <= 47 ==> {
-                        f = (b ^ c ^ d) & 4294967295
-                        g = ((3 * step) + 5) /r 16
-                  }
-                  _ ==> {
-                        mut as int64: notD2 = 4294967295 - d
-                        f = (c ^ (b | notD2)) & 4294967295
-                        g = (7 * step) /r 16
-                  }
-            }
+      a = d
+      d = c
+      c = b
+      b = (b + rolVal) /r 4294967296
 
-            mut as int64: mVal = curBlock[g + 1]
-            mut as int64: kVal = KMD5[step + 1]
-            mut as int64: sVal = sMD5[step + 1]
+      step = step + 1
+   }
 
-            mut as int64: sumVal = (f + a + kVal + mVal) /r 4294967296
-            mut as int64: rolVal = ((sumVal << sVal) & 4294967295) | (sumVal >> (32 - sVal))
+   st[1] = (a0 + a) /r 4294967296
+   st[2] = (b0 + b) /r 4294967296
+   st[3] = (c0 + c) /r 4294967296
+   st[4] = (d0 + d) /r 4294967296
 
-            a = d
-            d = c
-            c = b
-            b = (b + rolVal) /r 4294967296
-
-            step = step + 1
+   route {
+      stage == 2 ==> {
+         innerHash[1] = st[1]
+         innerHash[2] = st[2]
+         innerHash[3] = st[3]
+         innerHash[4] = st[4]
       }
-
-      st[1] = (a0 + a) /r 4294967296
-      st[2] = (b0 + b) /r 4294967296
-      st[3] = (c0 + c) /r 4294967296
-      st[4] = (d0 + d) /r 4294967296
-
-      route {
-            stage == 2 ==> {
-                  innerHash[1] = st[1]
-                  innerHash[2] = st[2]
-                  innerHash[3] = st[3]
-                  innerHash[4] = st[4]
-            }
-            stage == 4 ==> {
-                  authTag[1] = st[1]
-                  authTag[2] = st[2]
-                  authTag[3] = st[3]
-                  authTag[4] = st[4]
-            }
-            _ ==> {}
+      stage == 4 ==> {
+         authTag[1] = st[1]
+         authTag[2] = st[2]
+         authTag[3] = st[3]
+         authTag[4] = st[4]
       }
+      _ ==> {}
+   }
 
-      stage = stage + 1
+   stage = stage + 1
 }
 
 println("==================================================")
@@ -167,10 +167,10 @@ println("   Tag de Autenticacao HMAC (Tag): " + authTag)
 mut as bool: isMatch = (authTag[1] == 3385140243) and (authTag[2] == 3642869720) and (authTag[3] == 1111094170) and (authTag[4] == 2986991614)
 
 route {
-      isMatch ==> {
-            println("   SUCESSO: Autenticacao HMAC validada estritamente com RFC 2104!")
-      }
-      _ ==> {
-            println("   FALHA: Divergencia no calculo do HMAC!")
-      }
+   isMatch ==> {
+      println("   SUCESSO: Autenticacao HMAC validada estritamente com RFC 2104!")
+   }
+   _ ==> {
+      println("   FALHA: Divergencia no calculo do HMAC!")
+   }
 }

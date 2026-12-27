@@ -1,0 +1,1756 @@
+#L ==============================================================================
+#L TheFlux WebAssembly 2.0 Pure Engine (Was2)
+#L Modulo: Was2Vm.fdsl
+#L Maquina Abstrata W3C WebAssembly 2.0 (Multi-Value Blocks/Returns, Multi-Table,
+#L Bulk Memory, Reference Types funcref/externref, Sign-Ext, Trunc-Sat, 236 SIMD, WASI)
+#L ==============================================================================
+
+contract (Was2VmContract) {
+      op was2ValExt (as int64: handle_id) as map
+      op was2DefaultVal (as string: vt) as map
+      op was2BlockArity (as map: mod, as string: bt) as map
+      op was2UnwindKeepTopN (as map: st, as int64: base_sp, as int64: keep_n) as map
+      op was2CmpU64 (as int64: a, as int64: b) as int64
+      op was2DivU64 (as int64: a, as int64: b) as int64
+      op was2RemU64 (as int64: a, as int64: b) as int64
+      op was2DivS64 (as int64: a, as int64: b) as int64
+      op was2RemS64 (as int64: a, as int64: b) as int64
+      op was2EvalConstExpr (as map: store, as list of data: instrs) as map
+      op was2InvokeHostImport (as map: store, as string: mod_nm, as string: field_nm, as list of data: args) as map
+      op was2ExecInstrSeq (as map: store, as list of data: instrs, as list of data: locals) as map
+      op was2ExecFunc (as map: store, as int64: func_idx, as list of data: call_args) as map
+      op was2Instantiate (as map: mod, as map: options) as map
+      op was2CallExport (as map: inst_store, as string: export_nm, as list of data: call_args) as map
+      op was2ModCanUseFlatVm (as map: mod) as bool
+      op was2InstantiateAndRun (as map: mod, as map: options) as map
+      op was2ExecuteHex (as string: wasm_hex, as map: options) as map
+      op was2ExecuteFile (as string: path, as map: options) as map
+}
+
+agent (CompilerLib) impl Was2VmContract {
+      op was2ValExt (as int64: handle_id) as map ==> {
+            mut as map: m = map{}
+            m["k"] = "extern"
+            m["i"] = handle_id
+            m["f"] = 0.0
+            emit(nice, m, "ok")
+      }
+
+      op was2DefaultVal (as string: vt) as map ==> {
+            route {
+                  vt == "i32" ==> { emit(nice, was3ValI32(0), "ok") }
+                  vt == "i64" ==> { emit(nice, was3ValI64(0), "ok") }
+                  vt == "f32" ==> { emit(nice, was3ValF32(0.0), "ok") }
+                  vt == "f64" ==> { emit(nice, was3ValF64(0.0), "ok") }
+                  vt == "v128" ==> { emit(nice, was2ValV128(was2ZeroV128Bytes()), "ok") }
+                  vt == "externref" or vt == "extern" ==> { emit(nice, was3ValNull("extern"), "ok") }
+                  _ ==> { emit(nice, was3ValNull("func"), "ok") }
+            }
+      }
+
+      op was2BlockArity (as map: mod, as string: bt) as map ==> {
+            mut as map: ar = map{}
+            ar["params"] = 0
+            ar["results"] = 0
+            route {
+                  bt == "" or bt == "empty" or bt == "void" ==> { emit(nice, ar, "ok") }
+                  was2IsValidValType(bt) ==> { ar["results"] = 1; emit(nice, ar, "ok") }
+                  _ ==> {
+                        mut as int64: blen = stdCollectionLength(bt)
+                        mut as int64: tidx = -1
+                        route {
+                              blen > 5 and bt[1..5] == "type:" ==> { tidx = was3ParseInt(bt[6..blen]) }
+                              _ ==> { tidx = was3ParseInt(bt) }
+                        }
+                        mut as list of data: ts = mod["types"]
+                        route {
+                              tidx >= 0 and (tidx + 1) <= stdCollectionLength(ts) ==> {
+                                    mut as map: td = ts[tidx + 1]
+                                    mut as list of data: tps = td["params"]
+                                    mut as list of data: trs = td["results"]
+                                    ar["params"] = stdCollectionLength(tps)
+                                    ar["results"] = stdCollectionLength(trs)
+                              }
+                              _ ==> {}
+                        }
+                        emit(nice, ar, "ok")
+                  }
+            }
+      }
+
+      op was2UnwindKeepTopN (as map: st, as int64: base_sp, as int64: keep_n) as map ==> {
+            mut as map: s = st
+            route {
+                  keep_n <= 0 ==> {
+                        s["sp"] = base_sp
+                        emit(nice, s, "ok")
+                  }
+                  _ ==> {
+                        mut as int64: cur_sp = s["sp"] as int64
+                        mut as int64: target_sp = base_sp + keep_n
+                        route {
+                              cur_sp == target_sp ==> {
+                                    emit(nice, s, "ok")
+                              }
+                              _ ==> {
+                                    mut as list of data: arr = s["stack"]
+                                    mut as int64: src0 = cur_sp - keep_n
+                                    mut as int64: k = 1
+                                    infinite {
+                                          route {
+                                                k > keep_n ==> { break }
+                                                _ ==> {
+                                                      arr[base_sp + k] = arr[src0 + k]
+                                                      k = k + 1
+                                                }
+                                          }
+                                    }
+                                    s["sp"] = target_sp
+                                    s["stack"] = arr
+                                    emit(nice, s, "ok")
+                              }
+                        }
+                  }
+            }
+      }
+
+      op was2CmpU64 (as int64: a, as int64: b) as int64 ==> {
+            route {
+                  a == b ==> { emit(nice, 0, "ok") }
+                  (a < 0) and (b >= 0) ==> { emit(nice, 1, "ok") }
+                  (a >= 0) and (b < 0) ==> { emit(nice, -1, "ok") }
+                  a < b ==> { emit(nice, -1, "ok") }
+                  _ ==> { emit(nice, 1, "ok") }
+            }
+      }
+
+      op was2DivU64 (as int64: a, as int64: b) as int64 ==> {
+            route {
+                  a >= 0 and b > 0 ==> { emit(nice, a /i b, "ok") }
+                  was2CmpU64(a, b) < 0 ==> { emit(nice, 0, "ok") }
+                  b < 0 ==> { emit(nice, 1, "ok") }
+                  _ ==> {
+                        mut as int64: q = ((a >>> 1) /i b) << 1
+                        mut as int64: rem = a - q * b
+                        route { was2CmpU64(rem, b) >= 0 ==> { q = q + 1 } _ ==> {} }
+                        emit(nice, q, "ok")
+                  }
+            }
+      }
+
+      op was2RemU64 (as int64: a, as int64: b) as int64 ==> {
+            mut as int64: q = was2DivU64(a, b)
+            emit(nice, a - q * b, "ok")
+      }
+
+      op was2DivS64 (as int64: a, as int64: b) as int64 ==> {
+            mut as bool: neg_a = (a < 0)
+            mut as bool: neg_b = (b < 0)
+            mut as int64: ua = a
+            route { neg_a ==> { ua = 0 - a } _ ==> {} }
+            mut as int64: ub = b
+            route { neg_b ==> { ub = 0 - b } _ ==> {} }
+            mut as int64: uq = was2DivU64(ua, ub)
+            route {
+                  neg_a != neg_b ==> { emit(nice, 0 - uq, "ok") }
+                  _ ==> { emit(nice, uq, "ok") }
+            }
+      }
+
+      op was2RemS64 (as int64: a, as int64: b) as int64 ==> {
+            mut as bool: neg_a = (a < 0)
+            mut as int64: ua = a
+            route { neg_a ==> { ua = 0 - a } _ ==> {} }
+            mut as int64: ub = b
+            route { b < 0 ==> { ub = 0 - b } _ ==> {} }
+            mut as int64: ur = was2RemU64(ua, ub)
+            route {
+                  neg_a ==> { emit(nice, 0 - ur, "ok") }
+                  _ ==> { emit(nice, ur, "ok") }
+            }
+      }
+
+      op was2EvalConstExpr (as map: store, as list of data: instrs) as map ==> {
+            mut as map: st = store
+            mut as map: v = was3ValI32(0)
+            route {
+                  stdCollectionLength(instrs) >= 1 ==> {
+                        mut as map: ins = instrs[1]
+                        mut as string: op_nm = "" + ins["op"]
+                        route {
+                              op_nm == "i32.const" ==> { v = was3ValI32(was3ParseInt("" + ins["a1"])) }
+                              op_nm == "i64.const" ==> { v = was3ValI64(was3ParseInt("" + ins["a1"])) }
+                              op_nm == "f32.const" ==> {
+                                    route { stdMapContainsKey(ins, "bits") ==> { v = was3ValF32Bits(ins["bits"] as int64) } _ ==> { v = was3ValF32(ins["a1"] as float64) } }
+                              }
+                              op_nm == "f64.const" ==> {
+                                    route { stdMapContainsKey(ins, "bits") ==> { v = was3ValF64Bits(ins["bits"] as int64) } _ ==> { v = was3ValF64(ins["a1"] as float64) } }
+                              }
+                              op_nm == "v128.const" ==> { v = was2ValV128(was2V128HexToBytes("" + ins["a1"])) }
+                              op_nm == "ref.null" ==> { v = was3ValNull("" + ins["a1"]) }
+                              op_nm == "ref.func" ==> { v = was3ValFn(ins["a1"] as int64) }
+                              op_nm == "global.get" ==> {
+                                    mut as list of data: gls = st["globals"]
+                                    v = gls[(ins["a1"] as int64) + 1]
+                              }
+                              _ ==> {}
+                        }
+                  }
+                  _ ==> {}
+            }
+            mut as map: r = map{}
+            r["store"] = st
+            r["val"] = v
+            emit(nice, r, "ok")
+      }
+
+      op was2InvokeHostImport (as map: store, as string: mod_nm, as string: field_nm, as list of data: args) as map ==> {
+            route {
+                  mod_nm == "flux_host" ==> {
+                        emit(nice, wasHostBridgeInvoke(store, field_nm, args), "ok")
+                  }
+                  _ ==> {
+                        emit(nice, was3InvokeWasiImport(store, field_nm, args), "ok")
+                  }
+            }
+      }
+
+      op was2ExecInstrSeq (as map: store, as list of data: instrs, as list of data: locals) as map ==> {
+            mut as map: st = store
+            mut as list of data: locs = locals
+            mut as map: mod = st["module"]
+            mut as string: ctl = "normal"
+            mut as int64: br_depth = 0
+            mut as int64: exit_code = 0
+            mut as string: trap_msg = ""
+
+            mut as int64: n = stdCollectionLength(instrs)
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > n or ctl != "normal" ==> { break }
+                        _ ==> {}
+                  }
+                  mut as map: ins = instrs[i]
+                  mut as string: op_nm = "" + ins["op"]
+                  mut as data: a1 = ins["a1"]
+                  mut as data: a2 = ins["a2"]
+                  mut as data: a3 = ins["a3"]
+
+                  route {
+                        op_nm == "nop" ==> {}
+                        op_nm == "unreachable" ==> { ctl = "trap"; trap_msg = "unreachable executed" }
+                        op_nm == "block" ==> {
+                              mut as map: ar = was2BlockArity(mod, "" + a1)
+                              mut as int64: np = ar["params"] as int64
+                              mut as int64: nr = ar["results"] as int64
+                              mut as int64: base_sp = (st["sp"] as int64) - np
+                              mut as map: r = was2ExecInstrSeq(st, a2, locs)
+                              st = r["store"]
+                              locs = r["locals"]
+                              mut as string: rctl = "" + r["ctl"]
+                              route {
+                                    rctl == "normal" ==> {
+                                          st = was2UnwindKeepTopN(st, base_sp, nr)
+                                    }
+                                    rctl == "br" ==> {
+                                          mut as int64: d = r["depth"] as int64
+                                          route {
+                                                d == 0 ==> { st = was2UnwindKeepTopN(st, base_sp, nr) }
+                                                _ ==> { ctl = "br"; br_depth = d - 1 }
+                                          }
+                                    }
+                                    _ ==> {
+                                          ctl = rctl
+                                          exit_code = r["exit_code"] as int64
+                                          trap_msg = "" + r["trap_msg"]
+                                    }
+                              }
+                        }
+                        op_nm == "loop" ==> {
+                              mut as map: ar = was2BlockArity(mod, "" + a1)
+                              mut as int64: np = ar["params"] as int64
+                              mut as int64: nr = ar["results"] as int64
+                              mut as int64: base_sp = (st["sp"] as int64) - np
+                              infinite {
+                                    mut as map: r = was2ExecInstrSeq(st, a2, locs)
+                                    st = r["store"]
+                                    locs = r["locals"]
+                                    mut as string: rctl = "" + r["ctl"]
+                                    route {
+                                          rctl == "br" and (r["depth"] as int64) == 0 ==> {
+                                                #L Regra multi-valor W3C 2.0 (Secao 4.4.8): br em loop carrega np valores de entrada!
+                                                st = was2UnwindKeepTopN(st, base_sp, np)
+                                          }
+                                          rctl == "br" ==> {
+                                                ctl = "br"
+                                                br_depth = (r["depth"] as int64) - 1
+                                                break
+                                          }
+                                          rctl == "normal" ==> {
+                                                st = was2UnwindKeepTopN(st, base_sp, nr)
+                                                break
+                                          }
+                                          _ ==> {
+                                                ctl = rctl
+                                                exit_code = r["exit_code"] as int64
+                                                trap_msg = "" + r["trap_msg"]
+                                                break
+                                          }
+                                    }
+                              }
+                        }
+                        op_nm == "if" ==> {
+                              mut as map: cp = was3StackPop(st); st = cp["store"]
+                              mut as map: ar = was2BlockArity(mod, "" + a1)
+                              mut as int64: np = ar["params"] as int64
+                              mut as int64: nr = ar["results"] as int64
+                              mut as int64: base_sp = (st["sp"] as int64) - np
+                              mut as list of data: branch_body = a3
+                              route { was3ValInt(cp["val"]) != 0 ==> { branch_body = a2 } _ ==> {} }
+                              mut as map: r = was2ExecInstrSeq(st, branch_body, locs)
+                              st = r["store"]
+                              locs = r["locals"]
+                              mut as string: rctl = "" + r["ctl"]
+                              route {
+                                    rctl == "normal" ==> { st = was2UnwindKeepTopN(st, base_sp, nr) }
+                                    rctl == "br" ==> {
+                                          mut as int64: d = r["depth"] as int64
+                                          route {
+                                                d == 0 ==> { st = was2UnwindKeepTopN(st, base_sp, nr) }
+                                                _ ==> { ctl = "br"; br_depth = d - 1 }
+                                          }
+                                    }
+                                    _ ==> {
+                                          ctl = rctl
+                                          exit_code = r["exit_code"] as int64
+                                          trap_msg = "" + r["trap_msg"]
+                                    }
+                              }
+                        }
+                        op_nm == "br" ==> { ctl = "br"; br_depth = a1 as int64 }
+                        op_nm == "br_if" ==> {
+                              mut as map: cv_b = was3StackPopVal(st)
+                              route { was3ValInt(cv_b) != 0 ==> { ctl = "br"; br_depth = a1 as int64 } _ ==> {} }
+                        }
+                        op_nm == "br_table" ==> {
+                              mut as map: cv_bt = was3StackPopVal(st)
+                              mut as int64: idx = was3ValInt(cv_bt)
+                              mut as list of data: tgts = a1
+                              ctl = "br"
+                              route {
+                                    idx >= 0 and (idx + 1) <= stdCollectionLength(tgts) ==> { br_depth = tgts[idx + 1] as int64 }
+                                    _ ==> { br_depth = a2 as int64 }
+                              }
+                        }
+                        op_nm == "return" ==> { ctl = "return" }
+                        op_nm == "call" or op_nm == "call_indirect" ==> {
+                              mut as int64: target_fn = -1
+                              route {
+                                    op_nm == "call" ==> { target_fn = a1 as int64 }
+                                    _ ==> {
+                                          mut as map: tip = was3StackPop(st); st = tip["store"]
+                                          mut as int64: elem_i = was3ValInt(tip["val"])
+                                          mut as int64: tbl_idx = a2 as int64
+                                          mut as list of data: tbls = st["tables"]
+                                          mut as map: tb_obj = tbls[tbl_idx + 1]
+                                          mut as list of data: t_elems = tb_obj["elems"]
+                                          route {
+                                                elem_i < 0 or (elem_i + 1) > stdCollectionLength(t_elems) ==> { ctl = "trap"; trap_msg = "undefined table element" }
+                                                _ ==> {
+                                                      mut as data: tv = t_elems[elem_i + 1]
+                                                      route {
+                                                            was3ValKind(tv) == "null" ==> { ctl = "trap"; trap_msg = "uninitialized table element" }
+                                                            _ ==> {
+                                                                  mut as bool: did_foreign2 = false
+                                                                  mut as int64: self_id2 = -1
+                                                                  route { stdMapContainsKey(st, "inst_id") ==> { self_id2 = st["inst_id"] as int64 } _ ==> {} }
+                                                                  route {
+                                                                        stdMapContainsKey(tv, "owner_id") and (tv["owner_id"] as int64) != self_id2 ==> {
+                                                                              did_foreign2 = true
+                                                                              mut as list of data: mts2 = mod["types"]
+                                                                              mut as map: ft_exp2 = mts2[(a1 as int64) + 1]
+                                                                              mut as map: osig2 = tv["owner_sig"]
+                                                                              route {
+                                                                                    not was1TypesEqual(ft_exp2["params"], osig2["params"]) or not was1TypesEqual(ft_exp2["results"], osig2["results"]) ==> {
+                                                                                          ctl = "trap"; trap_msg = "indirect call type mismatch"; target_fn = -1
+                                                                                    }
+                                                                                    _ ==> {
+                                                                                          mut as list of data: eps2 = ft_exp2["params"]
+                                                                                          mut as int64: np2 = stdCollectionLength(eps2)
+                                                                                          mut as list of data: rev2 = []
+                                                                                          mut as int64: k2 = 1
+                                                                                          infinite { route { k2 > np2 ==> { break } _ ==> { mut as map: pk2 = was3StackPop(st); st = pk2["store"]; rev2 = stdListPushBack(rev2, pk2["val"]); k2 = k2 + 1 } } }
+                                                                                          mut as list of data: cargs2 = []
+                                                                                          k2 = np2
+                                                                                          infinite { route { k2 < 1 ==> { break } _ ==> { cargs2 = stdListPushBack(cargs2, rev2[k2]); k2 = k2 - 1 } } }
+                                                                                          mut as map: fr2 = was1ExecForeignFn(tv, cargs2)
+                                                                                          mut as map: tv_upd2 = tv
+                                                                                          tv_upd2["owner_store"] = fr2["store"]
+                                                                                          t_elems[elem_i + 1] = tv_upd2
+                                                                                          tb_obj["elems"] = t_elems
+                                                                                          tbls[tbl_idx + 1] = tb_obj
+                                                                                          st["tables"] = tbls
+                                                                                          mut as string: fctl2 = "" + fr2["ctl"]
+                                                                                          route {
+                                                                                                fctl2 == "normal" ==> {
+                                                                                                      mut as list of data: rvs2 = fr2["ret_vals"]
+                                                                                                      mut as int64: ri2 = 1
+                                                                                                      infinite { route { ri2 > stdCollectionLength(rvs2) ==> { break } _ ==> { st = was3StackPush(st, rvs2[ri2]); ri2 = ri2 + 1 } } }
+                                                                                                      target_fn = -1
+                                                                                                }
+                                                                                                _ ==> { ctl = fctl2; exit_code = fr2["exit_code"] as int64; trap_msg = "" + fr2["trap_msg"]; target_fn = -1 }
+                                                                                          }
+                                                                                    }
+                                                                              }
+                                                                        }
+                                                                        _ ==> {}
+                                                                  }
+                                                                  route {
+                                                                        not did_foreign2 ==> {
+                                                                              target_fn = was3ValInt(tv)
+                                                                              mut as list of data: all_fns0 = st["func_defs"]
+                                                                              mut as map: fdef0 = all_fns0[target_fn + 1]
+                                                                              route {
+                                                                                    (fdef0["type_idx"] as int64) != (a1 as int64) ==> {
+                                                                                          #L Compara estruturalmente os functypes (W3C 2.0 Secao 4.4.8)
+                                                                                          mut as list of data: mts = mod["types"]
+                                                                                          mut as map: ft_exp = mts[(a1 as int64) + 1]
+                                                                                          mut as map: ft_act = mts[(fdef0["type_idx"] as int64) + 1]
+                                                                                          mut as list of data: eps = ft_exp["params"]
+                                                                                          mut as list of data: aps = ft_act["params"]
+                                                                                          mut as list of data: ers = ft_exp["results"]
+                                                                                          mut as list of data: ars = ft_act["results"]
+                                                                                          route {
+                                                                                                stdCollectionLength(eps) != stdCollectionLength(aps) or stdCollectionLength(ers) != stdCollectionLength(ars) ==> {
+                                                                                                      ctl = "trap"; trap_msg = "indirect call type mismatch"; target_fn = -1
+                                                                                                }
+                                                                                                _ ==> {
+                                                                                                      mut as int64: tk = 1
+                                                                                                      infinite {
+                                                                                                            route {
+                                                                                                                  tk > stdCollectionLength(eps) ==> { break }
+                                                                                                                  ("" + eps[tk]) != ("" + aps[tk]) ==> { ctl = "trap"; trap_msg = "indirect call type mismatch"; target_fn = -1; break }
+                                                                                                                  _ ==> { tk = tk + 1 }
+                                                                                                            }
+                                                                                                      }
+                                                                                                      tk = 1
+                                                                                                      infinite {
+                                                                                                            route {
+                                                                                                                  ctl != "normal" or tk > stdCollectionLength(ers) ==> { break }
+                                                                                                                  ("" + ers[tk]) != ("" + ars[tk]) ==> { ctl = "trap"; trap_msg = "indirect call type mismatch"; target_fn = -1; break }
+                                                                                                                  _ ==> { tk = tk + 1 }
+                                                                                                            }
+                                                                                                      }
+                                                                                                }
+                                                                                          }
+                                                                                    }
+                                                                                    _ ==> {}
+                                                                              }
+                                                                        }
+                                                                        _ ==> {}
+                                                                  }
+                                                            }
+                                                      }
+                                                }
+                                          }
+                                    }
+                              }
+                              route {
+                                    ctl == "normal" and target_fn >= 0 ==> {
+                                          mut as list of data: all_fns = st["func_defs"]
+                                          mut as map: fdef = all_fns[target_fn + 1]
+                                          mut as int64: np = fdef["n_params"] as int64
+                                          mut as list of data: rev = []
+                                          mut as int64: k = 1
+                                          infinite {
+                                                route {
+                                                      k > np ==> { break }
+                                                      _ ==> {
+                                                            mut as map: pk = was3StackPop(st); st = pk["store"]
+                                                            rev = stdListPushBack(rev, pk["val"])
+                                                            k = k + 1
+                                                      }
+                                                }
+                                          }
+                                          mut as list of data: cargs = []
+                                          k = np
+                                          infinite { route { k < 1 ==> { break } _ ==> { cargs = stdListPushBack(cargs, rev[k]); k = k - 1 } } }
+                                          mut as map: cr = was2ExecFunc(st, target_fn, cargs)
+                                          st = cr["store"]
+                                          mut as string: cctl = "" + cr["ctl"]
+                                          route {
+                                                cctl == "normal" ==> {
+                                                      mut as list of data: rvs = cr["ret_vals"]
+                                                      mut as int64: ri = 1
+                                                      infinite { route { ri > stdCollectionLength(rvs) ==> { break } _ ==> { st = was3StackPush(st, rvs[ri]); ri = ri + 1 } } }
+                                                }
+                                                _ ==> {
+                                                      ctl = cctl
+                                                      exit_code = cr["exit_code"] as int64
+                                                      trap_msg = "" + cr["trap_msg"]
+                                                }
+                                          }
+                                    }
+                                    _ ==> {}
+                              }
+                        }
+                        op_nm == "drop" ==> { mut as map: dp = was3StackPop(st); st = dp["store"] }
+                        op_nm == "select" or op_nm == "select_t" ==> {
+                              mut as map: cp = was3StackPop(st); st = cp["store"]
+                              mut as map: p2 = was3StackPop(st); st = p2["store"]
+                              mut as map: p1 = was3StackPop(st); st = p1["store"]
+                              route { was3ValInt(cp["val"]) != 0 ==> { st = was3StackPush(st, p1["val"]) } _ ==> { st = was3StackPush(st, p2["val"]) } }
+                        }
+                        op_nm == "local.get" ==> { st = was3StackPush(st, locs[(a1 as int64) + 1]) }
+                        op_nm == "local.set" ==> { mut as map: vp = was3StackPop(st); st = vp["store"]; locs[(a1 as int64) + 1] = vp["val"] }
+                        op_nm == "local.tee" ==> { mut as map: vp = was3StackPop(st); st = vp["store"]; locs[(a1 as int64) + 1] = vp["val"]; st = was3StackPush(st, vp["val"]) }
+                        op_nm == "global.get" ==> { mut as list of data: gls = st["globals"]; st = was3StackPush(st, gls[(a1 as int64) + 1]) }
+                        op_nm == "global.set" ==> { mut as map: vp = was3StackPop(st); st = vp["store"]; mut as list of data: gls = st["globals"]; gls[(a1 as int64) + 1] = vp["val"]; st["globals"] = gls }
+                        #L Instrucoes de Multiplas Tabelas e Reference Types (W3C 2.0)
+                        op_nm == "ref.null" ==> { st = was3StackPush(st, was3ValNull("" + a1)) }
+                        op_nm == "ref.is_null" ==> {
+                              mut as map: rp = was3StackPop(st); st = rp["store"]
+                              route { was3ValKind(rp["val"]) == "null" ==> { st = was3StackPush(st, was3ValI32(1)) } _ ==> { st = was3StackPush(st, was3ValI32(0)) } }
+                        }
+                        op_nm == "ref.func" ==> { st = was3StackPush(st, was3ValFn(a1 as int64)) }
+                        op_nm == "table.get" ==> {
+                              mut as map: ip = was3StackPop(st); st = ip["store"]
+                              mut as int64: idx = was3ValInt(ip["val"]) & 4294967295
+                              mut as list of data: tbls = st["tables"]
+                              mut as map: tb = tbls[(a1 as int64) + 1]
+                              mut as list of data: els = tb["elems"]
+                              route { idx < 0 or (idx + 1) > stdCollectionLength(els) ==> { ctl = "trap"; trap_msg = "out of bounds table access" } _ ==> { st = was3StackPush(st, els[idx + 1]) } }
+                        }
+                        op_nm == "table.set" ==> {
+                              mut as map: vp = was3StackPop(st); st = vp["store"]
+                              mut as map: ip = was3StackPop(st); st = ip["store"]
+                              mut as int64: idx = was3ValInt(ip["val"]) & 4294967295
+                              mut as list of data: tbls = st["tables"]
+                              mut as map: tb = tbls[(a1 as int64) + 1]
+                              mut as list of data: els = tb["elems"]
+                              route {
+                                    idx < 0 or (idx + 1) > stdCollectionLength(els) ==> { ctl = "trap"; trap_msg = "out of bounds table access" }
+                                    _ ==> { els[idx + 1] = vp["val"]; tb["elems"] = els; tbls[(a1 as int64) + 1] = tb; st["tables"] = tbls }
+                              }
+                        }
+                        op_nm == "table.size" ==> {
+                              mut as list of data: tbls = st["tables"]
+                              mut as map: tb = tbls[(a1 as int64) + 1]
+                              mut as list of data: els = tb["elems"]
+                              st = was3StackPush(st, was3ValI32(stdCollectionLength(els)))
+                        }
+                        op_nm == "table.grow" ==> {
+                              mut as map: np_pop = was3StackPop(st); st = np_pop["store"]
+                              mut as map: vp = was3StackPop(st); st = vp["store"]
+                              mut as int64: delta = was3ValInt(np_pop["val"]) & 4294967295
+                              mut as list of data: tbls = st["tables"]
+                              mut as map: tb = tbls[(a1 as int64) + 1]
+                              mut as list of data: els = tb["elems"]
+                              mut as int64: old_sz = stdCollectionLength(els)
+                              mut as int64: mx = tb["max"] as int64
+                              mut as int64: new_sz = old_sz + delta
+                              route {
+                                    new_sz > 4294967295 or (mx >= 0 and new_sz > mx) ==> { st = was3StackPush(st, was3ValI32(-1)) }
+                                    _ ==> {
+                                          mut as int64: k = 1
+                                          infinite { route { k > delta ==> { break } _ ==> { els = stdListPushBack(els, vp["val"]); k = k + 1 } } }
+                                          tb["elems"] = els
+                                          tbls[(a1 as int64) + 1] = tb
+                                          st["tables"] = tbls
+                                          st = was3StackPush(st, was3ValI32(old_sz))
+                                    }
+                              }
+                        }
+                        op_nm == "table.fill" ==> {
+                              mut as map: np_pop = was3StackPop(st); st = np_pop["store"]
+                              mut as map: vp = was3StackPop(st); st = vp["store"]
+                              mut as map: ip = was3StackPop(st); st = ip["store"]
+                              mut as int64: dst = was3ValInt(ip["val"]) & 4294967295
+                              mut as int64: cnt = was3ValInt(np_pop["val"]) & 4294967295
+                              mut as list of data: tbls = st["tables"]
+                              mut as map: tb = tbls[(a1 as int64) + 1]
+                              mut as list of data: els = tb["elems"]
+                              route {
+                                    (dst + cnt) > stdCollectionLength(els) ==> { ctl = "trap"; trap_msg = "out of bounds table access" }
+                                    _ ==> {
+                                          mut as int64: k = 0
+                                          infinite { route { k >= cnt ==> { break } _ ==> { els[dst + k + 1] = vp["val"]; k = k + 1 } } }
+                                          tb["elems"] = els; tbls[(a1 as int64) + 1] = tb; st["tables"] = tbls
+                                    }
+                              }
+                        }
+                        op_nm == "table.copy" ==> {
+                              mut as map: np_pop = was3StackPop(st); st = np_pop["store"]
+                              mut as map: sp_pop = was3StackPop(st); st = sp_pop["store"]
+                              mut as map: dp_pop = was3StackPop(st); st = dp_pop["store"]
+                              mut as int64: d_off = was3ValInt(dp_pop["val"]) & 4294967295
+                              mut as int64: s_off = was3ValInt(sp_pop["val"]) & 4294967295
+                              mut as int64: cnt = was3ValInt(np_pop["val"]) & 4294967295
+                              mut as int64: dt_idx = (a1 as int64) + 1
+                              mut as int64: st_idx = (a2 as int64) + 1
+                              mut as list of data: tbls = st["tables"]
+                              mut as map: dtb = tbls[dt_idx]
+                              mut as map: stb = tbls[st_idx]
+                              mut as list of data: dels = dtb["elems"]
+                              mut as list of data: sels = stb["elems"]
+                              route {
+                                    (d_off + cnt) > stdCollectionLength(dels) or (s_off + cnt) > stdCollectionLength(sels) ==> {
+                                          ctl = "trap"; trap_msg = "out of bounds table access"
+                                    }
+                                    dt_idx == st_idx and d_off > s_off ==> {
+                                          mut as int64: k = cnt - 1
+                                          infinite { route { k < 0 ==> { break } _ ==> { dels[d_off + k + 1] = dels[s_off + k + 1]; k = k - 1 } } }
+                                          dtb["elems"] = dels; tbls[dt_idx] = dtb; st["tables"] = tbls
+                                    }
+                                    _ ==> {
+                                          mut as int64: k = 0
+                                          infinite {
+                                                route {
+                                                      k >= cnt ==> { break }
+                                                      _ ==> {
+                                                            mut as data: vcopy = sels[s_off + k + 1]
+                                                            dels[d_off + k + 1] = vcopy
+                                                            k = k + 1
+                                                      }
+                                                }
+                                          }
+                                          dtb["elems"] = dels; tbls[dt_idx] = dtb; st["tables"] = tbls
+                                    }
+                              }
+                        }
+                        op_nm == "table.init" ==> {
+                              mut as map: np_pop = was3StackPop(st); st = np_pop["store"]
+                              mut as map: sp_pop = was3StackPop(st); st = sp_pop["store"]
+                              mut as map: dp_pop = was3StackPop(st); st = dp_pop["store"]
+                              mut as int64: d_off = was3ValInt(dp_pop["val"]) & 4294967295
+                              mut as int64: s_off = was3ValInt(sp_pop["val"]) & 4294967295
+                              mut as int64: cnt = was3ValInt(np_pop["val"]) & 4294967295
+                              mut as int64: el_idx = (a1 as int64) + 1
+                              mut as int64: tb_idx = (a2 as int64) + 1
+                              mut as list of data: esegs = st["elem_segs"]
+                              mut as list of data: seg = esegs[el_idx]
+                              mut as list of data: tbls = st["tables"]
+                              mut as map: tb = tbls[tb_idx]
+                              mut as list of data: tels = tb["elems"]
+                              route {
+                                    (s_off + cnt) > stdCollectionLength(seg) or (d_off + cnt) > stdCollectionLength(tels) ==> {
+                                          ctl = "trap"; trap_msg = "out of bounds table access"
+                                    }
+                                    _ ==> {
+                                          mut as int64: k = 0
+                                          infinite { route { k >= cnt ==> { break } _ ==> { tels[d_off + k + 1] = seg[s_off + k + 1]; k = k + 1 } } }
+                                          tb["elems"] = tels; tbls[tb_idx] = tb; st["tables"] = tbls
+                                    }
+                              }
+                        }
+                        op_nm == "elem.drop" ==> {
+                              mut as list of data: esegs = st["elem_segs"]
+                              esegs[(a1 as int64) + 1] = []
+                              st["elem_segs"] = esegs
+                        }
+                        #L Bulk Memory Operations (memory.init, data.drop, memory.copy, memory.fill)
+                        op_nm == "memory.init" ==> {
+                              mut as map: np_v = was3StackPopVal(st)
+                              mut as map: sp_v = was3StackPopVal(st)
+                              mut as map: dp_v = was3StackPopVal(st)
+                              mut as int64: d_off = was3ValInt(dp_v) & 4294967295
+                              mut as int64: s_off = was3ValInt(sp_v) & 4294967295
+                              mut as int64: cnt = was3ValInt(np_v) & 4294967295
+                              mut as list of data: dsegs = st["data_segs"]
+                              mut as list of data: dbytes = dsegs[(a1 as int64) + 1]
+                              mut as list of data: mems = st["memories"]
+                              mut as map: mem0 = mems[1]
+                              route {
+                                    (s_off + cnt) > stdCollectionLength(dbytes) or not was3MemCheckBounds(mem0, d_off, cnt) ==> {
+                                          ctl = "trap"; trap_msg = "out of bounds memory access"
+                                    }
+                                    _ ==> {
+                                          mem0 = was1BulkMemInit(mem0, d_off, dbytes, s_off, cnt)
+                                          mems[1] = mem0; st["memories"] = mems
+                                    }
+                              }
+                        }
+                        op_nm == "data.drop" ==> {
+                              mut as list of data: dsegs = st["data_segs"]
+                              dsegs[(a1 as int64) + 1] = []
+                              st["data_segs"] = dsegs
+                        }
+                        op_nm == "memory.copy" ==> {
+                              mut as map: np_v = was3StackPopVal(st)
+                              mut as map: sp_v = was3StackPopVal(st)
+                              mut as map: dp_v = was3StackPopVal(st)
+                              mut as int64: d_off = was3ValInt(dp_v) & 4294967295
+                              mut as int64: s_off = was3ValInt(sp_v) & 4294967295
+                              mut as int64: cnt = was3ValInt(np_v) & 4294967295
+                              mut as list of data: mems = st["memories"]
+                              mut as map: mem0 = mems[1]
+                              route {
+                                    not was3MemCheckBounds(mem0, d_off, cnt) or not was3MemCheckBounds(mem0, s_off, cnt) ==> {
+                                          ctl = "trap"; trap_msg = "out of bounds memory access"
+                                    }
+                                    _ ==> {
+                                          mem0 = was1BulkMemCopy(mem0, s_off, mem0, d_off, cnt, true)
+                                          mems[1] = mem0; st["memories"] = mems
+                                    }
+                              }
+                        }
+                        op_nm == "memory.fill" ==> {
+                              mut as map: np_v = was3StackPopVal(st)
+                              mut as map: vp_v = was3StackPopVal(st)
+                              mut as map: dp_v = was3StackPopVal(st)
+                              mut as int64: d_off = was3ValInt(dp_v) & 4294967295
+                              mut as int64: bval = was3ValInt(vp_v) & 255
+                              mut as int64: cnt = was3ValInt(np_v) & 4294967295
+                              mut as list of data: mems = st["memories"]
+                              mut as map: mem0 = mems[1]
+                              route {
+                                    not was3MemCheckBounds(mem0, d_off, cnt) ==> { ctl = "trap"; trap_msg = "out of bounds memory access" }
+                                    _ ==> {
+                                          mem0 = was1BulkMemFill(mem0, d_off, bval, cnt)
+                                          mems[1] = mem0; st["memories"] = mems
+                                    }
+                              }
+                        }
+                        op_nm == "memory.size" ==> {
+                              mut as list of data: mems = st["memories"]
+                              mut as map: mem0 = mems[1]
+                              st = was3StackPush(st, was3ValI32(mem0["pages"] as int64))
+                        }
+                        op_nm == "memory.grow" ==> {
+                              mut as map: dp_v = was3StackPopVal(st)
+                              mut as int64: delta = was3ValInt(dp_v) & 4294967295
+                              mut as list of data: mems = st["memories"]
+                              mut as map: mem0 = mems[1]
+                              mut as int64: old_p = mem0["pages"] as int64
+                              mut as int64: max_p = mem0["max"] as int64
+                              mut as int64: new_p = old_p + delta
+                              route {
+                                    new_p <= 65536 and (max_p < 0 or new_p <= max_p) ==> {
+                                          mem0["pages"] = new_p
+                                          mems[1] = mem0
+                                          st["memories"] = mems
+                                          st = was3StackPush(st, was3ValI32(old_p))
+                                    }
+                                    _ ==> { st = was3StackPush(st, was3ValI32(-1)) }
+                              }
+                        }
+                        #L Loads & Stores Escalares (32-bit Mem0)
+                        (stdCollectionLength(op_nm) >= 8) and (op_nm[1..4] == "i32." or op_nm[1..4] == "i64." or op_nm[1..4] == "f32." or op_nm[1..4] == "f64.") and op_nm[5..8] == "load" ==> {
+                              mut as map: ap_v = was3StackPopVal(st)
+                              mut as list of data: mems = st["memories"]
+                              mut as map: mem0 = mems[1]
+                              mut as int64: eff = (was3ValInt(ap_v) & 4294967295) + ((a2 as int64) & 4294967295)
+                              mut as int64: w = 1 << was2ScalarMemMaxAlignLog2(op_nm)
+                              route {
+                                    not was3MemCheckBounds(mem0, eff, w) ==> { ctl = "trap"; trap_msg = "out of bounds memory access" }
+                                    op_nm == "i32.load" ==> { st = was3StackPush(st, was3ValI32(was3MemReadI32(mem0, eff))) }
+                                    op_nm == "i64.load" ==> { st = was3StackPush(st, was3ValI64(was3MemReadI64(mem0, eff))) }
+                                    op_nm == "f32.load" ==> { st = was3StackPush(st, was3ValF32Bits(was3MemReadI32(mem0, eff))) }
+                                    op_nm == "f64.load" ==> { st = was3StackPush(st, was3ValF64Bits(was3MemReadI64(mem0, eff))) }
+                                    op_nm == "i32.load8_s" ==> { st = was3StackPush(st, was3ValI32(was2WrapI8(was3MemReadByte(mem0, eff)))) }
+                                    op_nm == "i32.load8_u" ==> { st = was3StackPush(st, was3ValI32(was3MemReadByte(mem0, eff))) }
+                                    op_nm == "i32.load16_s" ==> { st = was3StackPush(st, was3ValI32(was2WrapI16(was3MemReadByte(mem0, eff) | (was3MemReadByte(mem0, eff + 1) << 8)))) }
+                                    op_nm == "i32.load16_u" ==> { st = was3StackPush(st, was3ValI32(was3MemReadByte(mem0, eff) | (was3MemReadByte(mem0, eff + 1) << 8))) }
+                                    op_nm == "i64.load8_s" ==> { st = was3StackPush(st, was3ValI64(was2WrapI8(was3MemReadByte(mem0, eff)))) }
+                                    op_nm == "i64.load8_u" ==> { st = was3StackPush(st, was3ValI64(was3MemReadByte(mem0, eff))) }
+                                    op_nm == "i64.load16_s" ==> { st = was3StackPush(st, was3ValI64(was2WrapI16(was3MemReadByte(mem0, eff) | (was3MemReadByte(mem0, eff + 1) << 8)))) }
+                                    op_nm == "i64.load16_u" ==> { st = was3StackPush(st, was3ValI64(was3MemReadByte(mem0, eff) | (was3MemReadByte(mem0, eff + 1) << 8))) }
+                                    op_nm == "i64.load32_s" ==> { st = was3StackPush(st, was3ValI64(was3MemReadI32(mem0, eff))) }
+                                    _ ==> { st = was3StackPush(st, was3ValI64(was3MemReadI32(mem0, eff) & 4294967295)) }
+                              }
+                        }
+                        (stdCollectionLength(op_nm) >= 9) and (op_nm[1..4] == "i32." or op_nm[1..4] == "i64." or op_nm[1..4] == "f32." or op_nm[1..4] == "f64.") and op_nm[5..9] == "store" ==> {
+                              mut as map: vp_v = was3StackPopVal(st)
+                              mut as map: ap_v = was3StackPopVal(st)
+                              mut as list of data: mems = st["memories"]
+                              mut as map: mem0 = mems[1]
+                              mut as int64: eff = (was3ValInt(ap_v) & 4294967295) + ((a2 as int64) & 4294967295)
+                              mut as int64: w = 1 << was2ScalarMemMaxAlignLog2(op_nm)
+                              route {
+                                    not was3MemCheckBounds(mem0, eff, w) ==> { ctl = "trap"; trap_msg = "out of bounds memory access" }
+                                    _ ==> {
+                                          mut as int64: iv = was3ValInt(vp_v)
+                                          route {
+                                                op_nm == "i32.store" or op_nm == "i64.store32" ==> { mem0 = was3MemWriteI32(mem0, eff, iv) }
+                                                op_nm == "i64.store" ==> { mem0 = was3MemWriteI64(mem0, eff, iv) }
+                                                op_nm == "f32.store" ==> { mem0 = was3MemWriteI32(mem0, eff, was3ValBits(vp_v)) }
+                                                op_nm == "f64.store" ==> { mem0 = was3MemWriteI64(mem0, eff, was3ValBits(vp_v)) }
+                                                op_nm == "i32.store16" or op_nm == "i64.store16" ==> {
+                                                      mem0 = was3MemWriteByte(mem0, eff, iv & 255)
+                                                      mem0 = was3MemWriteByte(mem0, eff + 1, (iv >>> 8) & 255)
+                                                }
+                                                _ ==> { mem0 = was3MemWriteByte(mem0, eff, iv & 255) }
+                                          }
+                                          mems[1] = mem0; st["memories"] = mems
+                                    }
+                              }
+                        }
+                        #L Constantes Escalares
+                        op_nm == "i32.const" ==> { st = was3StackPush(st, was3ValI32(was3ParseInt("" + a1))) }
+                        op_nm == "i64.const" ==> { st = was3StackPush(st, was3ValI64(was3ParseInt("" + a1))) }
+                        op_nm == "f32.const" ==> {
+                              route { stdMapContainsKey(ins, "bits") ==> { st = was3StackPush(st, was3ValF32Bits(ins["bits"] as int64)) } _ ==> { st = was3StackPush(st, was3ValF32(was2RoundF32(a1 as float64))) } }
+                        }
+                        op_nm == "f64.const" ==> {
+                              route { stdMapContainsKey(ins, "bits") ==> { st = was3StackPush(st, was3ValF64Bits(ins["bits"] as int64)) } _ ==> { st = was3StackPush(st, was3ValF64(a1 as float64)) } }
+                        }
+                        #L Sign-Extension Wasm 2.0 (0xC0..0xC4)
+                        op_nm == "i32.extend8_s" ==> { mut as map: p1 = was3StackPop(st); st = p1["store"]; st = was3StackPush(st, was3ValI32(was2WrapI8(was3ValInt(p1["val"])))) }
+                        op_nm == "i32.extend16_s" ==> { mut as map: p1 = was3StackPop(st); st = p1["store"]; st = was3StackPush(st, was3ValI32(was2WrapI16(was3ValInt(p1["val"])))) }
+                        op_nm == "i64.extend8_s" ==> { mut as map: p1 = was3StackPop(st); st = p1["store"]; st = was3StackPush(st, was3ValI64(was2WrapI8(was3ValInt(p1["val"])))) }
+                        op_nm == "i64.extend16_s" ==> { mut as map: p1 = was3StackPop(st); st = p1["store"]; st = was3StackPush(st, was3ValI64(was2WrapI16(was3ValInt(p1["val"])))) }
+                        op_nm == "i64.extend32_s" ==> { mut as map: p1 = was3StackPop(st); st = p1["store"]; st = was3StackPush(st, was3ValI64(was2WrapI32(was3ValInt(p1["val"])))) }
+                        #L Non-Trapping Float-to-Int Saturating Conversions Wasm 2.0 (0xFC 0..7)
+                        op_nm == "i32.trunc_sat_f32_s" ==> { mut as map: p1 = was3StackPop(st); st = p1["store"]; st = was3StackPush(st, was3ValI32(was2TruncSatF64ToI32S(was3BitsToF32Direct(was3ValBits(p1["val"]))))) }
+                        op_nm == "i32.trunc_sat_f64_s" ==> { mut as map: p1 = was3StackPop(st); st = p1["store"]; st = was3StackPush(st, was3ValI32(was2TruncSatF64ToI32S(was3BitsToF64Direct(was3ValBits(p1["val"]))))) }
+                        op_nm == "i32.trunc_sat_f32_u" ==> { mut as map: p1 = was3StackPop(st); st = p1["store"]; st = was3StackPush(st, was3ValI32(was2TruncSatF64ToI32U(was3BitsToF32Direct(was3ValBits(p1["val"]))))) }
+                        op_nm == "i32.trunc_sat_f64_u" ==> { mut as map: p1 = was3StackPop(st); st = p1["store"]; st = was3StackPush(st, was3ValI32(was2TruncSatF64ToI32U(was3BitsToF64Direct(was3ValBits(p1["val"]))))) }
+                        op_nm == "i64.trunc_sat_f32_s" ==> { mut as map: p1 = was3StackPop(st); st = p1["store"]; st = was3StackPush(st, was3ValI64(was2TruncSatF64ToI64S(was3BitsToF32Direct(was3ValBits(p1["val"]))))) }
+                        op_nm == "i64.trunc_sat_f64_s" ==> { mut as map: p1 = was3StackPop(st); st = p1["store"]; st = was3StackPush(st, was3ValI64(was2TruncSatF64ToI64S(was3BitsToF64Direct(was3ValBits(p1["val"]))))) }
+                        op_nm == "i64.trunc_sat_f32_u" ==> { mut as map: p1 = was3StackPop(st); st = p1["store"]; st = was3StackPush(st, was3ValI64(was2TruncSatF64ToI64U(was3BitsToF32Direct(was3ValBits(p1["val"]))))) }
+                        op_nm == "i64.trunc_sat_f64_u" ==> { mut as map: p1 = was3StackPop(st); st = p1["store"]; st = was3StackPush(st, was3ValI64(was2TruncSatF64ToI64U(was3BitsToF64Direct(was3ValBits(p1["val"]))))) }
+                        #L Escalares i32 / i64 / f32 / f64
+                        op_nm == "i32.eqz" ==> { mut as map: p1 = was3StackPop(st); st = p1["store"]; route { was2WrapI32(was3ValInt(p1["val"])) == 0 ==> { st = was3StackPush(st, was3ValI32(1)) } _ ==> { st = was3StackPush(st, was3ValI32(0)) } } }
+                        op_nm == "i64.eqz" ==> { mut as map: p1 = was3StackPop(st); st = p1["store"]; route { was3ValInt(p1["val"]) == 0 ==> { st = was3StackPush(st, was3ValI32(1)) } _ ==> { st = was3StackPush(st, was3ValI32(0)) } } }
+                        op_nm == "i32.wrap_i64" ==> { mut as map: p1 = was3StackPop(st); st = p1["store"]; st = was3StackPush(st, was3ValI32(was3ValInt(p1["val"]))) }
+                        op_nm == "i64.extend_i32_s" ==> { mut as map: p1 = was3StackPop(st); st = p1["store"]; st = was3StackPush(st, was3ValI64(was2WrapI32(was3ValInt(p1["val"])))) }
+                        op_nm == "i64.extend_i32_u" ==> { mut as map: p1 = was3StackPop(st); st = p1["store"]; st = was3StackPush(st, was3ValI64(was3ValInt(p1["val"]) & 4294967295)) }
+                        op_nm == "f64.convert_i32_s" ==> { mut as map: p1 = was3StackPop(st); st = p1["store"]; st = was3StackPush(st, was3ValF64Bits(was3I64ToF64Bits(was2WrapI32(was3ValInt(p1["val"])), false))) }
+                        op_nm == "f64.convert_i32_u" ==> { mut as map: p1 = was3StackPop(st); st = p1["store"]; st = was3StackPush(st, was3ValF64Bits(was3I64ToF64Bits(was3ValInt(p1["val"]) & 4294967295, true))) }
+                        op_nm == "f64.convert_i64_s" ==> { mut as map: p1 = was3StackPop(st); st = p1["store"]; st = was3StackPush(st, was3ValF64Bits(was3I64ToF64Bits(was3ValInt(p1["val"]), false))) }
+                        op_nm == "f64.convert_i64_u" ==> { mut as map: p1 = was3StackPop(st); st = p1["store"]; st = was3StackPush(st, was3ValF64Bits(was3I64ToF64Bits(was3ValInt(p1["val"]), true))) }
+                        op_nm == "f32.convert_i32_s" ==> { mut as map: p1 = was3StackPop(st); st = p1["store"]; st = was3StackPush(st, was3ValF32Bits(was3I64ToF32Bits(was2WrapI32(was3ValInt(p1["val"])), false))) }
+                        op_nm == "f32.convert_i32_u" ==> { mut as map: p1 = was3StackPop(st); st = p1["store"]; st = was3StackPush(st, was3ValF32Bits(was3I64ToF32Bits(was3ValInt(p1["val"]) & 4294967295, true))) }
+                        op_nm == "f32.convert_i64_s" ==> { mut as map: p1 = was3StackPop(st); st = p1["store"]; st = was3StackPush(st, was3ValF32Bits(was3I64ToF32Bits(was3ValInt(p1["val"]), false))) }
+                        op_nm == "f32.convert_i64_u" ==> { mut as map: p1 = was3StackPop(st); st = p1["store"]; st = was3StackPush(st, was3ValF32Bits(was3I64ToF32Bits(was3ValInt(p1["val"]), true))) }
+                        op_nm == "f32.demote_f64" ==> { mut as map: p1 = was3StackPop(st); st = p1["store"]; st = was3StackPush(st, was3ValF32Bits(was3F64BitsToF32Bits(was3ValBits(p1["val"])))) }
+                        op_nm == "f64.promote_f32" ==> { mut as map: p1 = was3StackPop(st); st = p1["store"]; st = was3StackPush(st, was3ValF64Bits(was3F32BitsToF64Bits(was3ValBits(p1["val"])))) }
+                        op_nm == "i32.reinterpret_f32" ==> { mut as map: p1 = was3StackPop(st); st = p1["store"]; st = was3StackPush(st, was3ValI32(was2WrapI32(was3ValBits(p1["val"])))) }
+                        op_nm == "i64.reinterpret_f64" ==> { mut as map: p1 = was3StackPop(st); st = p1["store"]; st = was3StackPush(st, was3ValI64(was3ValBits(p1["val"]))) }
+                        op_nm == "f32.reinterpret_i32" ==> { mut as map: p1 = was3StackPop(st); st = p1["store"]; st = was3StackPush(st, was3ValF32Bits(was3ValInt(p1["val"]))) }
+                        op_nm == "f64.reinterpret_i64" ==> { mut as map: p1 = was3StackPop(st); st = p1["store"]; st = was3StackPush(st, was3ValF64Bits(was3ValInt(p1["val"]))) }
+                        op_nm == "i32.trunc_f64_s" or op_nm == "i32.trunc_f32_s" ==> {
+                              mut as map: p1 = was3StackPop(st); st = p1["store"]
+                              mut as float64: fx = 0.0
+                              route { op_nm == "i32.trunc_f32_s" ==> { fx = was3BitsToF32Direct(was3ValBits(p1["val"])) } _ ==> { fx = was3BitsToF64Direct(was3ValBits(p1["val"])) } }
+                              route {
+                                    not (fx == fx) ==> { ctl = "trap"; trap_msg = "invalid conversion to integer" }
+                                    _ ==> {
+                                          mut as float64: tf = was2FloatTrunc(fx)
+                                          route { tf >= 2147483648.0 or tf < -2147483648.0 ==> { ctl = "trap"; trap_msg = "integer overflow" } _ ==> { st = was3StackPush(st, was3ValI32(tf as int64)) } }
+                                    }
+                              }
+                        }
+                        op_nm == "i32.trunc_f64_u" or op_nm == "i32.trunc_f32_u" ==> {
+                              mut as map: p1 = was3StackPop(st); st = p1["store"]
+                              mut as float64: fx = 0.0
+                              route { op_nm == "i32.trunc_f32_u" ==> { fx = was3BitsToF32Direct(was3ValBits(p1["val"])) } _ ==> { fx = was3BitsToF64Direct(was3ValBits(p1["val"])) } }
+                              route {
+                                    not (fx == fx) ==> { ctl = "trap"; trap_msg = "invalid conversion to integer" }
+                                    _ ==> {
+                                          mut as float64: tf = was2FloatTrunc(fx)
+                                          route { tf >= 4294967296.0 or tf < 0.0 ==> { ctl = "trap"; trap_msg = "integer overflow" } _ ==> { st = was3StackPush(st, was3ValI32(was2WrapI32(tf as int64))) } }
+                                    }
+                              }
+                        }
+                        op_nm == "i64.trunc_f64_s" or op_nm == "i64.trunc_f32_s" ==> {
+                              mut as map: p1 = was3StackPop(st); st = p1["store"]
+                              mut as float64: fx = 0.0
+                              route { op_nm == "i64.trunc_f32_s" ==> { fx = was3BitsToF32Direct(was3ValBits(p1["val"])) } _ ==> { fx = was3BitsToF64Direct(was3ValBits(p1["val"])) } }
+                              route {
+                                    not (fx == fx) ==> { ctl = "trap"; trap_msg = "invalid conversion to integer" }
+                                    _ ==> {
+                                          mut as float64: tf = was2FloatTrunc(fx)
+                                          route {
+                                                tf >= 9223372036854775808.0 or tf < -9223372036854775808.0 ==> { ctl = "trap"; trap_msg = "integer overflow" }
+                                                tf <= -9223372036854775808.0 ==> { st = was3StackPush(st, was3ValI64((-9223372036854775807) - 1)) }
+                                                _ ==> { st = was3StackPush(st, was3ValI64(tf as int64)) }
+                                          }
+                                    }
+                              }
+                        }
+                        op_nm == "i64.trunc_f64_u" or op_nm == "i64.trunc_f32_u" ==> {
+                              mut as map: p1 = was3StackPop(st); st = p1["store"]
+                              mut as float64: fx = 0.0
+                              route { op_nm == "i64.trunc_f32_u" ==> { fx = was3BitsToF32Direct(was3ValBits(p1["val"])) } _ ==> { fx = was3BitsToF64Direct(was3ValBits(p1["val"])) } }
+                              route {
+                                    not (fx == fx) ==> { ctl = "trap"; trap_msg = "invalid conversion to integer" }
+                                    _ ==> {
+                                          mut as float64: tf = was2FloatTrunc(fx)
+                                          route {
+                                                tf >= 18446744073709551616.0 or tf < 0.0 ==> { ctl = "trap"; trap_msg = "integer overflow" }
+                                                tf >= 9223372036854775808.0 ==> {
+                                                      mut as int64: hi = (tf - 9223372036854775808.0) as int64
+                                                      st = was3StackPush(st, was3ValI64(hi | ((-9223372036854775807) - 1)))
+                                                }
+                                                _ ==> { st = was3StackPush(st, was3ValI64(tf as int64)) }
+                                          }
+                                    }
+                              }
+                        }
+                        op_nm == "f64.abs" or op_nm == "f64.neg" or op_nm == "f64.ceil" or op_nm == "f64.floor" or op_nm == "f64.trunc" or op_nm == "f64.nearest" or op_nm == "f64.sqrt" ==> {
+                              mut as map: p1 = was3StackPop(st); st = p1["store"]
+                              mut as int64: bx = was3ValBits(p1["val"])
+                              mut as string: fsub = op_nm[5..stdCollectionLength(op_nm)]
+                              st = was3StackPush(st, was3ValF64Bits(was3FloatUnOpBits(fsub, bx, false)))
+                        }
+                        op_nm == "f32.abs" or op_nm == "f32.neg" or op_nm == "f32.ceil" or op_nm == "f32.floor" or op_nm == "f32.trunc" or op_nm == "f32.nearest" or op_nm == "f32.sqrt" ==> {
+                              mut as map: p1 = was3StackPop(st); st = p1["store"]
+                              mut as int64: bx = was3ValBits(p1["val"]) & 4294967295
+                              mut as string: fsub = op_nm[5..stdCollectionLength(op_nm)]
+                              st = was3StackPush(st, was3ValF32Bits(was3FloatUnOpBits(fsub, bx, true)))
+                        }
+                        op_nm == "i32.clz" or op_nm == "i32.ctz" or op_nm == "i32.popcnt" ==> {
+                              mut as map: p1 = was3StackPop(st); st = p1["store"]
+                              mut as int64: u = was3ValInt(p1["val"]) & 4294967295
+                              mut as int64: r = 0
+                              route {
+                                    op_nm == "i32.clz" ==> {
+                                          route { u == 0 ==> { r = 32 } _ ==> { mut as int64: b = 31; infinite { route { ((u >>> b) & 1) != 0 ==> { break } _ ==> { r = r + 1; b = b - 1 } } } } }
+                                    }
+                                    op_nm == "i32.ctz" ==> {
+                                          route { u == 0 ==> { r = 32 } _ ==> { infinite { route { (u & 1) != 0 ==> { break } _ ==> { r = r + 1; u = u >>> 1 } } } } }
+                                    }
+                                    _ ==> {
+                                          infinite { route { u == 0 ==> { break } _ ==> { r = r + (u & 1); u = u >>> 1 } } }
+                                    }
+                              }
+                              st = was3StackPush(st, was3ValI32(r))
+                        }
+                        op_nm == "i64.clz" or op_nm == "i64.ctz" or op_nm == "i64.popcnt" ==> {
+                              mut as map: p1 = was3StackPop(st); st = p1["store"]
+                              mut as int64: u = was3ValInt(p1["val"])
+                              mut as int64: r = 0
+                              route {
+                                    op_nm == "i64.clz" ==> {
+                                          route { u == 0 ==> { r = 64 } _ ==> { mut as int64: b = 63; infinite { route { ((u >>> b) & 1) != 0 ==> { break } _ ==> { r = r + 1; b = b - 1 } } } } }
+                                    }
+                                    op_nm == "i64.ctz" ==> {
+                                          route { u == 0 ==> { r = 64 } _ ==> { infinite { route { (u & 1) != 0 ==> { break } _ ==> { r = r + 1; u = u >>> 1 } } } } }
+                                    }
+                                    _ ==> {
+                                          infinite { route { u == 0 ==> { break } _ ==> { r = r + (u & 1); u = u >>> 1 } } }
+                                    }
+                              }
+                              st = was3StackPush(st, was3ValI64(r))
+                        }
+                        _ ==> {
+                              mut as int64: fd_sub = was2SimdSubOpcode(op_nm)
+                              route {
+                                    fd_sub >= 0 ==> {
+                                          mut as map: sr = was2ExecSimdInstr(st, fd_sub, op_nm, a1, a2, a3)
+                                          st = sr["store"]
+                                          route { ("" + sr["ctl"]) != "normal" ==> { ctl = "" + sr["ctl"]; trap_msg = "" + sr["trap_msg"] } _ ==> {} }
+                                    }
+                                    _ ==> {
+                                          #L Binarias Escalares i32 / i64 / f32 / f64
+                                          mut as map: p2v = was3StackPopVal(st)
+                                          mut as map: p1v = was3StackPopVal(st)
+                                          route {
+                                                op_nm[1..4] == "i32." ==> {
+                                                      mut as int64: s1 = was2WrapI32(was3ValInt(p1v))
+                                                      mut as int64: s2 = was2WrapI32(was3ValInt(p2v))
+                                                      mut as int64: u1 = s1 & 4294967295
+                                                      mut as int64: u2 = s2 & 4294967295
+                                                      route {
+                                                            (op_nm == "i32.div_s" or op_nm == "i32.div_u" or op_nm == "i32.rem_s" or op_nm == "i32.rem_u") and s2 == 0 ==> { ctl = "trap"; trap_msg = "integer divide by zero" }
+                                                            op_nm == "i32.div_s" and s1 == -2147483648 and s2 == -1 ==> { ctl = "trap"; trap_msg = "integer overflow" }
+                                                            op_nm == "i32.eq" ==> { route { u1 == u2 ==> { st = was3StackPush(st, was3ValI32(1)) } _ ==> { st = was3StackPush(st, was3ValI32(0)) } } }
+                                                            op_nm == "i32.ne" ==> { route { u1 != u2 ==> { st = was3StackPush(st, was3ValI32(1)) } _ ==> { st = was3StackPush(st, was3ValI32(0)) } } }
+                                                            op_nm == "i32.lt_s" ==> { route { s1 < s2 ==> { st = was3StackPush(st, was3ValI32(1)) } _ ==> { st = was3StackPush(st, was3ValI32(0)) } } }
+                                                            op_nm == "i32.lt_u" ==> { route { u1 < u2 ==> { st = was3StackPush(st, was3ValI32(1)) } _ ==> { st = was3StackPush(st, was3ValI32(0)) } } }
+                                                            op_nm == "i32.gt_s" ==> { route { s1 > s2 ==> { st = was3StackPush(st, was3ValI32(1)) } _ ==> { st = was3StackPush(st, was3ValI32(0)) } } }
+                                                            op_nm == "i32.gt_u" ==> { route { u1 > u2 ==> { st = was3StackPush(st, was3ValI32(1)) } _ ==> { st = was3StackPush(st, was3ValI32(0)) } } }
+                                                            op_nm == "i32.le_s" ==> { route { s1 <= s2 ==> { st = was3StackPush(st, was3ValI32(1)) } _ ==> { st = was3StackPush(st, was3ValI32(0)) } } }
+                                                            op_nm == "i32.le_u" ==> { route { u1 <= u2 ==> { st = was3StackPush(st, was3ValI32(1)) } _ ==> { st = was3StackPush(st, was3ValI32(0)) } } }
+                                                            op_nm == "i32.ge_s" ==> { route { s1 >= s2 ==> { st = was3StackPush(st, was3ValI32(1)) } _ ==> { st = was3StackPush(st, was3ValI32(0)) } } }
+                                                            op_nm == "i32.ge_u" ==> { route { u1 >= u2 ==> { st = was3StackPush(st, was3ValI32(1)) } _ ==> { st = was3StackPush(st, was3ValI32(0)) } } }
+                                                            op_nm == "i32.add" ==> { st = was3StackPush(st, was3ValI32(s1 + s2)) }
+                                                            op_nm == "i32.sub" ==> { st = was3StackPush(st, was3ValI32(s1 - s2)) }
+                                                            op_nm == "i32.mul" ==> { st = was3StackPush(st, was3ValI32(s1 * s2)) }
+                                                            op_nm == "i32.div_s" ==> { st = was3StackPush(st, was3ValI32(was2WrapI32(was2DivS64(s1, s2)))) }
+                                                            op_nm == "i32.div_u" ==> { st = was3StackPush(st, was3ValI32(u1 /i u2)) }
+                                                            op_nm == "i32.rem_s" ==> { st = was3StackPush(st, was3ValI32(was2WrapI32(was2RemS64(s1, s2)))) }
+                                                            op_nm == "i32.rem_u" ==> { st = was3StackPush(st, was3ValI32(u1 % u2)) }
+                                                            op_nm == "i32.and" ==> { st = was3StackPush(st, was3ValI32(u1 & u2)) }
+                                                            op_nm == "i32.or" ==> { st = was3StackPush(st, was3ValI32(u1 | u2)) }
+                                                            op_nm == "i32.xor" ==> { st = was3StackPush(st, was3ValI32(u1 ^ u2)) }
+                                                            op_nm == "i32.shl" ==> { st = was3StackPush(st, was3ValI32(u1 << (u2 & 31))) }
+                                                            op_nm == "i32.shr_s" ==> { st = was3StackPush(st, was3ValI32(s1 >> (u2 & 31))) }
+                                                            op_nm == "i32.shr_u" ==> { st = was3StackPush(st, was3ValI32(u1 >>> (u2 & 31))) }
+                                                            op_nm == "i32.rotl" ==> { mut as int64: k = u2 & 31; route { k == 0 ==> { st = was3StackPush(st, was3ValI32(u1)) } _ ==> { st = was3StackPush(st, was3ValI32((u1 << k) | (u1 >>> (32 - k)))) } } }
+                                                            _ ==> { mut as int64: k = u2 & 31; route { k == 0 ==> { st = was3StackPush(st, was3ValI32(u1)) } _ ==> { st = was3StackPush(st, was3ValI32((u1 >>> k) | (u1 << (32 - k)))) } } }
+                                                      }
+                                                }
+                                                op_nm[1..4] == "i64." ==> {
+                                                      mut as int64: s1 = was3ValInt(p1v)
+                                                      mut as int64: s2 = was3ValInt(p2v)
+                                                      mut as int64: i64_min = (-9223372036854775807) - 1
+                                                      route {
+                                                            (op_nm == "i64.div_s" or op_nm == "i64.div_u" or op_nm == "i64.rem_s" or op_nm == "i64.rem_u") and s2 == 0 ==> { ctl = "trap"; trap_msg = "integer divide by zero" }
+                                                            op_nm == "i64.div_s" and s1 == i64_min and s2 == -1 ==> { ctl = "trap"; trap_msg = "integer overflow" }
+                                                            op_nm == "i64.rem_s" and s1 == i64_min and s2 == -1 ==> { st = was3StackPush(st, was3ValI64(0)) }
+                                                            op_nm == "i64.eq" ==> { route { s1 == s2 ==> { st = was3StackPush(st, was3ValI32(1)) } _ ==> { st = was3StackPush(st, was3ValI32(0)) } } }
+                                                            op_nm == "i64.ne" ==> { route { s1 != s2 ==> { st = was3StackPush(st, was3ValI32(1)) } _ ==> { st = was3StackPush(st, was3ValI32(0)) } } }
+                                                            op_nm == "i64.lt_s" ==> { route { s1 < s2 ==> { st = was3StackPush(st, was3ValI32(1)) } _ ==> { st = was3StackPush(st, was3ValI32(0)) } } }
+                                                            op_nm == "i64.lt_u" ==> { route { was2CmpU64(s1, s2) < 0 ==> { st = was3StackPush(st, was3ValI32(1)) } _ ==> { st = was3StackPush(st, was3ValI32(0)) } } }
+                                                            op_nm == "i64.gt_s" ==> { route { s1 > s2 ==> { st = was3StackPush(st, was3ValI32(1)) } _ ==> { st = was3StackPush(st, was3ValI32(0)) } } }
+                                                            op_nm == "i64.gt_u" ==> { route { was2CmpU64(s1, s2) > 0 ==> { st = was3StackPush(st, was3ValI32(1)) } _ ==> { st = was3StackPush(st, was3ValI32(0)) } } }
+                                                            op_nm == "i64.le_s" ==> { route { s1 <= s2 ==> { st = was3StackPush(st, was3ValI32(1)) } _ ==> { st = was3StackPush(st, was3ValI32(0)) } } }
+                                                            op_nm == "i64.le_u" ==> { route { was2CmpU64(s1, s2) <= 0 ==> { st = was3StackPush(st, was3ValI32(1)) } _ ==> { st = was3StackPush(st, was3ValI32(0)) } } }
+                                                            op_nm == "i64.ge_s" ==> { route { s1 >= s2 ==> { st = was3StackPush(st, was3ValI32(1)) } _ ==> { st = was3StackPush(st, was3ValI32(0)) } } }
+                                                            op_nm == "i64.ge_u" ==> { route { was2CmpU64(s1, s2) >= 0 ==> { st = was3StackPush(st, was3ValI32(1)) } _ ==> { st = was3StackPush(st, was3ValI32(0)) } } }
+                                                            op_nm == "i64.add" ==> { st = was3StackPush(st, was3ValI64(s1 + s2)) }
+                                                            op_nm == "i64.sub" ==> { st = was3StackPush(st, was3ValI64(s1 - s2)) }
+                                                            op_nm == "i64.mul" ==> { st = was3StackPush(st, was3ValI64(s1 * s2)) }
+                                                            op_nm == "i64.div_s" ==> { st = was3StackPush(st, was3ValI64(was2DivS64(s1, s2))) }
+                                                            op_nm == "i64.div_u" ==> { st = was3StackPush(st, was3ValI64(was2DivU64(s1, s2))) }
+                                                            op_nm == "i64.rem_s" ==> { st = was3StackPush(st, was3ValI64(was2RemS64(s1, s2))) }
+                                                            op_nm == "i64.rem_u" ==> { st = was3StackPush(st, was3ValI64(was2RemU64(s1, s2))) }
+                                                            op_nm == "i64.and" ==> { st = was3StackPush(st, was3ValI64(s1 & s2)) }
+                                                            op_nm == "i64.or" ==> { st = was3StackPush(st, was3ValI64(s1 | s2)) }
+                                                            op_nm == "i64.xor" ==> { st = was3StackPush(st, was3ValI64(s1 ^ s2)) }
+                                                            op_nm == "i64.shl" ==> { st = was3StackPush(st, was3ValI64(s1 << (s2 & 63))) }
+                                                            op_nm == "i64.shr_s" ==> { st = was3StackPush(st, was3ValI64(s1 >> (s2 & 63))) }
+                                                            op_nm == "i64.shr_u" ==> { st = was3StackPush(st, was3ValI64(s1 >>> (s2 & 63))) }
+                                                            op_nm == "i64.rotl" ==> { mut as int64: k = s2 & 63; route { k == 0 ==> { st = was3StackPush(st, was3ValI64(s1)) } _ ==> { st = was3StackPush(st, was3ValI64((s1 << k) | (s1 >>> (64 - k)))) } } }
+                                                            _ ==> { mut as int64: k = s2 & 63; route { k == 0 ==> { st = was3StackPush(st, was3ValI64(s1)) } _ ==> { st = was3StackPush(st, was3ValI64((s1 >>> k) | (s1 << (64 - k)))) } } }
+                                                      }
+                                                }
+                                                _ ==> {
+                                                      mut as bool: is32 = (op_nm[1..4] == "f32.")
+                                                      mut as int64: b1 = was3ValBits(p1v)
+                                                      mut as int64: b2 = was3ValBits(p2v)
+                                                      mut as string: sub = op_nm[5..stdCollectionLength(op_nm)]
+                                                      route {
+                                                            sub == "eq" or sub == "ne" or sub == "lt" or sub == "gt" or sub == "le" or sub == "ge" ==> {
+                                                                  st = was3StackPush(st, was3ValI32(was3FloatCmpBits(sub, b1, b2, is32)))
+                                                            }
+                                                            _ ==> {
+                                                                  mut as int64: rb = was3FloatBinOpBits(sub, b1, b2, is32)
+                                                                  route { is32 ==> { st = was3StackPush(st, was3ValF32Bits(rb)) } _ ==> { st = was3StackPush(st, was3ValF64Bits(rb)) } }
+                                                            }
+                                                      }
+                                                }
+                                          }
+                                    }
+                              }
+                        }
+                  }
+                  i = i + 1
+            }
+
+            mut as map: res = map{}
+            res["store"] = st
+            res["locals"] = locs
+            res["ctl"] = ctl
+            res["depth"] = br_depth
+            res["exit_code"] = exit_code
+            res["trap_msg"] = trap_msg
+            emit(nice, res, "ok")
+      }
+
+      op was2ExecFunc (as map: store, as int64: func_idx, as list of data: call_args) as map ==> {
+            mut as map: st = store
+            mut as int64: cur_depth = 0
+            mut as int64: max_depth = 512
+            route { stdMapContainsKey(st, "_call_depth") ==> { cur_depth = st["_call_depth"] as int64 } _ ==> {} }
+            route { stdMapContainsKey(st, "_max_call_depth") ==> { max_depth = st["_max_call_depth"] as int64 } _ ==> {} }
+            route {
+                  cur_depth >= max_depth ==> {
+                        mut as map: ex_out = map{}
+                        ex_out["store"] = st
+                        ex_out["ctl"] = "trap"
+                        ex_out["ret_vals"] = []
+                        ex_out["exit_code"] = 1
+                        ex_out["trap_msg"] = "call stack exhausted"
+                        emit(nice, ex_out, "ok")
+                  }
+                  _ ==> { st["_call_depth"] = cur_depth + 1 }
+            }
+            mut as list of data: all_fns = st["func_defs"]
+            mut as map: fdef = all_fns[func_idx + 1]
+            route {
+                  fdef["is_import"] == true ==> {
+                        mut as map: hres = map{}
+                        route {
+                              stdMapContainsKey(st, "ext_imports") and stdMapContainsKey(st["ext_imports"], ("" + fdef["module"]) + "." + ("" + fdef["field"])) ==> {
+                                    hres = was1InvokeHostImport(st, "" + fdef["module"], "" + fdef["field"], call_args)
+                              }
+                              _ ==> {
+                                    hres = was2InvokeHostImport(st, "" + fdef["module"], "" + fdef["field"], call_args)
+                              }
+                        }
+                        mut as map: hst2 = hres["store"]
+                        hst2["_call_depth"] = cur_depth
+                        hres["store"] = hst2
+                        emit(nice, hres, "ok")
+                  }
+                  _ ==> {
+                        mut as int64: entry_sp = st["sp"] as int64
+                        mut as list of data: locs = []
+                        mut as int64: ai = 1
+                        infinite { route { ai > stdCollectionLength(call_args) ==> { break } _ ==> { locs = stdListPushBack(locs, call_args[ai]); ai = ai + 1 } } }
+                        mut as list of data: def_locs = fdef["default_locals"]
+                        mut as int64: li = 1
+                        infinite { route { li > stdCollectionLength(def_locs) ==> { break } _ ==> { locs = stdListPushBack(locs, def_locs[li]); li = li + 1 } } }
+
+                        mut as map: r = was2ExecInstrSeq(st, fdef["instrs"], locs)
+                        st = r["store"]
+                        mut as string: rctl = "" + r["ctl"]
+                        mut as int64: nr = fdef["n_results"] as int64
+                        mut as list of data: rvs = []
+                        route {
+                              rctl == "normal" or rctl == "return" or rctl == "br" ==> {
+                                    mut as list of data: rev = []
+                                    mut as int64: k = 1
+                                    infinite {
+                                          route {
+                                                k > nr ==> { break }
+                                                _ ==> {
+                                                      mut as map: pk = was3StackPop(st); st = pk["store"]
+                                                      rev = stdListPushBack(rev, pk["val"])
+                                                      k = k + 1
+                                                }
+                                          }
+                                    }
+                                    k = nr
+                                    infinite { route { k < 1 ==> { break } _ ==> { rvs = stdListPushBack(rvs, rev[k]); k = k - 1 } } }
+                                    st["sp"] = entry_sp
+                                    rctl = "normal"
+                              }
+                              _ ==> {
+                                    st["sp"] = entry_sp
+                              }
+                        }
+                        st["_call_depth"] = cur_depth
+                        mut as map: out = map{}
+                        out["store"] = st
+                        out["ctl"] = rctl
+                        out["ret_vals"] = rvs
+                        out["exit_code"] = r["exit_code"]
+                        out["trap_msg"] = r["trap_msg"]
+                        emit(nice, out, "ok")
+                  }
+            }
+      }
+
+      op was2Instantiate (as map: mod, as map: options) as map ==> {
+            mut as map: vr = was2ValidateModule(mod)
+            mut as map: res = map{}
+            route {
+                  vr["valid"] != true ==> {
+                        mut as list of data: verrs = vr["errors"]
+                        res["success"] = false
+                        res["error"] = "WebAssembly 2.0 Validation Failed: " + ("" + verrs[1])
+                        emit(nice, res, "ok")
+                  }
+                  _ ==> {}
+            }
+
+            mut as map: st = map{}
+            st["module"] = mod
+            st["stack"] = []
+            st["sp"] = 0
+            st["output"] = ""
+            st["line_buf"] = ""
+            st["silent"] = (stdMapContainsKey(options, "silent") and options["silent"] == true)
+            st["has_stdin_buf"] = stdMapContainsKey(options, "stdin")
+            st["stdin_buf"] = ""
+            route { stdMapContainsKey(options, "stdin") ==> { st["stdin_buf"] = "" + options["stdin"] } _ ==> {} }
+            st["stdin_bytes"] = []
+            st["stdin_bytes_ready"] = false
+            st["stdin_pos"] = 1
+            st["stdin_eof"] = false
+            st["_call_depth"] = 0
+            mut as int64: max_cd = 512
+            route { stdMapContainsKey(options, "max_call_depth") ==> { max_cd = options["max_call_depth"] as int64 } _ ==> {} }
+            st["_max_call_depth"] = max_cd
+            mut as map: ext_imports = map{}
+            route { stdMapContainsKey(options, "imports") ==> { ext_imports = options["imports"] } _ ==> {} }
+            st["ext_imports"] = ext_imports
+
+            #L 1. Constroi tabela unificada de funcoes (imports + locais)
+            mut as list of data: ts = mod["types"]
+            mut as list of data: imps = mod["imports"]
+            mut as list of data: fdefs = []
+            mut as int64: ii = 1
+            infinite {
+                  route {
+                        ii > stdCollectionLength(imps) ==> { break }
+                        _ ==> {
+                              mut as map: im = imps[ii]
+                              route {
+                                    ("" + im["kind"]) == "func" ==> {
+                                          mut as map: idesc = im["desc"]
+                                          mut as int64: tidx = idesc["type_idx"] as int64
+                                          mut as map: ftd = ts[tidx + 1]
+                                          mut as list of data: fps = ftd["params"]
+                                          mut as list of data: frs = ftd["results"]
+                                          mut as map: fd = map{}
+                                          fd["is_import"] = true
+                                          fd["module"] = "" + im["module"]
+                                          fd["field"] = "" + im["field"]
+                                          fd["type_idx"] = tidx
+                                          fd["n_params"] = stdCollectionLength(fps)
+                                          fd["n_results"] = stdCollectionLength(frs)
+                                          fdefs = stdListPushBack(fdefs, fd)
+                                    }
+                                    _ ==> {}
+                              }
+                              ii = ii + 1
+                        }
+                  }
+            }
+            mut as list of data: fns = mod["funcs"]
+            mut as int64: fi = 1
+            infinite {
+                  route {
+                        fi > stdCollectionLength(fns) ==> { break }
+                        _ ==> {
+                              mut as map: fn = fns[fi]
+                              mut as int64: tidx = fn["type_idx"] as int64
+                              mut as map: ftd = ts[tidx + 1]
+                              mut as list of data: fps = ftd["params"]
+                              mut as list of data: frs = ftd["results"]
+                              mut as list of data: locs = fn["locals"]
+                              mut as list of data: dlocs = []
+                              mut as int64: lk = 1
+                              infinite {
+                                    route {
+                                          lk > stdCollectionLength(locs) ==> { break }
+                                          _ ==> {
+                                                mut as map: ld = locs[lk]
+                                                dlocs = stdListPushBack(dlocs, was2DefaultVal("" + ld["type"]))
+                                                lk = lk + 1
+                                          }
+                                    }
+                              }
+                              mut as map: fd = map{}
+                              fd["is_import"] = false
+                              fd["type_idx"] = tidx
+                              fd["n_params"] = stdCollectionLength(fps)
+                              fd["n_results"] = stdCollectionLength(frs)
+                              fd["default_locals"] = dlocs
+                              fd["instrs"] = fn["instrs"]
+                              fdefs = stdListPushBack(fdefs, fd)
+                              fi = fi + 1
+                        }
+                  }
+            }
+            st["func_defs"] = fdefs
+
+            #L 2. Inicializa Memoria 0 (importada + local, 32-bit)
+            mut as list of data: mem_insts = []
+            mut as int64: imi = 1
+            infinite {
+                  route {
+                        imi > stdCollectionLength(imps) ==> { break }
+                        _ ==> {
+                              mut as map: im = imps[imi]
+                              route {
+                                    ("" + im["kind"]) == "memory" ==> {
+                                          mut as string: ikey = ("" + im["module"]) + "." + ("" + im["field"])
+                                          mut as map: idesc = im["desc"]
+                                          route {
+                                                stdMapContainsKey(ext_imports, ikey) ==> {
+                                                      mem_insts = stdListPushBack(mem_insts, ext_imports[ikey])
+                                                }
+                                                _ ==> {
+                                                      mut as map: mi = map{}
+                                                      mi["is_64"] = false
+                                                      mi["pages"] = idesc["min"] as int64
+                                                      mi["max"] = idesc["max"] as int64
+                                                      mi["chunks"] = []
+                                                      mem_insts = stdListPushBack(mem_insts, mi)
+                                                }
+                                          }
+                                    }
+                                    _ ==> {}
+                              }
+                              imi = imi + 1
+                        }
+                  }
+            }
+            mut as list of data: mems = mod["memories"]
+            route {
+                  stdCollectionLength(mem_insts) == 0 and stdCollectionLength(mems) >= 1 ==> {
+                        mut as map: md = mems[1]
+                        mut as map: mi = map{}
+                        mi["is_64"] = false
+                        mi["pages"] = md["min"] as int64
+                        mi["max"] = md["max"] as int64
+                        mi["chunks"] = []
+                        mem_insts = stdListPushBack(mem_insts, mi)
+                  }
+                  _ ==> {}
+            }
+            st["memories"] = mem_insts
+
+            #L 3. Inicializa Multiplas Tabelas (importadas + locais, funcref / externref)
+            mut as list of data: tbl_insts = []
+            mut as int64: itbi = 1
+            infinite {
+                  route {
+                        itbi > stdCollectionLength(imps) ==> { break }
+                        _ ==> {
+                              mut as map: im = imps[itbi]
+                              route {
+                                    ("" + im["kind"]) == "table" ==> {
+                                          mut as string: ikey = ("" + im["module"]) + "." + ("" + im["field"])
+                                          mut as map: idesc = im["desc"]
+                                          route {
+                                                stdMapContainsKey(ext_imports, ikey) ==> {
+                                                      tbl_insts = stdListPushBack(tbl_insts, ext_imports[ikey])
+                                                }
+                                                _ ==> {
+                                                      mut as int64: mn = idesc["min"] as int64
+                                                      mut as int64: mx = idesc["max"] as int64
+                                                      route { ("" + im["module"]) == "spectest" and mn < 10 ==> { mn = 10; route { mx < 0 ==> { mx = 20 } _ ==> {} } } _ ==> {} }
+                                                      mut as string: rty = "funcref"
+                                                      route { stdMapContainsKey(idesc, "ref_type") ==> { rty = "" + idesc["ref_type"] } _ ==> {} }
+                                                      mut as map: dv = was2DefaultVal(rty)
+                                                      mut as list of data: els = []
+                                                      mut as int64: k = 1
+                                                      infinite { route { k > mn ==> { break } _ ==> { els = stdListPushBack(els, dv); k = k + 1 } } }
+                                                      mut as map: ti = map{}
+                                                      ti["ref_type"] = rty
+                                                      ti["max"] = mx
+                                                      ti["elems"] = els
+                                                      tbl_insts = stdListPushBack(tbl_insts, ti)
+                                                }
+                                          }
+                                    }
+                                    _ ==> {}
+                              }
+                              itbi = itbi + 1
+                        }
+                  }
+            }
+            mut as list of data: tbls = mod["tables"]
+            mut as int64: tbi = 1
+            infinite {
+                  route {
+                        tbi > stdCollectionLength(tbls) ==> { break }
+                        _ ==> {
+                              mut as map: td = tbls[tbi]
+                              mut as int64: mn = td["min"] as int64
+                              mut as map: dv = was2DefaultVal("" + td["ref_type"])
+                              mut as list of data: els = []
+                              mut as int64: k = 1
+                              infinite { route { k > mn ==> { break } _ ==> { els = stdListPushBack(els, dv); k = k + 1 } } }
+                              mut as map: ti = map{}
+                              ti["ref_type"] = "" + td["ref_type"]
+                              ti["max"] = td["max"] as int64
+                              ti["elems"] = els
+                              tbl_insts = stdListPushBack(tbl_insts, ti)
+                              tbi = tbi + 1
+                        }
+                  }
+            }
+            st["tables"] = tbl_insts
+
+            #L 4. Inicializa Globais (importadas + locais)
+            mut as list of data: g_insts = []
+            mut as int64: igi = 1
+            infinite {
+                  route {
+                        igi > stdCollectionLength(imps) ==> { break }
+                        _ ==> {
+                              mut as map: im = imps[igi]
+                              route {
+                                    ("" + im["kind"]) == "global" ==> {
+                                          mut as string: ikey = ("" + im["module"]) + "." + ("" + im["field"])
+                                          mut as map: idesc = im["desc"]
+                                          mut as string: gvt = "" + idesc["type"]
+                                          mut as map: gv = was2DefaultVal(gvt)
+                                          route {
+                                                stdMapContainsKey(ext_imports, ikey) ==> {
+                                                      gv = ext_imports[ikey]
+                                                }
+                                                ("" + im["module"]) == "spectest" ==> {
+                                                      route {
+                                                            gvt == "i32" ==> { gv = was3ValI32(666) }
+                                                            gvt == "i64" ==> { gv = was3ValI64(666) }
+                                                            gvt == "f32" ==> { gv = was3ValF32(was2RoundF32(666.6)) }
+                                                            gvt == "f64" ==> { gv = was3ValF64(666.6) }
+                                                            _ ==> {}
+                                                      }
+                                                }
+                                                _ ==> {}
+                                          }
+                                          g_insts = stdListPushBack(g_insts, gv)
+                                    }
+                                    _ ==> {}
+                              }
+                              igi = igi + 1
+                        }
+                  }
+            }
+            st["globals"] = g_insts
+            mut as list of data: globs = mod["globals"]
+            mut as int64: gi = 1
+            infinite {
+                  route {
+                        gi > stdCollectionLength(globs) ==> { break }
+                        _ ==> {
+                              mut as map: g = globs[gi]
+                              mut as map: er = was2EvalConstExpr(st, g["init_expr"])
+                              g_insts = stdListPushBack(g_insts, er["val"])
+                              st["globals"] = g_insts
+                              gi = gi + 1
+                        }
+                  }
+            }
+            st["globals"] = g_insts
+
+            #L 5. Inicializa Element Segments (ativos -> tabelas, passivos -> elem_segs, declarativos -> dropped)
+            mut as list of data: elem_segs = []
+            mut as list of data: els_ast = mod["elems"]
+            mut as int64: eli = 1
+            infinite {
+                  route {
+                        eli > stdCollectionLength(els_ast) ==> { break }
+                        _ ==> {
+                              mut as map: el = els_ast[eli]
+                              mut as list of data: vals = []
+                              mut as list of data: fidxs = el["func_indices"]
+                              mut as list of data: iexprs = el["init_exprs"]
+                              route {
+                                    stdCollectionLength(iexprs) > 0 ==> {
+                                          mut as int64: k = 1
+                                          infinite {
+                                                route {
+                                                      k > stdCollectionLength(iexprs) ==> { break }
+                                                      _ ==> {
+                                                            mut as map: vr2 = was2EvalConstExpr(st, iexprs[k])
+                                                            vals = stdListPushBack(vals, vr2["val"])
+                                                            k = k + 1
+                                                      }
+                                                }
+                                          }
+                                    }
+                                    _ ==> {
+                                          mut as int64: k = 1
+                                          infinite { route { k > stdCollectionLength(fidxs) ==> { break } _ ==> { vals = stdListPushBack(vals, was3ValFn(fidxs[k] as int64)); k = k + 1 } } }
+                                    }
+                              }
+                              mut as string: mode = "" + el["mode"]
+                              route {
+                                    mode == "active" ==> {
+                                          mut as map: off_r = was2EvalConstExpr(st, el["offset_expr"])
+                                          mut as int64: off_v = was3ValInt(off_r["val"]) & 4294967295
+                                          mut as int64: t_idx = (el["table_idx"] as int64) + 1
+                                          mut as list of data: cur_tbls = st["tables"]
+                                          mut as map: tb = cur_tbls[t_idx]
+                                          mut as list of data: tels = tb["elems"]
+                                          mut as int64: nv_el = stdCollectionLength(vals)
+                                          route {
+                                                off_v < 0 or (off_v + nv_el) > stdCollectionLength(tels) ==> {
+                                                      st["elem_segs"] = elem_segs
+                                                      res["success"] = false
+                                                      res["error"] = "WebAssembly 2.0 Trap: out of bounds table access"
+                                                      res["store"] = st
+                                                      emit(nice, res, "ok")
+                                                }
+                                                _ ==> {}
+                                          }
+                                          mut as int64: k = 0
+                                          infinite { route { k >= nv_el ==> { break } _ ==> { tels[off_v + k + 1] = vals[k + 1]; k = k + 1 } } }
+                                          tb["elems"] = tels
+                                          cur_tbls[t_idx] = tb
+                                          st["tables"] = cur_tbls
+                                          elem_segs = stdListPushBack(elem_segs, [])
+                                    }
+                                    mode == "passive" ==> {
+                                          elem_segs = stdListPushBack(elem_segs, vals)
+                                    }
+                                    _ ==> {
+                                          elem_segs = stdListPushBack(elem_segs, [])
+                                    }
+                              }
+                              eli = eli + 1
+                        }
+                  }
+            }
+            st["elem_segs"] = elem_segs
+
+            #L 6. Inicializa Data Segments (ativos -> mem 0, passivos -> data_segs)
+            mut as list of data: data_segs = []
+            mut as list of data: ds_ast = mod["datas"]
+            mut as int64: di = 1
+            infinite {
+                  route {
+                        di > stdCollectionLength(ds_ast) ==> { break }
+                        _ ==> {
+                              mut as map: d = ds_ast[di]
+                              mut as list of data: dbs = was3HexToBytes("" + d["hex"])
+                              route {
+                                    ("" + d["mode"]) == "active" ==> {
+                                          mut as map: off_r = was2EvalConstExpr(st, d["offset_expr"])
+                                          mut as int64: off_v = was3ValInt(off_r["val"]) & 4294967295
+                                          mut as list of data: cur_mems = st["memories"]
+                                          mut as map: mem0 = cur_mems[1]
+                                          mut as int64: nb_d = stdCollectionLength(dbs)
+                                          route {
+                                                not was3MemCheckBounds(mem0, off_v, nb_d) ==> {
+                                                      st["data_segs"] = data_segs
+                                                      res["success"] = false
+                                                      res["error"] = "WebAssembly 2.0 Trap: out of bounds memory access"
+                                                      res["store"] = st
+                                                      emit(nice, res, "ok")
+                                                }
+                                                _ ==> {}
+                                          }
+                                          mut as int64: k = 0
+                                          infinite { route { k >= nb_d ==> { break } _ ==> { mem0 = was3MemWriteByte(mem0, off_v + k, dbs[k + 1] as int64); k = k + 1 } } }
+                                          cur_mems[1] = mem0
+                                          st["memories"] = cur_mems
+                                          data_segs = stdListPushBack(data_segs, [])
+                                    }
+                                    _ ==> {
+                                          data_segs = stdListPushBack(data_segs, dbs)
+                                    }
+                              }
+                              di = di + 1
+                        }
+                  }
+            }
+            st["data_segs"] = data_segs
+
+            route {
+                  (mod["start_func"] as int64) >= 0 ==> {
+                        mut as map: sr = was2ExecFunc(st, mod["start_func"] as int64, [])
+                        st = sr["store"]
+                        route {
+                              ("" + sr["ctl"]) != "normal" ==> {
+                                    res["success"] = false
+                                    res["error"] = "WebAssembly 2.0 Trap: " + ("" + sr["trap_msg"])
+                                    res["store"] = st
+                                    emit(nice, res, "ok")
+                              }
+                              _ ==> {}
+                        }
+                  }
+                  _ ==> {}
+            }
+
+            res["success"] = true
+            res["store"] = st
+            emit(nice, res, "ok")
+      }
+
+      op was2CallExport (as map: inst_store, as string: export_nm, as list of data: call_args) as map ==> {
+            mut as map: st = inst_store
+            route { stdMapContainsKey(st, "store") ==> { st = st["store"] } _ ==> {} }
+            mut as map: mod = st["module"]
+            mut as list of data: exps = mod["exports"]
+            mut as int64: f_idx = -1
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > stdCollectionLength(exps) ==> { break }
+                        _ ==> {
+                              mut as map: ex = exps[i]
+                              route { ("" + ex["name"]) == export_nm and ("" + ex["kind"]) == "func" ==> { f_idx = ex["idx"] as int64; break } _ ==> {} }
+                              i = i + 1
+                        }
+                  }
+            }
+            mut as map: res = map{}
+            route {
+                  f_idx < 0 ==> {
+                        res["success"] = false
+                        res["error"] = "Exported function not found: " + export_nm
+                        res["store"] = st
+                        emit(nice, res, "ok")
+                  }
+                  _ ==> {
+                        mut as map: cr = was2ExecFunc(st, f_idx, call_args)
+                        st = cr["store"]
+                        route {
+                              st["silent"] != true and ("" + st["line_buf"]) != "" ==> {
+                                    print("" + st["line_buf"])
+                                    st["line_buf"] = ""
+                              }
+                              _ ==> {}
+                        }
+                        res["store"] = st
+                        res["ret_vals"] = cr["ret_vals"]
+                        res["output"] = "" + st["output"]
+                        route {
+                              ("" + cr["ctl"]) == "trap" ==> {
+                                    res["success"] = false
+                                    res["exit_code"] = 1
+                                    res["error"] = "WebAssembly 2.0 Trap: " + ("" + cr["trap_msg"])
+                              }
+                              ("" + cr["ctl"]) == "exit" ==> {
+                                    res["success"] = ((cr["exit_code"] as int64) == 0)
+                                    res["exit_code"] = cr["exit_code"] as int64
+                              }
+                              _ ==> {
+                                    res["success"] = true
+                                    res["exit_code"] = 0
+                              }
+                        }
+                        emit(nice, res, "ok")
+                  }
+            }
+      }
+
+      op was2ModCanUseFlatVm (as map: mod) as bool ==> {
+            mut as list of data: tbls = mod["tables"]
+            mut as int64: ti = 1
+            infinite {
+                  route {
+                        ti > stdCollectionLength(tbls) ==> { break }
+                        _ ==> {
+                              mut as map: td = tbls[ti]
+                              mut as string: rt_nm = "" + td["ref_type"]
+                              route { rt_nm == "externref" or rt_nm == "extern" ==> { emit(nice, false, "ok") } _ ==> {} }
+                              ti = ti + 1
+                        }
+                  }
+            }
+            mut as list of data: fns = mod["funcs"]
+            mut as list of data: stack = []
+            mut as int64: fi = 1
+            infinite {
+                  route {
+                        fi > stdCollectionLength(fns) ==> { break }
+                        _ ==> {
+                              mut as map: fn = fns[fi]
+                              mut as list of data: flocs = fn["locals"]
+                              mut as int64: li = 1
+                              infinite {
+                                    route {
+                                          li > stdCollectionLength(flocs) ==> { break }
+                                          _ ==> {
+                                                mut as map: ld = flocs[li]
+                                                mut as string: lt = "" + ld["type"]
+                                                route { lt == "v128" or lt == "externref" ==> { emit(nice, false, "ok") } _ ==> {} }
+                                                li = li + 1
+                                          }
+                                    }
+                              }
+                              stack = stdListPushBack(stack, fn["instrs"])
+                              fi = fi + 1
+                        }
+                  }
+            }
+            mut as int64: si = 1
+            infinite {
+                  route {
+                        si > stdCollectionLength(stack) ==> { break }
+                        _ ==> {
+                              mut as list of data: seq = stack[si]
+                              mut as int64: ii = 1
+                              infinite {
+                                    route {
+                                          ii > stdCollectionLength(seq) ==> { break }
+                                          _ ==> {
+                                                mut as map: ins = seq[ii]
+                                                mut as string: op_nm = "" + ins["op"]
+                                                mut as int64: ol = stdCollectionLength(op_nm)
+                                                route {
+                                                      (ol >= 5 and op_nm[1..5] == "v128.") or (ol >= 6 and op_nm[1..6] == "i8x16.") or (ol >= 6 and op_nm[1..6] == "i16x8.") or (ol >= 6 and op_nm[1..6] == "i32x4.") or (ol >= 6 and op_nm[1..6] == "i64x2.") or (ol >= 6 and op_nm[1..6] == "f32x4.") or (ol >= 6 and op_nm[1..6] == "f64x2.") ==> { emit(nice, false, "ok") }
+                                                      op_nm == "block" or op_nm == "loop" ==> { stack = stdListPushBack(stack, ins["a2"]) }
+                                                      op_nm == "if" ==> {
+                                                            stack = stdListPushBack(stack, ins["a2"])
+                                                            stack = stdListPushBack(stack, ins["a3"])
+                                                      }
+                                                      _ ==> {}
+                                                }
+                                                ii = ii + 1
+                                          }
+                                    }
+                              }
+                              si = si + 1
+                        }
+                  }
+            }
+            emit(nice, true, "ok")
+      }
+
+      op was2InstantiateAndRun (as map: mod, as map: options) as map ==> {
+            route {
+                  was2ModCanUseFlatVm(mod) ==> {
+                        mut as map: vr = was2ValidateModule(mod)
+                        route {
+                              vr["valid"] != true ==> {
+                                    mut as list of data: verrs = vr["errors"]
+                                    mut as map: fres = map{}
+                                    fres["success"] = false
+                                    fres["error"] = "WebAssembly 2.0 Validation Failed: " + ("" + verrs[1])
+                                    emit(nice, fres, "ok")
+                              }
+                              _ ==> { emit(nice, was1InstantiateAndRunValidated(mod, options), "ok") }
+                        }
+                  }
+                  _ ==> {}
+            }
+            mut as map: ir = was2Instantiate(mod, options)
+            route {
+                  ir["success"] != true ==> { emit(nice, ir, "ok") }
+                  _ ==> {
+                        mut as map: st = ir["store"]
+                        mut as list of data: exps = mod["exports"]
+                        mut as string: entry_nm = ""
+                        mut as int64: i = 1
+                        infinite {
+                              route {
+                                    i > stdCollectionLength(exps) ==> { break }
+                                    _ ==> {
+                                          mut as map: ex = exps[i]
+                                          route {
+                                                ("" + ex["kind"]) == "func" and (("" + ex["name"]) == "_start" or ("" + ex["name"]) == "main") ==> {
+                                                      entry_nm = "" + ex["name"]
+                                                      break
+                                                }
+                                                _ ==> {}
+                                          }
+                                          i = i + 1
+                                    }
+                              }
+                        }
+                        route {
+                              entry_nm == "" ==> {
+                                    mut as map: ok_r = map{}
+                                    ok_r["success"] = true
+                                    ok_r["exit_code"] = 0
+                                    ok_r["output"] = "" + st["output"]
+                                    emit(nice, ok_r, "ok")
+                              }
+                              _ ==> {
+                                    emit(nice, was2CallExport(st, entry_nm, []), "ok")
+                              }
+                        }
+                  }
+            }
+      }
+
+      op was2ExecuteHex (as string: wasm_hex, as map: options) as map ==> {
+            mut as map: dr = was2DecodeModuleHex(wasm_hex)
+            route {
+                  dr["success"] != true ==> { emit(nice, dr, "ok") }
+                  _ ==> { emit(nice, was2InstantiateAndRun(dr["module"], options), "ok") }
+            }
+      }
+
+      op was2ExecuteFile (as string: path, as map: options) as map ==> {
+            mut as int64: plen = stdCollectionLength(path)
+            route {
+                  plen >= 4 and path[(plen - 3)..plen] == ".wat" ==> {
+                        mut as map: pr = was2ParseWat(stdIoReadFile(path))
+                        route {
+                              pr["success"] != true ==> { emit(nice, pr, "ok") }
+                              _ ==> { emit(nice, was2InstantiateAndRun(pr["module"], options), "ok") }
+                        }
+                  }
+                  _ ==> {
+                        emit(nice, was2ExecuteHex(stdIoReadHexFile(path), options), "ok")
+                  }
+            }
+      }
+}

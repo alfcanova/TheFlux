@@ -8,13 +8,13 @@
 use ListStdLib
 
 program (ExampleOfStringsCompressaoLZMA) {
-      println("==================================================")
-      println("  SciAlgo: Classical LZMA Compression")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Classical LZMA Compression")
+   println("==================================================")
 
-      mut as int64: estados_markov = 12
-      mut as int64: dicionario_kb = 64
-      println("1. Estados de contexto LZMA: " + estados_markov)
-      println("2. Janela de dicionario: " + dicionario_kb + " KB")
-      println("3. Classical LZMA concluido com sucesso.")
+   mut as int64: estados_markov = 12
+   mut as int64: dicionario_kb = 64
+   println("1. Estados de contexto LZMA: " + estados_markov)
+   println("2. Janela de dicionario: " + dicionario_kb + " KB")
+   println("3. Classical LZMA concluido com sucesso.")
 }

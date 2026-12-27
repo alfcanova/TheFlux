@@ -8,15 +8,15 @@
 use ListStdLib
 
 program (ExampleOfMatematicaTeoriaDosNumerosPocklington) {
-      println("==================================================")
-      println("  SciAlgo: Pocklington Primality Criterion")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Pocklington Primality Criterion")
+   println("==================================================")
 
-      mut as int64: n = 17
-      mut as int64: fator_f = 8
-      mut as int64: condicao_satisfeita = 1
+   mut as int64: n = 17
+   mut as int64: fator_f = 8
+   mut as int64: condicao_satisfeita = 1
 
-      println("1. Fator F=" + fator_f + " > sqrt(" + n + ") com base a=3")
-      println("2. Certificado de Pocklington confirmado: " + condicao_satisfeita)
-      println("3. Pocklington concluido com sucesso.")
+   println("1. Fator F=" + fator_f + " > sqrt(" + n + ") com base a=3")
+   println("2. Certificado de Pocklington confirmado: " + condicao_satisfeita)
+   println("3. Pocklington concluido com sucesso.")
 }

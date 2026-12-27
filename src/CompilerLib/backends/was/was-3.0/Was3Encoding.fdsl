@@ -1,0 +1,2670 @@
+#L ==============================================================================
+#L TheFlux WebAssembly 3.0 Pure Engine (Was3)
+#L Modulo: Was3Encoding.fdsl
+#L Codificacao LEB128 (u32/u64/s32/s33/s64), IEEE-754 f32/f64, v128 e UTF-8
+#L ==============================================================================
+
+contract (Was3EncodingContract) {
+      op was3JoinRange (as list of data: parts, as int64: lo, as int64: hi) as string
+      op was3JoinParts (as list of data: parts) as string
+      op was3ByteToHex (as int64: b) as string
+      op was3HexDigitVal (as string: ch) as int64
+      op was3HexByteAt (as string: hex, as int64: byte_idx) as int64
+      op was3HexToBytes (as string: hex) as list of data
+      op was3BytesToHex (as list of data: bytes) as string
+      op was3ParseInt (as string: s) as int64
+      op was3ParseFloat (as string: s) as float64
+      op was3EncodeUleb128 (as int64: val) as string
+      op was3EncodeSleb128 (as int64: val) as string
+      op was3DecodeUleb128 (as list of data: bytes, as int64: pos) as map
+      op was3DecodeSleb128 (as list of data: bytes, as int64: pos) as map
+      op was3EncodeF64Hex (as float64: val) as string
+      op was3DecodeF64Bytes (as list of data: bytes, as int64: pos) as float64
+      op was3EncodeF32Hex (as float64: val) as string
+      op was3DecodeF32Bytes (as list of data: bytes, as int64: pos) as float64
+      op was3HexToI64Le (as string: hex) as int64
+      op was3BitsToF64Direct (as int64: b64) as float64
+      op was3BitsToF32Direct (as int64: b32) as float64
+      op was3F64ToBitsDirect (as float64: val) as int64
+      op was3F32ToBitsDirect (as float64: val) as int64
+      op was3FormatFloatBitsWat (as int64: bits, as bool: is_f32) as string
+      op was3FloatUnOpBits (as string: op_nm, as int64: bx, as bool: is_f32) as int64
+      op was3FloatBinOpBits (as string: op_nm, as int64: b1, as int64: b2, as bool: is_f32) as int64
+      op was3FloatCmpBits (as string: op_nm, as int64: b1, as int64: b2, as bool: is_f32) as int64
+      op was3EncodeI32LeHex (as int64: val) as string
+      op was3EncodeI64LeHex (as int64: val) as string
+      op was3RoundHalfEven (as float64: scaled) as int64
+      op was3ParseFloatBits (as string: s, as bool: is_f32) as int64
+      op was3DecimalToFloatBits (as string: s, as bool: is_f32) as int64
+      op was3ValidateIntLit (as string: s, as int64: bits) as string
+      op was3ValidateFloatLit (as string: s, as bool: is_f32) as string
+      op was3I64ToF32Bits (as int64: v, as bool: is_unsigned) as int64
+      op was3I64ToF64Bits (as int64: v, as bool: is_unsigned) as int64
+      op was3F64BitsToF32Bits (as int64: b64) as int64
+      op was3F32BitsToF64Bits (as int64: b32) as int64
+      op was3EncodeV128I64x2Hex (as int64: lo64, as int64: hi64) as string
+      op was3EncodeV128F64x2Hex (as float64: f0, as float64: f1) as string
+      op was3AsciiByte (as string: ch) as int64
+      op was3ByteToChar (as int64: b) as string
+      op was3StringToBytes (as string: s) as list of data
+      op was3IsValidUtf8 (as list of data: bytes) as bool
+      op was3BytesToNameStr (as list of data: bytes) as string
+      op was3BytesToUtf8 (as list of data: bytes) as string
+      op was3EncodeUtf8Hex (as string: s) as string
+      op was3EncodeName (as string: s) as string
+      op was3DecodeName (as list of data: bytes, as int64: pos) as map
+      op was3EscapeWatString (as string: s) as string
+}
+
+agent (CompilerLib) impl Was3EncodingContract {
+      op was3JoinRange (as list of data: parts, as int64: lo, as int64: hi) as string ==> {
+            route {
+                  lo > hi ==> { emit(nice, "", "ok") }
+                  lo == hi ==> { emit(nice, "" + parts[lo], "ok") }
+                  _ ==> {
+                        mut as int64: mid = (lo + hi) /i 2
+                        mut as string: ls = was3JoinRange(parts, lo, mid)
+                        mut as string: rs = was3JoinRange(parts, mid + 1, hi)
+                        emit(nice, ls + rs, "ok")
+                  }
+            }
+      }
+
+      op was3JoinParts (as list of data: parts) as string ==> {
+            mut as int64: n = stdCollectionLength(parts)
+            route {
+                  n <= 0 ==> { emit(nice, "", "ok") }
+                  _ ==> { emit(nice, was3JoinRange(parts, 1, n), "ok") }
+            }
+      }
+
+      op was3ByteToHex (as int64: b) as string ==> {
+            mut as string: digits = "0123456789abcdef"
+            mut as int64: v = b & 255
+            mut as int64: hi = (v >>> 4) & 15
+            mut as int64: lo = v & 15
+            emit(nice, digits[hi + 1] + digits[lo + 1], "ok")
+      }
+
+      op was3HexDigitVal (as string: ch) as int64 ==> {
+            route {
+                  ch == "0" ==> { emit(nice, 0, "ok") }
+                  ch == "1" ==> { emit(nice, 1, "ok") }
+                  ch == "2" ==> { emit(nice, 2, "ok") }
+                  ch == "3" ==> { emit(nice, 3, "ok") }
+                  ch == "4" ==> { emit(nice, 4, "ok") }
+                  ch == "5" ==> { emit(nice, 5, "ok") }
+                  ch == "6" ==> { emit(nice, 6, "ok") }
+                  ch == "7" ==> { emit(nice, 7, "ok") }
+                  ch == "8" ==> { emit(nice, 8, "ok") }
+                  ch == "9" ==> { emit(nice, 9, "ok") }
+                  ch == "a" or ch == "A" ==> { emit(nice, 10, "ok") }
+                  ch == "b" or ch == "B" ==> { emit(nice, 11, "ok") }
+                  ch == "c" or ch == "C" ==> { emit(nice, 12, "ok") }
+                  ch == "d" or ch == "D" ==> { emit(nice, 13, "ok") }
+                  ch == "e" or ch == "E" ==> { emit(nice, 14, "ok") }
+                  ch == "f" or ch == "F" ==> { emit(nice, 15, "ok") }
+                  _ ==> { emit(nice, -1, "ok") }
+            }
+      }
+
+      op was3HexByteAt (as string: hex, as int64: byte_idx) as int64 ==> {
+            mut as int64: p = (byte_idx - 1) * 2 + 1
+            mut as int64: hlen = stdCollectionLength(hex)
+            route {
+                  p + 1 > hlen ==> { emit(nice, 0, "ok") }
+                  _ ==> {
+                        mut as int64: hi = was3HexDigitVal(hex[p])
+                        mut as int64: lo = was3HexDigitVal(hex[p + 1])
+                        emit(nice, (hi << 4) | lo, "ok")
+                  }
+            }
+      }
+
+      op was3HexToBytes (as string: hex) as list of data ==> {
+            mut as list of data: out = []
+            mut as int64: hlen = stdCollectionLength(hex)
+            mut as int64: nb = hlen /i 2
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > nb ==> { break }
+                        _ ==> {
+                              mut as int64: p = (i - 1) * 2 + 1
+                              mut as int64: b = (was3HexDigitVal(hex[p]) << 4) | was3HexDigitVal(hex[p + 1])
+                              out = stdListPushBack(out, b)
+                              i = i + 1
+                        }
+                  }
+            }
+            emit(nice, out, "ok")
+      }
+
+      op was3BytesToHex (as list of data: bytes) as string ==> {
+            mut as list of data: parts = []
+            mut as int64: n = stdCollectionLength(bytes)
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > n ==> { break }
+                        _ ==> {
+                              parts = stdListPushBack(parts, was3ByteToHex(bytes[i] as int64))
+                              i = i + 1
+                        }
+                  }
+            }
+            emit(nice, was3JoinParts(parts), "ok")
+      }
+
+      op was3ParseInt (as string: s) as int64 ==> {
+            mut as int64: slen = stdCollectionLength(s)
+            route {
+                  slen == 0 ==> { emit(nice, 0, "ok") }
+                  _ ==> {}
+            }
+            mut as int64: idx = 1
+            mut as int64: sign = 1
+            route {
+                  s[1] == "-" ==> {
+                        sign = -1
+                        idx = 2
+                  }
+                  s[1] == "+" ==> {
+                        idx = 2
+                  }
+                  _ ==> {}
+            }
+            #L Suporte a literal hexadecimal 0x...
+            route {
+                  idx + 1 <= slen and s[idx] == "0" and (s[idx + 1] == "x" or s[idx + 1] == "X") ==> {
+                        idx = idx + 2
+                        mut as int64: hacc = 0
+                        infinite {
+                              route {
+                                    idx > slen ==> { break }
+                                    s[idx] == "_" ==> { idx = idx + 1 }
+                                    _ ==> {
+                                          mut as int64: hdv = was3HexDigitVal(s[idx])
+                                          route { hdv < 0 ==> { break } _ ==> {} }
+                                          hacc = (hacc << 4) | hdv
+                                          idx = idx + 1
+                                    }
+                              }
+                        }
+                        emit(nice, hacc * sign, "ok")
+                  }
+                  _ ==> {}
+            }
+            mut as int64: acc = 0
+            infinite {
+                  route {
+                        idx > slen ==> { break }
+                        _ ==> {
+                              mut as string: ch = s[idx]
+                              route {
+                                    ch == "_" ==> { idx = idx + 1 }
+                                    ch == "0" ==> { acc = acc * 10; idx = idx + 1 }
+                                    ch == "1" ==> { acc = acc * 10 + 1; idx = idx + 1 }
+                                    ch == "2" ==> { acc = acc * 10 + 2; idx = idx + 1 }
+                                    ch == "3" ==> { acc = acc * 10 + 3; idx = idx + 1 }
+                                    ch == "4" ==> { acc = acc * 10 + 4; idx = idx + 1 }
+                                    ch == "5" ==> { acc = acc * 10 + 5; idx = idx + 1 }
+                                    ch == "6" ==> { acc = acc * 10 + 6; idx = idx + 1 }
+                                    ch == "7" ==> { acc = acc * 10 + 7; idx = idx + 1 }
+                                    ch == "8" ==> { acc = acc * 10 + 8; idx = idx + 1 }
+                                    ch == "9" ==> { acc = acc * 10 + 9; idx = idx + 1 }
+                                    _ ==> { break }
+                              }
+                        }
+                  }
+            }
+            emit(nice, acc * sign, "ok")
+      }
+
+      op was3ParseFloat (as string: s) as float64 ==> {
+            mut as int64: slen = stdCollectionLength(s)
+            route {
+                  slen == 0 ==> { emit(nice, 0.0, "ok") }
+                  s == "nan" or s == "+nan" or s == "-nan" ==> { emit(nice, 0.0 /f 0.0, "ok") }
+                  s == "inf" or s == "+inf" ==> { emit(nice, 1.0 /f 0.0, "ok") }
+                  s == "-inf" ==> { emit(nice, -1.0 /f 0.0, "ok") }
+                  _ ==> {}
+            }
+            mut as string: clean = s
+            mut as int64: ui = 1
+            mut as bool: has_us = false
+            infinite {
+                  route {
+                        ui > slen ==> { break }
+                        s[ui] == "_" ==> { has_us = true; break }
+                        _ ==> { ui = ui + 1 }
+                  }
+            }
+            route {
+                  has_us ==> {
+                        clean = ""
+                        ui = 1
+                        infinite {
+                              route {
+                                    ui > slen ==> { break }
+                                    s[ui] != "_" ==> { clean = clean + s[ui] }
+                                    _ ==> {}
+                              }
+                              ui = ui + 1
+                        }
+                  }
+                  _ ==> {}
+            }
+            emit(nice, clean as float64, "ok")
+      }
+
+      op was3EncodeUleb128 (as int64: val) as string ==> {
+            mut as int64: v = val
+            mut as string: out = ""
+            infinite {
+                  mut as int64: byte_val = v & 127
+                  v = v >>> 7
+                  route {
+                        v != 0 ==> {
+                              out = out + was3ByteToHex(byte_val | 128)
+                        }
+                        _ ==> {
+                              out = out + was3ByteToHex(byte_val)
+                              break
+                        }
+                  }
+            }
+            emit(nice, out, "ok")
+      }
+
+      op was3EncodeSleb128 (as int64: val) as string ==> {
+            mut as int64: v = val
+            mut as string: out = ""
+            infinite {
+                  mut as int64: byte_val = v & 127
+                  v = v >> 7
+                  mut as int64: sign_bit = byte_val & 64
+                  mut as bool: done = false
+                  route {
+                        v == 0 and sign_bit == 0 ==> { done = true }
+                        v == -1 and sign_bit != 0 ==> { done = true }
+                        _ ==> {}
+                  }
+                  route {
+                        done ==> {
+                              out = out + was3ByteToHex(byte_val)
+                              break
+                        }
+                        _ ==> {
+                              out = out + was3ByteToHex(byte_val | 128)
+                        }
+                  }
+            }
+            emit(nice, out, "ok")
+      }
+
+      op was3DecodeUleb128 (as list of data: bytes, as int64: pos) as map ==> {
+            mut as int64: p = pos
+            mut as int64: n = stdCollectionLength(bytes)
+            mut as int64: result = 0
+            mut as int64: shift = 0
+            infinite {
+                  route {
+                        p > n ==> { break }
+                        _ ==> {
+                              mut as int64: b = bytes[p] as int64
+                              p = p + 1
+                              result = result | ((b & 127) << shift)
+                              route {
+                                    (b & 128) == 0 ==> { break }
+                                    _ ==> { shift = shift + 7 }
+                              }
+                        }
+                  }
+            }
+            mut as map: res = map{}
+            res["val"] = result
+            res["next"] = p
+            emit(nice, res, "ok")
+      }
+
+      op was3DecodeSleb128 (as list of data: bytes, as int64: pos) as map ==> {
+            mut as int64: p = pos
+            mut as int64: n = stdCollectionLength(bytes)
+            mut as int64: result = 0
+            mut as int64: shift = 0
+            mut as int64: last_b = 0
+            infinite {
+                  route {
+                        p > n ==> { break }
+                        _ ==> {
+                              last_b = bytes[p] as int64
+                              p = p + 1
+                              result = result | ((last_b & 127) << shift)
+                              shift = shift + 7
+                              route {
+                                    (last_b & 128) == 0 ==> { break }
+                                    _ ==> {}
+                              }
+                        }
+                  }
+            }
+            route {
+                  shift < 64 and (last_b & 64) != 0 ==> {
+                        result = result | ((-1) << shift)
+                  }
+                  _ ==> {}
+            }
+            mut as map: res = map{}
+            res["val"] = result
+            res["next"] = p
+            emit(nice, res, "ok")
+      }
+
+      op was3EncodeI32LeHex (as int64: val) as string ==> {
+            mut as int64: v = val & 4294967295
+            emit(nice, was3ByteToHex(v & 255) + was3ByteToHex((v >>> 8) & 255) + was3ByteToHex((v >>> 16) & 255) + was3ByteToHex((v >>> 24) & 255), "ok")
+      }
+
+      op was3EncodeI64LeHex (as int64: val) as string ==> {
+            mut as string: out = ""
+            mut as int64: v = val
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > 8 ==> { break }
+                        _ ==> {
+                              out = out + was3ByteToHex(v & 255)
+                              v = v >>> 8
+                              i = i + 1
+                        }
+                  }
+            }
+            emit(nice, out, "ok")
+      }
+
+      op was3RoundHalfEven (as float64: scaled) as int64 ==> {
+            route {
+                  scaled <= 0.0 ==> { emit(nice, 0, "ok") }
+                  _ ==> {}
+            }
+            mut as int64: fl = scaled as int64
+            mut as float64: rem = scaled - (fl as float64)
+            route {
+                  rem > 0.5 ==> { emit(nice, fl + 1, "ok") }
+                  rem == 0.5 and (fl & 1) != 0 ==> { emit(nice, fl + 1, "ok") }
+                  _ ==> { emit(nice, fl, "ok") }
+            }
+      }
+
+      #L Conversao pura inteira IEEE-754 (round-to-nearest ties-to-even, zero float64 double-rounding)
+      op was3ParseFloatBits (as string: s, as bool: is_f32) as int64 ==> {
+            mut as int64: slen = stdCollectionLength(s)
+            route { slen == 0 ==> { emit(nice, 0, "ok") } _ ==> {} }
+            mut as int64: idx = 1
+            mut as int64: sgn = 0
+            route {
+                  s[1] == "-" ==> { sgn = 1; idx = 2 }
+                  s[1] == "+" ==> { idx = 2 }
+                  _ ==> {}
+            }
+            mut as string: body = ""
+            route { idx <= slen ==> { body = s[idx..slen] } _ ==> {} }
+            mut as int64: blen = stdCollectionLength(body)
+            mut as int64: i64_min = (-9223372036854775807) - 1
+
+            route {
+                  body == "inf" or body == "infinity" ==> {
+                        route {
+                              is_f32 ==> { emit(nice, (sgn << 31) | 2139095040, "ok") }
+                              _ ==> { emit(nice, (sgn << 63) | 9218868437227405312, "ok") }
+                        }
+                  }
+                  body == "nan" ==> {
+                        route {
+                              is_f32 ==> { emit(nice, (sgn << 31) | 2143289344, "ok") }
+                              _ ==> { emit(nice, (sgn << 63) | 9221120237041090560, "ok") }
+                        }
+                  }
+                  blen > 6 and body[1..6] == "nan:0x" ==> {
+                        mut as int64: payload = was3ParseInt("0x" + body[7..blen])
+                        route {
+                              is_f32 ==> { emit(nice, (sgn << 31) | 2139095040 | (payload & 8388607), "ok") }
+                              _ ==> { emit(nice, (sgn << 63) | 9218868437227405312 | (payload & 4503599627370495), "ok") }
+                        }
+                  }
+                  blen >= 2 and body[1] == "0" and (body[2] == "x" or body[2] == "X") ==> {
+                        mut as int64: k = 3
+                        mut as int64: sig = 0
+                        mut as int64: exp2 = 0
+                        mut as bool: sticky = false
+                        mut as bool: in_frac = false
+                        #L 576460752303423487 = 0x07FFFFFFFFFFFFFF (espaco para shift de 4 bits mantendo bit 63=0)
+                        mut as int64: room_lim = 576460752303423487
+                        infinite {
+                              route {
+                                    k > blen ==> { break }
+                                    _ ==> {
+                                          mut as string: ch = body[k]
+                                          route {
+                                                ch == "_" ==> { k = k + 1 }
+                                                ch == "." ==> { in_frac = true; k = k + 1 }
+                                                ch == "p" or ch == "P" ==> { break }
+                                                _ ==> {
+                                                      mut as int64: hdv = was3HexDigitVal(ch)
+                                                      route { hdv < 0 ==> { break } _ ==> {} }
+                                                      route {
+                                                            sig == 0 and hdv == 0 ==> {
+                                                                  route { in_frac ==> { exp2 = exp2 - 4 } _ ==> {} }
+                                                            }
+                                                            sig <= room_lim ==> {
+                                                                  sig = (sig << 4) | hdv
+                                                                  route { in_frac ==> { exp2 = exp2 - 4 } _ ==> {} }
+                                                            }
+                                                            _ ==> {
+                                                                  route { hdv != 0 ==> { sticky = true } _ ==> {} }
+                                                                  route { not in_frac ==> { exp2 = exp2 + 4 } _ ==> {} }
+                                                            }
+                                                      }
+                                                      k = k + 1
+                                                }
+                                          }
+                                    }
+                              }
+                        }
+                        route {
+                              k <= blen and (body[k] == "p" or body[k] == "P") ==> {
+                                    mut as int64: pexp = was3ParseInt(body[(k + 1)..blen])
+                                    route {
+                                          sig == 0 ==> {}
+                                          pexp > 10000 ==> { exp2 = 10000 }
+                                          pexp < -10000 ==> { exp2 = -10000 }
+                                          _ ==> { exp2 = exp2 + pexp }
+                                    }
+                              }
+                              _ ==> {}
+                        }
+                        route {
+                              sig == 0 ==> {
+                                    route {
+                                          is_f32 ==> { emit(nice, (sgn << 31) & 4294967295, "ok") }
+                                          _ ==> { emit(nice, sgn << 63, "ok") }
+                                    }
+                              }
+                              _ ==> {}
+                        }
+                        #L Normaliza MSB de sig para bit 61 (0 <= sig < 2^62)
+                        mut as int64: bit61 = 2305843009213693952
+                        infinite {
+                              route {
+                                    sig >= bit61 ==> { break }
+                                    _ ==> { sig = sig << 1; exp2 = exp2 - 1 }
+                              }
+                        }
+                        mut as int64: e = exp2 + 61
+                        mut as int64: mant_bits = 52
+                        mut as int64: bias = 1023
+                        mut as int64: emin = -1022
+                        mut as int64: emax = 1023
+                        route {
+                              is_f32 ==> { mant_bits = 23; bias = 127; emin = -126; emax = 127 }
+                              _ ==> {}
+                        }
+                        mut as int64: rsh = 61 - mant_bits
+                        mut as bool: is_sub = false
+                        route {
+                              e > emax ==> {
+                                    route {
+                                          is_f32 ==> { emit(nice, ((sgn << 31) | 2139095040) & 4294967295, "ok") }
+                                          _ ==> { emit(nice, (sgn << 63) | 9218868437227405312, "ok") }
+                                    }
+                              }
+                              e < emin ==> {
+                                    is_sub = true
+                                    rsh = rsh + (emin - e)
+                              }
+                              _ ==> {}
+                        }
+                        route {
+                              rsh > 62 ==> {
+                                    route {
+                                          is_f32 ==> { emit(nice, (sgn << 31) & 4294967295, "ok") }
+                                          _ ==> { emit(nice, sgn << 63, "ok") }
+                                    }
+                              }
+                              _ ==> {}
+                        }
+                        mut as int64: kept = sig >>> rsh
+                        mut as int64: half = 1 << (rsh - 1)
+                        mut as int64: rmask = (1 << rsh) - 1
+                        mut as int64: rem = sig & rmask
+                        route {
+                              rem > half or (rem == half and (sticky or ((kept & 1) != 0))) ==> { kept = kept + 1 }
+                              _ ==> {}
+                        }
+                        mut as int64: lead = 1 << mant_bits
+                        mut as int64: exp_out = 0
+                        mut as int64: mant_out = 0
+                        route {
+                              is_sub ==> {
+                                    route {
+                                          kept >= lead ==> { exp_out = 1; mant_out = 0 }
+                                          _ ==> { exp_out = 0; mant_out = kept }
+                                    }
+                              }
+                              _ ==> {
+                                    exp_out = e + bias
+                                    route {
+                                          kept >= (lead << 1) ==> { exp_out = exp_out + 1; mant_out = 0 }
+                                          _ ==> { mant_out = kept - lead }
+                                    }
+                                    route {
+                                          exp_out >= (bias * 2 + 1) ==> { exp_out = bias * 2 + 1; mant_out = 0 }
+                                          _ ==> {}
+                                    }
+                              }
+                        }
+                        route {
+                              is_f32 ==> { emit(nice, ((sgn << 31) | ((exp_out & 255) << 23) | (mant_out & 8388607)) & 4294967295, "ok") }
+                              _ ==> { emit(nice, (sgn << 63) | ((exp_out & 2047) << 52) | (mant_out & 4503599627370495), "ok") }
+                        }
+                  }
+                  _ ==> {
+                        emit(nice, was3DecimalToFloatBits(s, is_f32), "ok")
+                  }
+            }
+      }
+
+      op was3DecimalToFloatBits (as string: s, as bool: is_f32) as int64 ==> {
+            mut as int64: slen = stdCollectionLength(s)
+            mut as int64: idx = 1
+            mut as int64: sgn = 0
+            route {
+                  slen > 0 and s[1] == "-" ==> { sgn = 1; idx = 2 }
+                  slen > 0 and s[1] == "+" ==> { idx = 2 }
+                  _ ==> {}
+            }
+            mut as list of data: digs = []
+            mut as bool: in_frac = false
+            mut as int64: frac_cnt = 0
+            mut as bool: sticky_dec = false
+            infinite {
+                  route {
+                        idx > slen ==> { break }
+                        _ ==> {
+                              mut as string: ch = s[idx]
+                              route {
+                                    ch == "_" ==> { idx = idx + 1 }
+                                    ch == "." ==> { in_frac = true; idx = idx + 1 }
+                                    ch == "e" or ch == "E" ==> { break }
+                                    ch >= "0" and ch <= "9" ==> {
+                                          mut as int64: dv = was3HexDigitVal(ch)
+                                          route {
+                                                stdCollectionLength(digs) == 0 and dv == 0 ==> {
+                                                      route { in_frac ==> { frac_cnt = frac_cnt + 1 } _ ==> {} }
+                                                }
+                                                stdCollectionLength(digs) < 800 ==> {
+                                                      digs = stdListPushBack(digs, dv)
+                                                      route { in_frac ==> { frac_cnt = frac_cnt + 1 } _ ==> {} }
+                                                }
+                                                _ ==> {
+                                                      route { dv != 0 ==> { sticky_dec = true } _ ==> {} }
+                                                      route { not in_frac ==> { frac_cnt = frac_cnt - 1 } _ ==> {} }
+                                                }
+                                          }
+                                          idx = idx + 1
+                                    }
+                                    _ ==> { break }
+                              }
+                        }
+                  }
+            }
+            mut as int64: e10 = 0 - frac_cnt
+            route {
+                  idx <= slen and (s[idx] == "e" or s[idx] == "E") ==> {
+                        mut as int64: esgn = 1
+                        idx = idx + 1
+                        route {
+                              idx <= slen and s[idx] == "-" ==> { esgn = -1; idx = idx + 1 }
+                              idx <= slen and s[idx] == "+" ==> { idx = idx + 1 }
+                              _ ==> {}
+                        }
+                        mut as int64: eval_i = 0
+                        infinite {
+                              route {
+                                    idx > slen ==> { break }
+                                    s[idx] == "_" ==> { idx = idx + 1 }
+                                    s[idx] >= "0" and s[idx] <= "9" ==> {
+                                          route { eval_i < 100000 ==> { eval_i = eval_i * 10 + was3HexDigitVal(s[idx]) } _ ==> {} }
+                                          idx = idx + 1
+                                    }
+                                    _ ==> { break }
+                              }
+                        }
+                        e10 = e10 + esgn * eval_i
+                  }
+                  _ ==> {}
+            }
+            #L Trim trailing zero digits
+            mut as int64: dlen = stdCollectionLength(digs)
+            infinite {
+                  route {
+                        dlen <= 0 or (digs[dlen] as int64) != 0 ==> { break }
+                        _ ==> { dlen = dlen - 1; e10 = e10 + 1 }
+                  }
+            }
+            route {
+                  dlen == 0 ==> {
+                        route {
+                              is_f32 ==> { emit(nice, (sgn << 31) & 4294967295, "ok") }
+                              _ ==> { emit(nice, sgn << 63, "ok") }
+                        }
+                  }
+                  _ ==> {}
+            }
+            mut as int64: top10 = e10 + dlen - 1
+            mut as int64: mant_bits = 52
+            mut as int64: bias = 1023
+            mut as int64: emin = -1022
+            mut as int64: emax = 1023
+            mut as int64: hi10 = 309
+            mut as int64: lo10 = -325
+            route {
+                  is_f32 ==> { mant_bits = 23; bias = 127; emin = -126; emax = 127; hi10 = 39; lo10 = -46 }
+                  _ ==> {}
+            }
+            route {
+                  top10 > hi10 ==> {
+                        route {
+                              is_f32 ==> { emit(nice, ((sgn << 31) | 2139095040) & 4294967295, "ok") }
+                              _ ==> { emit(nice, (sgn << 63) | 9218868437227405312, "ok") }
+                        }
+                  }
+                  top10 < lo10 ==> {
+                        route {
+                              is_f32 ==> { emit(nice, (sgn << 31) & 4294967295, "ok") }
+                              _ ==> { emit(nice, sgn << 63, "ok") }
+                        }
+                  }
+                  _ ==> {}
+            }
+            #L Bigint base 2^28 = 268435456 (little-endian limbs)
+            mut as int64: base_b = 268435456
+            mut as list of data: num = []
+            mut as int64: di = 1
+            infinite {
+                  route {
+                        di > dlen ==> { break }
+                        _ ==> {
+                              mut as int64: carry = digs[di] as int64
+                              mut as int64: li = 1
+                              mut as int64: nlen = stdCollectionLength(num)
+                              infinite {
+                                    route {
+                                          li > nlen ==> { break }
+                                          _ ==> {
+                                                mut as int64: cur = (num[li] as int64) * 10 + carry
+                                                num[li] = cur % base_b
+                                                carry = cur /i base_b
+                                                li = li + 1
+                                          }
+                                    }
+                              }
+                              infinite {
+                                    route {
+                                          carry <= 0 ==> { break }
+                                          _ ==> { num = stdListPushBack(num, carry % base_b); carry = carry /i base_b }
+                                    }
+                              }
+                              di = di + 1
+                        }
+                  }
+            }
+            mut as list of data: den = [1]
+            mut as int64: exp2 = e10
+            #L Multiplica num (se e10 > 0) ou den (se e10 < 0) por 5^|e10| usando passos de 5^8=390625
+            mut as int64: p5_rem = e10
+            mut as bool: mul_num = true
+            route { e10 < 0 ==> { p5_rem = 0 - e10; mul_num = false } _ ==> {} }
+            infinite {
+                  route {
+                        p5_rem <= 0 ==> { break }
+                        _ ==> {
+                              mut as int64: fac = 5
+                              route { p5_rem >= 8 ==> { fac = 390625; p5_rem = p5_rem - 8 } _ ==> { p5_rem = p5_rem - 1 } }
+                              mut as list of data: tgt = den
+                              route { mul_num ==> { tgt = num } _ ==> {} }
+                              mut as int64: carry = 0
+                              mut as int64: li = 1
+                              mut as int64: tlen = stdCollectionLength(tgt)
+                              infinite {
+                                    route {
+                                          li > tlen ==> { break }
+                                          _ ==> {
+                                                mut as int64: cur = (tgt[li] as int64) * fac + carry
+                                                tgt[li] = cur % base_b
+                                                carry = cur /i base_b
+                                                li = li + 1
+                                          }
+                                    }
+                              }
+                              infinite {
+                                    route {
+                                          carry <= 0 ==> { break }
+                                          _ ==> { tgt = stdListPushBack(tgt, carry % base_b); carry = carry /i base_b }
+                                    }
+                              }
+                              route { mul_num ==> { num = tgt } _ ==> { den = tgt } }
+                        }
+                  }
+            }
+            #L Calcula bit-length de num e den para normalizar em O(limbs)
+            mut as int64: nl = stdCollectionLength(num)
+            mut as int64: nh = num[nl] as int64
+            mut as int64: nbits = (nl - 1) * 28
+            infinite { route { nh <= 0 ==> { break } _ ==> { nbits = nbits + 1; nh = nh >>> 1 } } }
+            mut as int64: dl = stdCollectionLength(den)
+            mut as int64: dh = den[dl] as int64
+            mut as int64: dbits = (dl - 1) * 28
+            infinite { route { dh <= 0 ==> { break } _ ==> { dbits = dbits + 1; dh = dh >>> 1 } } }
+            mut as int64: shift_d = nbits - dbits
+            exp2 = exp2 + shift_d
+            #L Alinha bit-lengths: se shift_d > 0, shl den por shift_d; se shift_d < 0, shl num por -shift_d
+            mut as int64: sh_amt = shift_d
+            mut as bool: sh_den = true
+            route { shift_d < 0 ==> { sh_amt = 0 - shift_d; sh_den = false } _ ==> {} }
+            route {
+                  sh_amt > 0 ==> {
+                        mut as int64: wlimbs = sh_amt /i 28
+                        mut as int64: rbits = sh_amt % 28
+                        mut as list of data: src_b = num
+                        route { sh_den ==> { src_b = den } _ ==> {} }
+                        mut as list of data: dst_b = []
+                        mut as int64: wi = 1
+                        infinite { route { wi > wlimbs ==> { break } _ ==> { dst_b = stdListPushBack(dst_b, 0); wi = wi + 1 } } }
+                        mut as int64: carry = 0
+                        mut as int64: li = 1
+                        mut as int64: sl2 = stdCollectionLength(src_b)
+                        infinite {
+                              route {
+                                    li > sl2 ==> { break }
+                                    _ ==> {
+                                          mut as int64: cur = ((src_b[li] as int64) << rbits) + carry
+                                          dst_b = stdListPushBack(dst_b, cur % base_b)
+                                          carry = cur /i base_b
+                                          li = li + 1
+                                    }
+                              }
+                        }
+                        route { carry > 0 ==> { dst_b = stdListPushBack(dst_b, carry) } _ ==> {} }
+                        route { sh_den ==> { den = dst_b } _ ==> { num = dst_b } }
+                  }
+                  _ ==> {}
+            }
+            #L Ajuste fino (0 ou 1 passo): garante den <= num < 2 * den
+            mut as int64: cmp0 = 0
+            mut as int64: na = stdCollectionLength(num)
+            mut as int64: da = stdCollectionLength(den)
+            route {
+                  na < da ==> { cmp0 = -1 }
+                  na > da ==> { cmp0 = 1 }
+                  _ ==> {
+                        mut as int64: ci = na
+                        infinite {
+                              route {
+                                    ci <= 0 ==> { break }
+                                    (num[ci] as int64) < (den[ci] as int64) ==> { cmp0 = -1; break }
+                                    (num[ci] as int64) > (den[ci] as int64) ==> { cmp0 = 1; break }
+                                    _ ==> { ci = ci - 1 }
+                              }
+                        }
+                  }
+            }
+            route {
+                  cmp0 < 0 ==> {
+                        #L num *= 2; exp2 -= 1
+                        mut as int64: carry = 0
+                        mut as int64: li = 1
+                        infinite {
+                              route {
+                                    li > na ==> { break }
+                                    _ ==> {
+                                          mut as int64: cur = ((num[li] as int64) << 1) + carry
+                                          num[li] = cur % base_b
+                                          carry = cur /i base_b
+                                          li = li + 1
+                                    }
+                              }
+                        }
+                        route { carry > 0 ==> { num = stdListPushBack(num, carry) } _ ==> {} }
+                        exp2 = exp2 - 1
+                  }
+                  _ ==> {}
+            }
+            #L Agora den <= num < 2 * den; extrai prec_bits (24 ou 53, reduzido p/ subnormal)
+            mut as int64: e = exp2
+            route {
+                  e > emax ==> {
+                        route {
+                              is_f32 ==> { emit(nice, ((sgn << 31) | 2139095040) & 4294967295, "ok") }
+                              _ ==> { emit(nice, (sgn << 63) | 9218868437227405312, "ok") }
+                        }
+                  }
+                  _ ==> {}
+            }
+            mut as bool: is_sub = (e < emin)
+            mut as int64: prec = mant_bits + 1
+            route {
+                  is_sub ==> { prec = (mant_bits + 1) - (emin - e) }
+                  _ ==> {}
+            }
+            route {
+                  prec < 0 ==> {
+                        route {
+                              is_f32 ==> { emit(nice, (sgn << 31) & 4294967295, "ok") }
+                              _ ==> { emit(nice, sgn << 63, "ok") }
+                        }
+                  }
+                  _ ==> {}
+            }
+            mut as int64: kept = 0
+            mut as int64: pi = 1
+            infinite {
+                  route {
+                        pi > prec ==> { break }
+                        _ ==> {
+                              #L Compara num >= den
+                              mut as int64: nl2 = stdCollectionLength(num)
+                              mut as int64: dl2 = stdCollectionLength(den)
+                              mut as int64: cm = 0
+                              route {
+                                    nl2 < dl2 ==> { cm = -1 }
+                                    nl2 > dl2 ==> { cm = 1 }
+                                    _ ==> {
+                                          mut as int64: ci = nl2
+                                          infinite {
+                                                route {
+                                                      ci <= 0 ==> { break }
+                                                      (num[ci] as int64) < (den[ci] as int64) ==> { cm = -1; break }
+                                                      (num[ci] as int64) > (den[ci] as int64) ==> { cm = 1; break }
+                                                      _ ==> { ci = ci - 1 }
+                                                }
+                                          }
+                                    }
+                              }
+                              kept = kept << 1
+                              route {
+                                    cm >= 0 ==> {
+                                          kept = kept | 1
+                                          mut as int64: borrow = 0
+                                          mut as int64: li = 1
+                                          infinite {
+                                                route {
+                                                      li > nl2 ==> { break }
+                                                      _ ==> {
+                                                            mut as int64: dv2 = 0
+                                                            route { li <= dl2 ==> { dv2 = den[li] as int64 } _ ==> {} }
+                                                            mut as int64: diff = (num[li] as int64) - dv2 - borrow
+                                                            route {
+                                                                  diff < 0 ==> { diff = diff + base_b; borrow = 1 }
+                                                                  _ ==> { borrow = 0 }
+                                                            }
+                                                            num[li] = diff
+                                                            li = li + 1
+                                                      }
+                                                }
+                                          }
+                                          infinite {
+                                                route {
+                                                      nl2 <= 1 or (num[nl2] as int64) != 0 ==> { break }
+                                                      _ ==> { nl2 = nl2 - 1 }
+                                                }
+                                          }
+                                          mut as list of data: nt = []
+                                          mut as int64: ti = 1
+                                          infinite { route { ti > nl2 ==> { break } _ ==> { nt = stdListPushBack(nt, num[ti]); ti = ti + 1 } } }
+                                          num = nt
+                                    }
+                                    _ ==> {}
+                              }
+                              #L num <<= 1
+                              mut as int64: carry = 0
+                              mut as int64: li = 1
+                              mut as int64: nl3 = stdCollectionLength(num)
+                              infinite {
+                                    route {
+                                          li > nl3 ==> { break }
+                                          _ ==> {
+                                                mut as int64: cur = ((num[li] as int64) << 1) + carry
+                                                num[li] = cur % base_b
+                                                carry = cur /i base_b
+                                                li = li + 1
+                                          }
+                                    }
+                              }
+                              route { carry > 0 ==> { num = stdListPushBack(num, carry) } _ ==> {} }
+                              pi = pi + 1
+                        }
+                  }
+            }
+            #L Compara resto (num) com den (equivale a comparar com 0.5 ulp!)
+            mut as int64: nlf = stdCollectionLength(num)
+            mut as int64: dlf = stdCollectionLength(den)
+            mut as int64: cmr = 0
+            route {
+                  nlf < dlf ==> { cmr = -1 }
+                  nlf > dlf ==> { cmr = 1 }
+                  _ ==> {
+                        mut as int64: ci = nlf
+                        infinite {
+                              route {
+                                    ci <= 0 ==> { break }
+                                    (num[ci] as int64) < (den[ci] as int64) ==> { cmr = -1; break }
+                                    (num[ci] as int64) > (den[ci] as int64) ==> { cmr = 1; break }
+                                    _ ==> { ci = ci - 1 }
+                              }
+                        }
+                  }
+            }
+            route {
+                  prec == 0 ==> {
+                        route {
+                              cmr > 0 or (cmr == 0 and sticky_dec) ==> { kept = 1 }
+                              _ ==> { kept = 0 }
+                        }
+                  }
+                  cmr > 0 or (cmr == 0 and (sticky_dec or (kept & 1) != 0)) ==> {
+                        kept = kept + 1
+                  }
+                  _ ==> {}
+            }
+            mut as int64: lead = 1 << mant_bits
+            mut as int64: exp_out = 0
+            mut as int64: mant_out = 0
+            route {
+                  is_sub ==> {
+                        route {
+                              kept >= lead ==> { exp_out = 1; mant_out = 0 }
+                              _ ==> { exp_out = 0; mant_out = kept }
+                        }
+                  }
+                  _ ==> {
+                        exp_out = e + bias
+                        route {
+                              kept >= (lead << 1) ==> { exp_out = exp_out + 1; mant_out = 0 }
+                              _ ==> { mant_out = kept - lead }
+                        }
+                        route {
+                              exp_out >= (bias * 2 + 1) ==> { exp_out = bias * 2 + 1; mant_out = 0 }
+                              _ ==> {}
+                        }
+                  }
+            }
+            route {
+                  is_f32 ==> { emit(nice, ((sgn << 31) | ((exp_out & 255) << 23) | (mant_out & 8388607)) & 4294967295, "ok") }
+                  _ ==> { emit(nice, (sgn << 63) | ((exp_out & 2047) << 52) | (mant_out & 4503599627370495), "ok") }
+            }
+      }
+
+      op was3ValidateIntLit (as string: s, as int64: bits) as string ==> {
+            mut as int64: slen = stdCollectionLength(s)
+            route { slen == 0 ==> { emit(nice, "unknown operator", "ok") } _ ==> {} }
+            mut as int64: i = 1
+            mut as bool: is_neg = false
+            route {
+                  s[1] == "-" ==> { is_neg = true; i = 2 }
+                  s[1] == "+" ==> { i = 2 }
+                  _ ==> {}
+            }
+            route { i > slen ==> { emit(nice, "unknown operator", "ok") } _ ==> {} }
+            mut as bool: is_hex = false
+            route {
+                  (i + 1) <= slen and s[i] == "0" and (s[i + 1] == "x" or s[i + 1] == "X") ==> {
+                        is_hex = true
+                        i = i + 2
+                  }
+                  _ ==> {}
+            }
+            route { i > slen ==> { emit(nice, "unknown operator", "ok") } _ ==> {} }
+            mut as bool: prev_under = true
+            mut as string: digs = ""
+            infinite {
+                  route {
+                        i > slen ==> { break }
+                        _ ==> {
+                              mut as string: ch = s[i]
+                              route {
+                                    ch == "_" ==> {
+                                          route { prev_under ==> { emit(nice, "unknown operator", "ok") } _ ==> {} }
+                                          prev_under = true
+                                    }
+                                    is_hex ==> {
+                                          mut as int64: hv = was3HexDigitVal(ch)
+                                          route { hv < 0 ==> { emit(nice, "unknown operator", "ok") } _ ==> {} }
+                                          prev_under = false
+                                          route { not (digs == "" and ch == "0") ==> { digs = digs + ch } _ ==> {} }
+                                    }
+                                    _ ==> {
+                                          route { ch < "0" or ch > "9" ==> { emit(nice, "unknown operator", "ok") } _ ==> {} }
+                                          prev_under = false
+                                          route { not (digs == "" and ch == "0") ==> { digs = digs + ch } _ ==> {} }
+                                    }
+                              }
+                              i = i + 1
+                        }
+                  }
+            }
+            route { prev_under ==> { emit(nice, "unknown operator", "ok") } _ ==> {} }
+            route { digs == "" ==> { emit(nice, "", "ok") } _ ==> {} }
+            mut as int64: dlen = stdCollectionLength(digs)
+            mut as string: lim = ""
+            route {
+                  is_hex and bits == 8 and is_neg ==> { lim = "80" }
+                  is_hex and bits == 8 ==> { lim = "ff" }
+                  is_hex and bits == 16 and is_neg ==> { lim = "8000" }
+                  is_hex and bits == 16 ==> { lim = "ffff" }
+                  is_hex and bits == 32 and is_neg ==> { lim = "80000000" }
+                  is_hex and bits == 32 ==> { lim = "ffffffff" }
+                  is_hex and bits == 64 and is_neg ==> { lim = "8000000000000000" }
+                  is_hex and bits == 64 ==> { lim = "ffffffffffffffff" }
+                  bits == 8 and is_neg ==> { lim = "128" }
+                  bits == 8 ==> { lim = "255" }
+                  bits == 16 and is_neg ==> { lim = "32768" }
+                  bits == 16 ==> { lim = "65535" }
+                  bits == 32 and is_neg ==> { lim = "2147483648" }
+                  bits == 32 ==> { lim = "4294967295" }
+                  bits == 64 and is_neg ==> { lim = "9223372036854775808" }
+                  _ ==> { lim = "18446744073709551615" }
+            }
+            mut as int64: llen = stdCollectionLength(lim)
+            route {
+                  dlen > llen ==> { emit(nice, "constant out of range", "ok") }
+                  dlen == llen ==> {
+                        mut as int64: ci = 1
+                        infinite {
+                              route {
+                                    ci > dlen ==> { break }
+                                    _ ==> {
+                                          mut as int64: dv = was3HexDigitVal(digs[ci])
+                                          mut as int64: lv = was3HexDigitVal(lim[ci])
+                                          route {
+                                                dv > lv ==> { emit(nice, "constant out of range", "ok") }
+                                                dv < lv ==> { break }
+                                                _ ==> { ci = ci + 1 }
+                                          }
+                                    }
+                              }
+                        }
+                  }
+                  _ ==> {}
+            }
+            emit(nice, "", "ok")
+      }
+
+      op was3ValidateFloatLit (as string: s, as bool: is_f32) as string ==> {
+            mut as int64: slen = stdCollectionLength(s)
+            route { slen == 0 ==> { emit(nice, "unknown operator", "ok") } _ ==> {} }
+            mut as int64: i = 1
+            route { s[1] == "-" or s[1] == "+" ==> { i = 2 } _ ==> {} }
+            route { i > slen ==> { emit(nice, "unknown operator", "ok") } _ ==> {} }
+            mut as string: body = s[i..slen]
+            mut as int64: blen = stdCollectionLength(body)
+            route {
+                  body == "inf" or body == "nan" ==> { emit(nice, "", "ok") }
+                  blen > 6 and body[1..6] == "nan:0x" ==> {
+                        mut as int64: k = 7
+                        mut as bool: prev_u = true
+                        mut as string: phex = ""
+                        infinite {
+                              route {
+                                    k > blen ==> { break }
+                                    _ ==> {
+                                          mut as string: ch = body[k]
+                                          route {
+                                                ch == "_" ==> {
+                                                      route { prev_u ==> { emit(nice, "unknown operator", "ok") } _ ==> {} }
+                                                      prev_u = true
+                                                }
+                                                _ ==> {
+                                                      mut as int64: hv = was3HexDigitVal(ch)
+                                                      route { hv < 0 ==> { emit(nice, "unknown operator", "ok") } _ ==> {} }
+                                                      prev_u = false
+                                                      route { not (phex == "" and ch == "0") ==> { phex = phex + ch } _ ==> {} }
+                                                }
+                                          }
+                                          k = k + 1
+                                    }
+                              }
+                        }
+                        route { prev_u or phex == "" ==> { emit(nice, "constant out of range", "ok") } _ ==> {} }
+                        mut as int64: plen = stdCollectionLength(phex)
+                        mut as string: plim = "fffffffffffff"
+                        route { is_f32 ==> { plim = "7fffff" } _ ==> {} }
+                        mut as int64: mlen = stdCollectionLength(plim)
+                        route {
+                              plen > mlen ==> { emit(nice, "constant out of range", "ok") }
+                              plen == mlen and was3HexDigitVal(phex[1]) > was3HexDigitVal(plim[1]) ==> { emit(nice, "constant out of range", "ok") }
+                              _ ==> { emit(nice, "", "ok") }
+                        }
+                  }
+                  _ ==> {}
+            }
+            mut as bool: is_hex = (blen >= 2 and body[1] == "0" and (body[2] == "x" or body[2] == "X"))
+            mut as int64: k = 1
+            route { is_hex ==> { k = 3 } _ ==> {} }
+            route { k > blen ==> { emit(nice, "unknown operator", "ok") } _ ==> {} }
+            #L Integer part: dig (_? dig)*
+            mut as bool: prev_u = true
+            mut as int64: n_int = 0
+            infinite {
+                  route {
+                        k > blen ==> { break }
+                        _ ==> {
+                              mut as string: ch = body[k]
+                              route {
+                                    ch == "_" ==> {
+                                          route { prev_u ==> { emit(nice, "unknown operator", "ok") } _ ==> {} }
+                                          prev_u = true; k = k + 1
+                                    }
+                                    ch == "." or (is_hex and (ch == "p" or ch == "P")) or (not is_hex and (ch == "e" or ch == "E")) ==> { break }
+                                    is_hex ==> {
+                                          route { was3HexDigitVal(ch) < 0 ==> { emit(nice, "unknown operator", "ok") } _ ==> {} }
+                                          prev_u = false; n_int = n_int + 1; k = k + 1
+                                    }
+                                    _ ==> {
+                                          route { ch < "0" or ch > "9" ==> { emit(nice, "unknown operator", "ok") } _ ==> {} }
+                                          prev_u = false; n_int = n_int + 1; k = k + 1
+                                    }
+                              }
+                        }
+                  }
+            }
+            route { n_int == 0 or prev_u ==> { emit(nice, "unknown operator", "ok") } _ ==> {} }
+            #L Optional fractional part: '.' (dig (_? dig)*)?
+            route {
+                  k <= blen and body[k] == "." ==> {
+                        k = k + 1
+                        mut as bool: fp_prev = true
+                        mut as int64: n_frac = 0
+                        infinite {
+                              route {
+                                    k > blen ==> { break }
+                                    _ ==> {
+                                          mut as string: ch = body[k]
+                                          route {
+                                                ch == "_" ==> {
+                                                      route { fp_prev ==> { emit(nice, "unknown operator", "ok") } _ ==> {} }
+                                                      fp_prev = true; k = k + 1
+                                                }
+                                                (is_hex and (ch == "p" or ch == "P")) or (not is_hex and (ch == "e" or ch == "E")) ==> { break }
+                                                is_hex ==> {
+                                                      route { was3HexDigitVal(ch) < 0 ==> { emit(nice, "unknown operator", "ok") } _ ==> {} }
+                                                      fp_prev = false; n_frac = n_frac + 1; k = k + 1
+                                                }
+                                                _ ==> {
+                                                      route { ch < "0" or ch > "9" ==> { emit(nice, "unknown operator", "ok") } _ ==> {} }
+                                                      fp_prev = false; n_frac = n_frac + 1; k = k + 1
+                                                }
+                                          }
+                                    }
+                              }
+                        }
+                        route { n_frac > 0 and fp_prev ==> { emit(nice, "unknown operator", "ok") } _ ==> {} }
+                  }
+                  _ ==> {}
+            }
+            #L Optional exponent part: [eE]/[pP] [+-]? dig (_? dig)*
+            route {
+                  k <= blen and ((is_hex and (body[k] == "p" or body[k] == "P")) or (not is_hex and (body[k] == "e" or body[k] == "E"))) ==> {
+                        k = k + 1
+                        route { k <= blen and (body[k] == "+" or body[k] == "-") ==> { k = k + 1 } _ ==> {} }
+                        mut as bool: ep_prev = true
+                        mut as int64: n_exp = 0
+                        infinite {
+                              route {
+                                    k > blen ==> { break }
+                                    _ ==> {
+                                          mut as string: ch = body[k]
+                                          route {
+                                                ch == "_" ==> {
+                                                      route { ep_prev ==> { emit(nice, "unknown operator", "ok") } _ ==> {} }
+                                                      ep_prev = true; k = k + 1
+                                                }
+                                                ch >= "0" and ch <= "9" ==> {
+                                                      ep_prev = false; n_exp = n_exp + 1; k = k + 1
+                                                }
+                                                _ ==> { emit(nice, "unknown operator", "ok") }
+                                          }
+                                    }
+                              }
+                        }
+                        route { n_exp == 0 or ep_prev ==> { emit(nice, "unknown operator", "ok") } _ ==> {} }
+                  }
+                  _ ==> {}
+            }
+            route { k <= blen ==> { emit(nice, "unknown operator", "ok") } _ ==> {} }
+            #L Check IEEE-754 finite range overflow
+            mut as int64: fbits = was3ParseFloatBits(s, is_f32)
+            route {
+                  is_f32 and (fbits & 2139095040) == 2139095040 ==> { emit(nice, "constant out of range", "ok") }
+                  not is_f32 and (fbits & 9218868437227405312) == 9218868437227405312 ==> { emit(nice, "constant out of range", "ok") }
+                  _ ==> { emit(nice, "", "ok") }
+            }
+      }
+
+      op was3I64ToF32Bits (as int64: v, as bool: is_unsigned) as int64 ==> {
+            route { v == 0 ==> { emit(nice, 0, "ok") } _ ==> {} }
+            mut as int64: sgn = 0
+            mut as int64: u = v
+            mut as int64: i64_min = (-9223372036854775807) - 1
+            route {
+                  not is_unsigned and v < 0 ==> {
+                        sgn = 1
+                        route {
+                              v == i64_min ==> { emit(nice, ((1 << 31) | ((127 + 63) << 23)) & 4294967295, "ok") }
+                              _ ==> { u = 0 - v }
+                        }
+                  }
+                  _ ==> {}
+            }
+            mut as int64: msb = 63
+            infinite {
+                  route {
+                        msb <= 0 or ((u >>> msb) & 1) != 0 ==> { break }
+                        _ ==> { msb = msb - 1 }
+                  }
+            }
+            mut as int64: exp8 = msb + 127
+            mut as int64: mant23 = 0
+            route {
+                  msb <= 23 ==> {
+                        mant23 = (u << (23 - msb)) & 8388607
+                  }
+                  _ ==> {
+                        mut as int64: rsh = msb - 23
+                        mut as int64: kept = u >>> rsh
+                        mut as int64: half = 1 << (rsh - 1)
+                        mut as int64: rmask = (1 << rsh) - 1
+                        mut as int64: rem = u & rmask
+                        route {
+                              rem > half or (rem == half and (kept & 1) != 0) ==> { kept = kept + 1 }
+                              _ ==> {}
+                        }
+                        route {
+                              kept >= 16777216 ==> { exp8 = exp8 + 1; mant23 = 0 }
+                              _ ==> { mant23 = kept & 8388607 }
+                        }
+                  }
+            }
+            emit(nice, ((sgn << 31) | ((exp8 & 255) << 23) | mant23) & 4294967295, "ok")
+      }
+
+      op was3I64ToF64Bits (as int64: v, as bool: is_unsigned) as int64 ==> {
+            route { v == 0 ==> { emit(nice, 0, "ok") } _ ==> {} }
+            mut as int64: sgn = 0
+            mut as int64: u = v
+            mut as int64: i64_min = (-9223372036854775807) - 1
+            route {
+                  not is_unsigned and v < 0 ==> {
+                        sgn = 1
+                        route {
+                              v == i64_min ==> { emit(nice, (1 << 63) | ((1023 + 63) << 52), "ok") }
+                              _ ==> { u = 0 - v }
+                        }
+                  }
+                  _ ==> {}
+            }
+            mut as int64: msb = 63
+            infinite {
+                  route {
+                        msb <= 0 or ((u >>> msb) & 1) != 0 ==> { break }
+                        _ ==> { msb = msb - 1 }
+                  }
+            }
+            mut as int64: exp11 = msb + 1023
+            mut as int64: mant52 = 0
+            route {
+                  msb <= 52 ==> {
+                        mant52 = (u << (52 - msb)) & 4503599627370495
+                  }
+                  _ ==> {
+                        mut as int64: rsh = msb - 52
+                        mut as int64: kept = u >>> rsh
+                        mut as int64: half = 1 << (rsh - 1)
+                        mut as int64: rmask = (1 << rsh) - 1
+                        mut as int64: rem = u & rmask
+                        route {
+                              rem > half or (rem == half and (kept & 1) != 0) ==> { kept = kept + 1 }
+                              _ ==> {}
+                        }
+                        route {
+                              kept >= 9007199254740992 ==> { exp11 = exp11 + 1; mant52 = 0 }
+                              _ ==> { mant52 = kept & 4503599627370495 }
+                        }
+                  }
+            }
+            emit(nice, (sgn << 63) | ((exp11 & 2047) << 52) | mant52, "ok")
+      }
+
+      op was3F64BitsToF32Bits (as int64: b64) as int64 ==> {
+            mut as int64: sgn = (b64 >>> 63) & 1
+            mut as int64: exp11 = (b64 >>> 52) & 2047
+            mut as int64: mant52 = b64 & 4503599627370495
+            route {
+                  exp11 == 2047 ==> {
+                        route {
+                              mant52 == 0 ==> { emit(nice, ((sgn << 31) | 2139095040) & 4294967295, "ok") }
+                              _ ==> { emit(nice, ((sgn << 31) | 2143289344) & 4294967295, "ok") }
+                        }
+                  }
+                  exp11 == 0 ==> { emit(nice, (sgn << 31) & 4294967295, "ok") }
+                  _ ==> {}
+            }
+            mut as int64: e = exp11 - 1023
+            route {
+                  e > 127 ==> { emit(nice, ((sgn << 31) | 2139095040) & 4294967295, "ok") }
+                  _ ==> {}
+            }
+            mut as int64: sig = 4503599627370496 | mant52
+            mut as int64: rsh = 29
+            mut as bool: is_sub = false
+            route {
+                  e < -126 ==> {
+                        is_sub = true
+                        rsh = 29 + (-126 - e)
+                  }
+                  _ ==> {}
+            }
+            route { rsh > 53 ==> { emit(nice, (sgn << 31) & 4294967295, "ok") } _ ==> {} }
+            mut as int64: kept = sig >>> rsh
+            mut as int64: half = 1 << (rsh - 1)
+            mut as int64: rmask = (1 << rsh) - 1
+            mut as int64: rem = sig & rmask
+            route {
+                  rem > half or (rem == half and (kept & 1) != 0) ==> { kept = kept + 1 }
+                  _ ==> {}
+            }
+            mut as int64: exp8 = 0
+            mut as int64: mant23 = 0
+            route {
+                  is_sub ==> {
+                        route {
+                              kept >= 8388608 ==> { exp8 = 1; mant23 = 0 }
+                              _ ==> { exp8 = 0; mant23 = kept }
+                        }
+                  }
+                  _ ==> {
+                        exp8 = e + 127
+                        route {
+                              kept >= 16777216 ==> { exp8 = exp8 + 1; mant23 = 0 }
+                              _ ==> { mant23 = kept - 8388608 }
+                        }
+                        route { exp8 >= 255 ==> { exp8 = 255; mant23 = 0 } _ ==> {} }
+                  }
+            }
+            emit(nice, ((sgn << 31) | ((exp8 & 255) << 23) | (mant23 & 8388607)) & 4294967295, "ok")
+      }
+
+      op was3F32BitsToF64Bits (as int64: b32) as int64 ==> {
+            mut as int64: u32 = b32 & 4294967295
+            mut as int64: sgn = (u32 >>> 31) & 1
+            mut as int64: exp8 = (u32 >>> 23) & 255
+            mut as int64: mant23 = u32 & 8388607
+            route {
+                  exp8 == 255 ==> {
+                        route {
+                              mant23 == 0 ==> { emit(nice, (sgn << 63) | 9218868437227405312, "ok") }
+                              _ ==> { emit(nice, (sgn << 63) | 9221120237041090560, "ok") }
+                        }
+                  }
+                  exp8 == 0 ==> {
+                        route {
+                              mant23 == 0 ==> { emit(nice, sgn << 63, "ok") }
+                              _ ==> {
+                                    mut as int64: m = mant23
+                                    mut as int64: e = -126
+                                    infinite {
+                                          route {
+                                                m >= 8388608 ==> { break }
+                                                _ ==> { m = m << 1; e = e - 1 }
+                                          }
+                                    }
+                                    emit(nice, (sgn << 63) | (((e + 1023) & 2047) << 52) | ((m - 8388608) << 29), "ok")
+                              }
+                        }
+                  }
+                  _ ==> {
+                        emit(nice, (sgn << 63) | (((exp8 - 127 + 1023) & 2047) << 52) | (mant23 << 29), "ok")
+                  }
+            }
+      }
+      op was3EncodeF64Hex (as float64: val) as string ==> {
+            route {
+                  not (val == val) ==> {
+                        emit(nice, "000000000000f87f", "ok")
+                  }
+                  val == 0.0 ==> {
+                        mut as float64: inv = 1.0 /f val
+                        route {
+                              inv < 0.0 ==> { emit(nice, "0000000000000080", "ok") }
+                              _ ==> { emit(nice, "0000000000000000", "ok") }
+                        }
+                  }
+                  _ ==> {}
+            }
+            mut as int64: sign_bit = 0
+            mut as float64: aval = val
+            route {
+                  val < 0.0 ==> {
+                        sign_bit = 1
+                        aval = 0.0 - val
+                  }
+                  _ ==> {}
+            }
+            #L Infinito positivo / negativo
+            route {
+                  not ((aval - aval) == 0.0) ==> {
+                        mut as int64: inf_bits = (sign_bit << 63) | (2047 << 52)
+                        emit(nice, was3EncodeI64LeHex(inf_bits), "ok")
+                  }
+                  _ ==> {}
+            }
+            mut as int64: exp_unbiased = 0
+            mut as float64: p64 = 18446744073709551616.0
+            mut as float64: p16 = 65536.0
+            infinite {
+                  route {
+                        aval >= p64 ==> {
+                              aval = aval /f p64
+                              exp_unbiased = exp_unbiased + 64
+                        }
+                        _ ==> { break }
+                  }
+            }
+            infinite {
+                  route {
+                        aval >= p16 ==> {
+                              aval = aval /f p16
+                              exp_unbiased = exp_unbiased + 16
+                        }
+                        _ ==> { break }
+                  }
+            }
+            infinite {
+                  route {
+                        aval >= 2.0 ==> {
+                              aval = aval /f 2.0
+                              exp_unbiased = exp_unbiased + 1
+                        }
+                        _ ==> { break }
+                  }
+            }
+            mut as float64: inv_p64 = 1.0 /f p64
+            mut as float64: inv_p16 = 1.0 /f p16
+            infinite {
+                  route {
+                        aval < inv_p64 and exp_unbiased >= -958 ==> {
+                              aval = aval * p64
+                              exp_unbiased = exp_unbiased - 64
+                        }
+                        _ ==> { break }
+                  }
+            }
+            infinite {
+                  route {
+                        aval < inv_p16 and exp_unbiased >= -1006 ==> {
+                              aval = aval * p16
+                              exp_unbiased = exp_unbiased - 16
+                        }
+                        _ ==> { break }
+                  }
+            }
+            infinite {
+                  route {
+                        aval < 1.0 and exp_unbiased > -1022 ==> {
+                              aval = aval * 2.0
+                              exp_unbiased = exp_unbiased - 1
+                        }
+                        _ ==> { break }
+                  }
+            }
+
+            mut as int64: exp_bits = 0
+            mut as int64: mant52 = 0
+            route {
+                  exp_unbiased == -1022 and aval < 1.0 ==> {
+                        #L Subnormal
+                        exp_bits = 0
+                        mut as float64: scaled_sub = aval * 67108864.0
+                        mut as int64: sh26 = scaled_sub as int64
+                        mut as int64: sl26 = was3RoundHalfEven((scaled_sub - (sh26 as float64)) * 67108864.0)
+                        mant52 = (sh26 << 26) + sl26
+                        route {
+                              mant52 >= 4503599627370496 ==> {
+                                    mant52 = 0
+                                    exp_bits = 1
+                              }
+                              _ ==> {}
+                        }
+                  }
+                  _ ==> {
+                        exp_bits = exp_unbiased + 1023
+                        mut as float64: frac = aval - 1.0
+                        mut as float64: scaled_hi = frac * 67108864.0
+                        mut as int64: hi26 = scaled_hi as int64
+                        mut as int64: lo26 = was3RoundHalfEven((scaled_hi - (hi26 as float64)) * 67108864.0)
+                        mant52 = (hi26 << 26) + lo26
+                        route {
+                              mant52 >= 4503599627370496 ==> {
+                                    mant52 = 0
+                                    exp_bits = exp_bits + 1
+                              }
+                              _ ==> {}
+                        }
+                        route {
+                              exp_bits >= 2047 ==> {
+                                    exp_bits = 2047
+                                    mant52 = 0
+                              }
+                              _ ==> {}
+                        }
+                  }
+            }
+            mut as int64: bits64 = (sign_bit << 63) | ((exp_bits & 2047) << 52) | (mant52 & 4503599627370495)
+            emit(nice, was3EncodeI64LeHex(bits64), "ok")
+      }
+
+      op was3DecodeF64Bytes (as list of data: bytes, as int64: pos) as float64 ==> {
+            mut as int64: n = stdCollectionLength(bytes)
+            route {
+                  pos + 7 > n ==> { emit(nice, 0.0, "ok") }
+                  _ ==> {}
+            }
+            mut as int64: bits = 0
+            mut as int64: i = 0
+            infinite {
+                  route {
+                        i > 7 ==> { break }
+                        _ ==> {
+                              mut as int64: b = (bytes[pos + i] as int64) & 255
+                              bits = bits | (b << (i * 8))
+                              i = i + 1
+                        }
+                  }
+            }
+            mut as int64: sign_b = (bits >>> 63) & 1
+            mut as int64: exp_b = (bits >>> 52) & 2047
+            mut as int64: mant_b = bits & 4503599627370495
+            mut as float64: sgn = 1.0
+            route {
+                  sign_b == 1 ==> { sgn = -1.0 }
+                  _ ==> {}
+            }
+            route {
+                  exp_b == 2047 ==> {
+                        route {
+                              mant_b == 0 ==> { emit(nice, sgn * (1.0 /f 0.0), "ok") }
+                              _ ==> { emit(nice, 0.0 /f 0.0, "ok") }
+                        }
+                  }
+                  exp_b == 0 and mant_b == 0 ==> {
+                        emit(nice, sgn * 0.0, "ok")
+                  }
+                  _ ==> {}
+            }
+            mut as int64: hi26 = (mant_b >>> 26) & 67108863
+            mut as int64: lo26 = mant_b & 67108863
+            mut as float64: frac = ((hi26 as float64) /f 67108864.0) + ((lo26 as float64) /f 4503599627370496.0)
+            mut as float64: sig = 1.0 + frac
+            mut as int64: e = exp_b - 1023
+            route {
+                  exp_b == 0 ==> {
+                        sig = frac
+                        e = -1022
+                  }
+                  _ ==> {}
+            }
+            route {
+                  e > 0 ==> {
+                        infinite {
+                              route {
+                                    e >= 16 ==> {
+                                          sig = sig * 65536.0
+                                          e = e - 16
+                                    }
+                                    e >= 1 ==> {
+                                          sig = sig * 2.0
+                                          e = e - 1
+                                    }
+                                    _ ==> { break }
+                              }
+                        }
+                  }
+                  e < 0 ==> {
+                        infinite {
+                              route {
+                                    e <= -16 ==> {
+                                          sig = sig /f 65536.0
+                                          e = e + 16
+                                    }
+                                    e <= -1 ==> {
+                                          sig = sig /f 2.0
+                                          e = e + 1
+                                    }
+                                    _ ==> { break }
+                              }
+                        }
+                  }
+                  _ ==> {}
+            }
+            emit(nice, sgn * sig, "ok")
+      }
+
+      op was3EncodeF32Hex (as float64: val) as string ==> {
+            route {
+                  not (val == val) ==> { emit(nice, "0000c07f", "ok") }
+                  val == 0.0 ==> {
+                        route {
+                              (1.0 /f val) < 0.0 ==> { emit(nice, "00000080", "ok") }
+                              _ ==> { emit(nice, "00000000", "ok") }
+                        }
+                  }
+                  _ ==> {}
+            }
+            mut as int64: sgn = 0
+            mut as float64: aval = val
+            route {
+                  val < 0.0 ==> {
+                        sgn = 1
+                        aval = 0.0 - val
+                  }
+                  _ ==> {}
+            }
+            route {
+                  not ((aval - aval) == 0.0) ==> {
+                        mut as int64: ib = (sgn << 31) | (255 << 23)
+                        emit(nice, was3ByteToHex(ib & 255) + was3ByteToHex((ib >>> 8) & 255) + was3ByteToHex((ib >>> 16) & 255) + was3ByteToHex((ib >>> 24) & 255), "ok")
+                  }
+                  _ ==> {}
+            }
+            mut as int64: e = 0
+            infinite {
+                  route {
+                        aval >= 2.0 and e < 128 ==> { aval = aval /f 2.0; e = e + 1 }
+                        _ ==> { break }
+                  }
+            }
+            infinite {
+                  route {
+                        aval < 1.0 and e > -126 ==> { aval = aval * 2.0; e = e - 1 }
+                        _ ==> { break }
+                  }
+            }
+            mut as int64: exp8 = 0
+            mut as int64: mant23 = 0
+            route {
+                  e >= 128 ==> { exp8 = 255; mant23 = 0 }
+                  e == -126 and aval < 1.0 ==> {
+                        exp8 = 0
+                        mant23 = was3RoundHalfEven(aval * 8388608.0)
+                        route {
+                              mant23 >= 8388608 ==> { exp8 = 1; mant23 = 0 }
+                              _ ==> {}
+                        }
+                  }
+                  _ ==> {
+                        exp8 = e + 127
+                        mant23 = was3RoundHalfEven((aval - 1.0) * 8388608.0)
+                        route {
+                              mant23 >= 8388608 ==> {
+                                    mant23 = 0
+                                    exp8 = exp8 + 1
+                              }
+                              _ ==> {}
+                        }
+                  }
+            }
+            mut as int64: b32 = (sgn << 31) | ((exp8 & 255) << 23) | (mant23 & 8388607)
+            emit(nice, was3ByteToHex(b32 & 255) + was3ByteToHex((b32 >>> 8) & 255) + was3ByteToHex((b32 >>> 16) & 255) + was3ByteToHex((b32 >>> 24) & 255), "ok")
+      }
+
+      op was3DecodeF32Bytes (as list of data: bytes, as int64: pos) as float64 ==> {
+            mut as int64: n = stdCollectionLength(bytes)
+            route {
+                  pos + 3 > n ==> { emit(nice, 0.0, "ok") }
+                  _ ==> {}
+            }
+            mut as int64: b32 = ((bytes[pos] as int64) & 255) | (((bytes[pos + 1] as int64) & 255) << 8) | (((bytes[pos + 2] as int64) & 255) << 16) | (((bytes[pos + 3] as int64) & 255) << 24)
+            mut as int64: sgn_b = (b32 >>> 31) & 1
+            mut as int64: exp8 = (b32 >>> 23) & 255
+            mut as int64: mant23 = b32 & 8388607
+            mut as float64: sgn = 1.0
+            route {
+                  sgn_b == 1 ==> { sgn = -1.0 }
+                  _ ==> {}
+            }
+            route {
+                  exp8 == 255 ==> {
+                        route {
+                              mant23 == 0 ==> { emit(nice, sgn * (1.0 /f 0.0), "ok") }
+                              _ ==> { emit(nice, 0.0 /f 0.0, "ok") }
+                        }
+                  }
+                  exp8 == 0 and mant23 == 0 ==> { emit(nice, sgn * 0.0, "ok") }
+                  _ ==> {}
+            }
+            mut as float64: sig = 1.0 + ((mant23 as float64) /f 8388608.0)
+            mut as int64: e = exp8 - 127
+            route {
+                  exp8 == 0 ==> {
+                        sig = (mant23 as float64) /f 8388608.0
+                        e = -126
+                  }
+                  _ ==> {}
+            }
+            infinite {
+                  route {
+                        e > 0 ==> { sig = sig * 2.0; e = e - 1 }
+                        e < 0 ==> { sig = sig /f 2.0; e = e + 1 }
+                        _ ==> { break }
+                  }
+            }
+            emit(nice, sgn * sig, "ok")
+      }
+
+      op was3HexToI64Le (as string: hex) as int64 ==> {
+            mut as int64: nb = stdCollectionLength(hex) /i 2
+            route { nb > 8 ==> { nb = 8 } _ ==> {} }
+            mut as int64: acc = 0
+            mut as int64: i = 0
+            infinite {
+                  route {
+                        i >= nb ==> { break }
+                        _ ==> {
+                              mut as int64: p = i * 2 + 1
+                              mut as int64: bv = (was3HexDigitVal(hex[p]) << 4) | was3HexDigitVal(hex[p + 1])
+                              acc = acc | (bv << (i * 8))
+                              i = i + 1
+                        }
+                  }
+            }
+            emit(nice, acc, "ok")
+      }
+
+      op was3BitsToF64Direct (as int64: b64) as float64 ==> {
+            mut as int64: sign_b = (b64 >>> 63) & 1
+            mut as int64: exp_b = (b64 >>> 52) & 2047
+            mut as int64: mant_b = b64 & 4503599627370495
+            mut as float64: sgn = 1.0
+            route { sign_b == 1 ==> { sgn = -1.0 } _ ==> {} }
+            route {
+                  exp_b == 2047 ==> {
+                        route {
+                              mant_b == 0 ==> { emit(nice, sgn * (1.0 /f 0.0), "ok") }
+                              _ ==> { emit(nice, 0.0 /f 0.0, "ok") }
+                        }
+                  }
+                  exp_b == 0 and mant_b == 0 ==> { emit(nice, sgn * 0.0, "ok") }
+                  _ ==> {}
+            }
+            mut as int64: hi26 = (mant_b >>> 26) & 67108863
+            mut as int64: lo26 = mant_b & 67108863
+            mut as float64: frac = ((hi26 as float64) /f 67108864.0) + ((lo26 as float64) /f 4503599627370496.0)
+            mut as float64: sig = 1.0 + frac
+            mut as int64: e = exp_b - 1023
+            route {
+                  exp_b == 0 ==> {
+                        sig = frac
+                        e = -1022
+                  }
+                  _ ==> {}
+            }
+            route {
+                  e > 0 ==> {
+                        infinite {
+                              route {
+                                    e >= 16 ==> { sig = sig * 65536.0; e = e - 16 }
+                                    e >= 1 ==> { sig = sig * 2.0; e = e - 1 }
+                                    _ ==> { break }
+                              }
+                        }
+                  }
+                  e < 0 ==> {
+                        infinite {
+                              route {
+                                    e <= -16 ==> { sig = sig /f 65536.0; e = e + 16 }
+                                    e <= -1 ==> { sig = sig /f 2.0; e = e + 1 }
+                                    _ ==> { break }
+                              }
+                        }
+                  }
+                  _ ==> {}
+            }
+            emit(nice, sgn * sig, "ok")
+      }
+
+      op was3BitsToF32Direct (as int64: b32) as float64 ==> {
+            mut as int64: u32 = b32 & 4294967295
+            mut as int64: sgn_b = (u32 >>> 31) & 1
+            mut as int64: exp8 = (u32 >>> 23) & 255
+            mut as int64: mant23 = u32 & 8388607
+            mut as float64: sgn = 1.0
+            route { sgn_b == 1 ==> { sgn = -1.0 } _ ==> {} }
+            route {
+                  exp8 == 255 ==> {
+                        route {
+                              mant23 == 0 ==> { emit(nice, sgn * (1.0 /f 0.0), "ok") }
+                              _ ==> { emit(nice, 0.0 /f 0.0, "ok") }
+                        }
+                  }
+                  exp8 == 0 and mant23 == 0 ==> { emit(nice, sgn * 0.0, "ok") }
+                  _ ==> {}
+            }
+            mut as float64: sig = 1.0 + ((mant23 as float64) /f 8388608.0)
+            mut as int64: e = exp8 - 127
+            route {
+                  exp8 == 0 ==> {
+                        sig = (mant23 as float64) /f 8388608.0
+                        e = -126
+                  }
+                  _ ==> {}
+            }
+            infinite {
+                  route {
+                        e > 0 ==> { sig = sig * 2.0; e = e - 1 }
+                        e < 0 ==> { sig = sig /f 2.0; e = e + 1 }
+                        _ ==> { break }
+                  }
+            }
+            emit(nice, sgn * sig, "ok")
+      }
+
+      op was3F64ToBitsDirect (as float64: val) as int64 ==> {
+            emit(nice, was3HexToI64Le(was3EncodeF64Hex(val)), "ok")
+      }
+
+      op was3F32ToBitsDirect (as float64: val) as int64 ==> {
+            emit(nice, was3HexToI64Le(was3EncodeF32Hex(val)) & 4294967295, "ok")
+      }
+
+      op was3FormatFloatBitsWat (as int64: bits, as bool: is_f32) as string ==> {
+            mut as string: digits = "0123456789abcdef"
+            route {
+                  is_f32 ==> {
+                        mut as int64: u = bits & 4294967295
+                        mut as int64: sgn = (u >>> 31) & 1
+                        mut as int64: exp8 = (u >>> 23) & 255
+                        mut as int64: mant23 = u & 8388607
+                        mut as string: pfx = ""
+                        route { sgn == 1 ==> { pfx = "-" } _ ==> {} }
+                        route {
+                              exp8 == 255 ==> {
+                                    route {
+                                          mant23 == 0 ==> { emit(nice, pfx + "inf", "ok") }
+                                          mant23 == 4194304 ==> { emit(nice, pfx + "nan", "ok") }
+                                          _ ==> {
+                                                mut as string: mh = was3ByteToHex((mant23 >>> 16) & 255) + was3ByteToHex((mant23 >>> 8) & 255) + was3ByteToHex(mant23 & 255)
+                                                mut as int64: sp = 1
+                                                mut as int64: ml = stdCollectionLength(mh)
+                                                infinite { route { sp >= ml or mh[sp] != "0" ==> { break } _ ==> { sp = sp + 1 } } }
+                                                emit(nice, pfx + "nan:0x" + mh[sp..ml], "ok")
+                                          }
+                                    }
+                              }
+                              exp8 == 0 and mant23 == 0 ==> { emit(nice, pfx + "0x0p+0", "ok") }
+                              _ ==> {
+                                    mut as int64: m24 = mant23 << 1
+                                    mut as string: fh = was3ByteToHex((m24 >>> 16) & 255) + was3ByteToHex((m24 >>> 8) & 255) + was3ByteToHex(m24 & 255)
+                                    route {
+                                          exp8 == 0 ==> { emit(nice, pfx + "0x0." + fh + "p-126", "ok") }
+                                          _ ==> {
+                                                mut as int64: ev = exp8 - 127
+                                                mut as string: epfx = ""
+                                                route { ev >= 0 ==> { epfx = "+" } _ ==> {} }
+                                                emit(nice, pfx + "0x1." + fh + "p" + epfx + ev, "ok")
+                                          }
+                                    }
+                              }
+                        }
+                  }
+                  _ ==> {
+                        mut as int64: sgn = (bits >>> 63) & 1
+                        mut as int64: exp11 = (bits >>> 52) & 2047
+                        mut as int64: mant52 = bits & 4503599627370495
+                        mut as string: pfx = ""
+                        route { sgn == 1 ==> { pfx = "-" } _ ==> {} }
+                        mut as string: mh = digits[((mant52 >>> 48) & 15) + 1] + was3ByteToHex((mant52 >>> 40) & 255) + was3ByteToHex((mant52 >>> 32) & 255) + was3ByteToHex((mant52 >>> 24) & 255) + was3ByteToHex((mant52 >>> 16) & 255) + was3ByteToHex((mant52 >>> 8) & 255) + was3ByteToHex(mant52 & 255)
+                        route {
+                              exp11 == 2047 ==> {
+                                    route {
+                                          mant52 == 0 ==> { emit(nice, pfx + "inf", "ok") }
+                                          mant52 == 2251799813685248 ==> { emit(nice, pfx + "nan", "ok") }
+                                          _ ==> {
+                                                mut as int64: sp = 1
+                                                mut as int64: ml = stdCollectionLength(mh)
+                                                infinite { route { sp >= ml or mh[sp] != "0" ==> { break } _ ==> { sp = sp + 1 } } }
+                                                emit(nice, pfx + "nan:0x" + mh[sp..ml], "ok")
+                                          }
+                                    }
+                              }
+                              exp11 == 0 and mant52 == 0 ==> { emit(nice, pfx + "0x0p+0", "ok") }
+                              exp11 == 0 ==> { emit(nice, pfx + "0x0." + mh + "p-1022", "ok") }
+                              _ ==> {
+                                    mut as int64: ev = exp11 - 1023
+                                    mut as string: epfx = ""
+                                    route { ev >= 0 ==> { epfx = "+" } _ ==> {} }
+                                    emit(nice, pfx + "0x1." + mh + "p" + epfx + ev, "ok")
+                              }
+                        }
+                  }
+            }
+      }
+
+      op was3FloatUnOpBits (as string: op_nm, as int64: bx_in, as bool: is_f32) as int64 ==> {
+            mut as int64: sign_mask = (-9223372036854775807) - 1
+            mut as int64: mag_mask = 9223372036854775807
+            mut as int64: exp_mask = 9218868437227405312
+            mut as int64: mant_mask = 4503599627370495
+            mut as int64: canon_nan = 9221120237041090560
+            mut as int64: bx = bx_in
+            route {
+                  is_f32 ==> {
+                        sign_mask = 2147483648
+                        mag_mask = 2147483647
+                        exp_mask = 2139095040
+                        mant_mask = 8388607
+                        canon_nan = 2143289344
+                        bx = bx_in & 4294967295
+                  }
+                  _ ==> {}
+            }
+            route {
+                  op_nm == "abs" ==> { emit(nice, bx & mag_mask, "ok") }
+                  op_nm == "neg" ==> {
+                        mut as int64: nb = bx ^ sign_mask
+                        route { is_f32 ==> { nb = nb & 4294967295 } _ ==> {} }
+                        emit(nice, nb, "ok")
+                  }
+                  _ ==> {}
+            }
+            mut as bool: is_nan = ((bx & exp_mask) == exp_mask and (bx & mant_mask) != 0)
+            mut as bool: is_inf = ((bx & exp_mask) == exp_mask and (bx & mant_mask) == 0)
+            mut as bool: is_zero = ((bx & mag_mask) == 0)
+            mut as int64: sgn_b = 0
+            route { (bx & sign_mask) != 0 ==> { sgn_b = 1 } _ ==> {} }
+            mut as int64: zero_signed = 0
+            route { sgn_b == 1 ==> { zero_signed = sign_mask } _ ==> {} }
+            route {
+                  is_nan ==> { emit(nice, canon_nan, "ok") }
+                  is_zero ==> { emit(nice, bx, "ok") }
+                  op_nm == "sqrt" ==> {
+                        route {
+                              sgn_b == 1 ==> { emit(nice, canon_nan, "ok") }
+                              is_inf ==> { emit(nice, bx, "ok") }
+                              _ ==> {
+                                    mut as int64: s_b64 = bx
+                                    route { is_f32 ==> { s_b64 = was3F32BitsToF64Bits(bx) } _ ==> {} }
+                                    mut as int64: s_exp = (s_b64 >>> 52) & 2047
+                                    mut as int64: s_mant = s_b64 & 4503599627370495
+                                    mut as int64: sig53 = s_mant
+                                    mut as int64: s_ev = -1022
+                                    route {
+                                          s_exp == 0 ==> {
+                                                infinite {
+                                                      route {
+                                                            sig53 >= 4503599627370496 ==> { break }
+                                                            _ ==> { sig53 = sig53 << 1; s_ev = s_ev - 1 }
+                                                      }
+                                                }
+                                          }
+                                          _ ==> {
+                                                sig53 = s_mant | 4503599627370496
+                                                s_ev = s_exp - 1023
+                                          }
+                                    }
+                                    route {
+                                          (s_ev & 1) != 0 ==> {
+                                                sig53 = sig53 << 1
+                                                s_ev = s_ev - 1
+                                          }
+                                          _ ==> {}
+                                    }
+                                    mut as int64: s_er = s_ev /i 2
+                                    mut as int64: s_rem = 0
+                                    mut as int64: s_q = 0
+                                    mut as int64: s_i = 53
+                                    infinite {
+                                          route {
+                                                s_i < 0 ==> { break }
+                                                _ ==> {
+                                                      mut as int64: s_sh = s_i * 2 - 54
+                                                      mut as int64: top2 = 0
+                                                      route { s_sh >= 0 ==> { top2 = (sig53 >>> s_sh) & 3 } _ ==> {} }
+                                                      s_rem = (s_rem << 2) | top2
+                                                      mut as int64: s_cand = (s_q << 2) | 1
+                                                      route {
+                                                            s_rem >= s_cand ==> {
+                                                                  s_rem = s_rem - s_cand
+                                                                  s_q = (s_q << 1) | 1
+                                                            }
+                                                            _ ==> {
+                                                                  s_q = s_q << 1
+                                                            }
+                                                      }
+                                                      s_i = s_i - 1
+                                                }
+                                          }
+                                    }
+                                    mut as int64: mant53 = s_q >>> 1
+                                    mut as int64: rbit = s_q & 1
+                                    route {
+                                          rbit == 1 and (s_rem != 0 or (mant53 & 1) == 1) ==> {
+                                                mant53 = mant53 + 1
+                                          }
+                                          _ ==> {}
+                                    }
+                                    route {
+                                          mant53 >= 9007199254740992 ==> {
+                                                mant53 = 4503599627370496
+                                                s_er = s_er + 1
+                                          }
+                                          _ ==> {}
+                                    }
+                                    mut as int64: sq64 = ((s_er + 1023) << 52) | (mant53 & 4503599627370495)
+                                    route {
+                                          is_f32 ==> { emit(nice, was3F64BitsToF32Bits(sq64), "ok") }
+                                          _ ==> { emit(nice, sq64, "ok") }
+                                    }
+                              }
+                        }
+                  }
+                  is_inf ==> { emit(nice, bx, "ok") }
+                  _ ==> {
+                        mut as float64: fx = 0.0
+                        route { is_f32 ==> { fx = was3BitsToF32Direct(bx) } _ ==> { fx = was3BitsToF64Direct(bx) } }
+                        mut as float64: rf = fx
+                        route {
+                              fx >= 4503599627370496.0 or fx <= -4503599627370496.0 ==> { rf = fx }
+                              _ ==> {
+                                    mut as int64: ti = fx as int64
+                                    mut as float64: tf = ti as float64
+                                    route {
+                                          op_nm == "trunc" ==> { rf = tf }
+                                          op_nm == "floor" ==> {
+                                                route { fx < tf ==> { rf = tf - 1.0 } _ ==> { rf = tf } }
+                                          }
+                                          op_nm == "ceil" ==> {
+                                                route { fx > tf ==> { rf = tf + 1.0 } _ ==> { rf = tf } }
+                                          }
+                                          _ ==> {
+                                                #L nearest (ties to even)
+                                                mut as float64: fl = tf
+                                                route { fx < tf ==> { fl = tf - 1.0 } _ ==> {} }
+                                                mut as float64: diff = fx - fl
+                                                rf = fl
+                                                route {
+                                                      diff > 0.5 ==> { rf = fl + 1.0 }
+                                                      diff == 0.5 ==> {
+                                                            mut as int64: qi = fl as int64
+                                                            route { (qi & 1) != 0 ==> { rf = fl + 1.0 } _ ==> {} }
+                                                      }
+                                                      _ ==> {}
+                                                }
+                                          }
+                                    }
+                              }
+                        }
+                        route { rf == 0.0 ==> { emit(nice, zero_signed, "ok") } _ ==> {} }
+                        route {
+                              is_f32 ==> { emit(nice, was3F32ToBitsDirect(rf), "ok") }
+                              _ ==> { emit(nice, was3F64ToBitsDirect(rf), "ok") }
+                        }
+                  }
+            }
+      }
+
+      op was3FloatBinOpBits (as string: op_nm, as int64: b1_in, as int64: b2_in, as bool: is_f32) as int64 ==> {
+            mut as int64: sign_mask = (-9223372036854775807) - 1
+            mut as int64: mag_mask = 9223372036854775807
+            mut as int64: exp_mask = 9218868437227405312
+            mut as int64: mant_mask = 4503599627370495
+            mut as int64: canon_nan = 9221120237041090560
+            mut as int64: b1 = b1_in
+            mut as int64: b2 = b2_in
+            route {
+                  is_f32 ==> {
+                        sign_mask = 2147483648
+                        mag_mask = 2147483647
+                        exp_mask = 2139095040
+                        mant_mask = 8388607
+                        canon_nan = 2143289344
+                        b1 = b1_in & 4294967295
+                        b2 = b2_in & 4294967295
+                  }
+                  _ ==> {}
+            }
+            route {
+                  op_nm == "copysign" ==> {
+                        mut as int64: cs = (b1 & mag_mask) | (b2 & sign_mask)
+                        route { is_f32 ==> { cs = cs & 4294967295 } _ ==> {} }
+                        emit(nice, cs, "ok")
+                  }
+                  _ ==> {}
+            }
+            mut as string: eff_op = op_nm
+            route {
+                  op_nm == "sub" ==> {
+                        b2 = b2 ^ sign_mask
+                        route { is_f32 ==> { b2 = b2 & 4294967295 } _ ==> {} }
+                        eff_op = "add"
+                  }
+                  _ ==> {}
+            }
+            mut as bool: nan1 = ((b1 & exp_mask) == exp_mask and (b1 & mant_mask) != 0)
+            mut as bool: nan2 = ((b2 & exp_mask) == exp_mask and (b2 & mant_mask) != 0)
+            mut as bool: inf1 = ((b1 & exp_mask) == exp_mask and (b1 & mant_mask) == 0)
+            mut as bool: inf2 = ((b2 & exp_mask) == exp_mask and (b2 & mant_mask) == 0)
+            mut as bool: z1 = ((b1 & mag_mask) == 0)
+            mut as bool: z2 = ((b2 & mag_mask) == 0)
+            mut as int64: s1 = 0
+            mut as int64: s2 = 0
+            route { (b1 & sign_mask) != 0 ==> { s1 = 1 } _ ==> {} }
+            route { (b2 & sign_mask) != 0 ==> { s2 = 1 } _ ==> {} }
+            mut as int64: xs = s1 ^ s2
+            mut as int64: z_xs = 0
+            mut as int64: inf_xs = exp_mask
+            route { xs == 1 ==> { z_xs = sign_mask; inf_xs = sign_mask | exp_mask } _ ==> {} }
+
+            route {
+                  eff_op == "pmin" or eff_op == "pmax" ==> {
+                        route {
+                              nan1 or nan2 or (z1 and z2) ==> { emit(nice, b1, "ok") }
+                              _ ==> {
+                                    mut as float64: pf1 = 0.0
+                                    mut as float64: pf2 = 0.0
+                                    route { is_f32 ==> { pf1 = was3BitsToF32Direct(b1); pf2 = was3BitsToF32Direct(b2) } _ ==> { pf1 = was3BitsToF64Direct(b1); pf2 = was3BitsToF64Direct(b2) } }
+                                    route {
+                                          eff_op == "pmin" ==> { route { pf2 < pf1 ==> { emit(nice, b2, "ok") } _ ==> { emit(nice, b1, "ok") } } }
+                                          _ ==> { route { pf1 < pf2 ==> { emit(nice, b2, "ok") } _ ==> { emit(nice, b1, "ok") } } }
+                                    }
+                              }
+                        }
+                  }
+                  nan1 or nan2 ==> { emit(nice, canon_nan, "ok") }
+                  eff_op == "min" ==> {
+                        route {
+                              z1 and z2 ==> { route { s1 == 1 or s2 == 1 ==> { emit(nice, sign_mask, "ok") } _ ==> { emit(nice, 0, "ok") } } }
+                              _ ==> {
+                                    mut as float64: mf1 = 0.0
+                                    mut as float64: mf2 = 0.0
+                                    route { is_f32 ==> { mf1 = was3BitsToF32Direct(b1); mf2 = was3BitsToF32Direct(b2) } _ ==> { mf1 = was3BitsToF64Direct(b1); mf2 = was3BitsToF64Direct(b2) } }
+                                    route { mf1 < mf2 ==> { emit(nice, b1, "ok") } _ ==> { emit(nice, b2, "ok") } }
+                              }
+                        }
+                  }
+                  eff_op == "max" ==> {
+                        route {
+                              z1 and z2 ==> { route { s1 == 0 or s2 == 0 ==> { emit(nice, 0, "ok") } _ ==> { emit(nice, sign_mask, "ok") } } }
+                              _ ==> {
+                                    mut as float64: mf1 = 0.0
+                                    mut as float64: mf2 = 0.0
+                                    route { is_f32 ==> { mf1 = was3BitsToF32Direct(b1); mf2 = was3BitsToF32Direct(b2) } _ ==> { mf1 = was3BitsToF64Direct(b1); mf2 = was3BitsToF64Direct(b2) } }
+                                    route { mf1 > mf2 ==> { emit(nice, b1, "ok") } _ ==> { emit(nice, b2, "ok") } }
+                              }
+                        }
+                  }
+                  eff_op == "add" ==> {
+                        route {
+                              inf1 and inf2 ==> { route { s1 == s2 ==> { emit(nice, b1, "ok") } _ ==> { emit(nice, canon_nan, "ok") } } }
+                              inf1 ==> { emit(nice, b1, "ok") }
+                              inf2 ==> { emit(nice, b2, "ok") }
+                              z1 and z2 ==> { route { s1 == 1 and s2 == 1 ==> { emit(nice, sign_mask, "ok") } _ ==> { emit(nice, 0, "ok") } } }
+                              z1 ==> { emit(nice, b2, "ok") }
+                              z2 ==> { emit(nice, b1, "ok") }
+                              _ ==> {
+                                    mut as float64: af1 = 0.0
+                                    mut as float64: af2 = 0.0
+                                    route { is_f32 ==> { af1 = was3BitsToF32Direct(b1); af2 = was3BitsToF32Direct(b2) } _ ==> { af1 = was3BitsToF64Direct(b1); af2 = was3BitsToF64Direct(b2) } }
+                                    mut as float64: ar = af1 + af2
+                                    route {
+                                          not (ar == ar) ==> { emit(nice, canon_nan, "ok") }
+                                          ar == 0.0 ==> { emit(nice, 0, "ok") }
+                                          is_f32 ==> { emit(nice, was3F32ToBitsDirect(ar), "ok") }
+                                          _ ==> { emit(nice, was3F64ToBitsDirect(ar), "ok") }
+                                    }
+                              }
+                        }
+                  }
+                  eff_op == "mul" ==> {
+                        route {
+                              (z1 and inf2) or (inf1 and z2) ==> { emit(nice, canon_nan, "ok") }
+                              inf1 or inf2 ==> { emit(nice, inf_xs, "ok") }
+                              z1 or z2 ==> { emit(nice, z_xs, "ok") }
+                              _ ==> {
+                                    mut as float64: xf1 = 0.0
+                                    mut as float64: xf2 = 0.0
+                                    route { is_f32 ==> { xf1 = was3BitsToF32Direct(b1); xf2 = was3BitsToF32Direct(b2) } _ ==> { xf1 = was3BitsToF64Direct(b1); xf2 = was3BitsToF64Direct(b2) } }
+                                    mut as float64: xr = xf1 * xf2
+                                    route {
+                                          not (xr == xr) ==> { emit(nice, canon_nan, "ok") }
+                                          xr == 0.0 ==> { emit(nice, z_xs, "ok") }
+                                          is_f32 ==> {
+                                                mut as int64: rb32 = was3F32ToBitsDirect(xr)
+                                                route { (rb32 & mag_mask) == 0 ==> { emit(nice, z_xs, "ok") } _ ==> { emit(nice, rb32, "ok") } }
+                                          }
+                                          _ ==> {
+                                                mut as int64: rb64 = was3F64ToBitsDirect(xr)
+                                                route { (rb64 & mag_mask) == 0 ==> { emit(nice, z_xs, "ok") } _ ==> { emit(nice, rb64, "ok") } }
+                                          }
+                                    }
+                              }
+                        }
+                  }
+                  _ ==> {
+                        #L div
+                        route {
+                              (inf1 and inf2) or (z1 and z2) ==> { emit(nice, canon_nan, "ok") }
+                              inf1 or z2 ==> { emit(nice, inf_xs, "ok") }
+                              z1 or inf2 ==> { emit(nice, z_xs, "ok") }
+                              _ ==> {
+                                    mut as float64: df1 = 0.0
+                                    mut as float64: df2 = 0.0
+                                    route { is_f32 ==> { df1 = was3BitsToF32Direct(b1); df2 = was3BitsToF32Direct(b2) } _ ==> { df1 = was3BitsToF64Direct(b1); df2 = was3BitsToF64Direct(b2) } }
+                                    mut as float64: dr = df1 /f df2
+                                    route {
+                                          not (dr == dr) ==> { emit(nice, canon_nan, "ok") }
+                                          dr == 0.0 ==> { emit(nice, z_xs, "ok") }
+                                          is_f32 ==> {
+                                                mut as int64: qb32 = was3F32ToBitsDirect(dr)
+                                                route { (qb32 & mag_mask) == 0 ==> { emit(nice, z_xs, "ok") } _ ==> { emit(nice, qb32, "ok") } }
+                                          }
+                                          _ ==> {
+                                                mut as int64: qb64 = was3F64ToBitsDirect(dr)
+                                                route { (qb64 & mag_mask) == 0 ==> { emit(nice, z_xs, "ok") } _ ==> { emit(nice, qb64, "ok") } }
+                                          }
+                                    }
+                              }
+                        }
+                  }
+            }
+      }
+
+      op was3FloatCmpBits (as string: op_nm, as int64: b1_in, as int64: b2_in, as bool: is_f32) as int64 ==> {
+            mut as int64: mag_mask = 9223372036854775807
+            mut as int64: exp_mask = 9218868437227405312
+            mut as int64: mant_mask = 4503599627370495
+            mut as int64: b1 = b1_in
+            mut as int64: b2 = b2_in
+            route {
+                  is_f32 ==> {
+                        mag_mask = 2147483647
+                        exp_mask = 2139095040
+                        mant_mask = 8388607
+                        b1 = b1_in & 4294967295
+                        b2 = b2_in & 4294967295
+                  }
+                  _ ==> {}
+            }
+            mut as bool: nan1 = ((b1 & exp_mask) == exp_mask and (b1 & mant_mask) != 0)
+            mut as bool: nan2 = ((b2 & exp_mask) == exp_mask and (b2 & mant_mask) != 0)
+            route {
+                  nan1 or nan2 ==> {
+                        route { op_nm == "ne" ==> { emit(nice, 1, "ok") } _ ==> { emit(nice, 0, "ok") } }
+                  }
+                  _ ==> {}
+            }
+            mut as bool: both_z = ((b1 & mag_mask) == 0 and (b2 & mag_mask) == 0)
+            route {
+                  both_z ==> {
+                        route {
+                              op_nm == "eq" or op_nm == "le" or op_nm == "ge" ==> { emit(nice, 1, "ok") }
+                              _ ==> { emit(nice, 0, "ok") }
+                        }
+                  }
+                  _ ==> {}
+            }
+            mut as float64: f1 = 0.0
+            mut as float64: f2 = 0.0
+            route { is_f32 ==> { f1 = was3BitsToF32Direct(b1); f2 = was3BitsToF32Direct(b2) } _ ==> { f1 = was3BitsToF64Direct(b1); f2 = was3BitsToF64Direct(b2) } }
+            route {
+                  op_nm == "eq" ==> { route { f1 == f2 ==> { emit(nice, 1, "ok") } _ ==> { emit(nice, 0, "ok") } } }
+                  op_nm == "ne" ==> { route { not (f1 == f2) ==> { emit(nice, 1, "ok") } _ ==> { emit(nice, 0, "ok") } } }
+                  op_nm == "lt" ==> { route { f1 < f2 ==> { emit(nice, 1, "ok") } _ ==> { emit(nice, 0, "ok") } } }
+                  op_nm == "gt" ==> { route { f1 > f2 ==> { emit(nice, 1, "ok") } _ ==> { emit(nice, 0, "ok") } } }
+                  op_nm == "le" ==> { route { f1 <= f2 ==> { emit(nice, 1, "ok") } _ ==> { emit(nice, 0, "ok") } } }
+                  _ ==> { route { f1 >= f2 ==> { emit(nice, 1, "ok") } _ ==> { emit(nice, 0, "ok") } } }
+            }
+      }
+
+      op was3EncodeV128I64x2Hex (as int64: lo64, as int64: hi64) as string ==> {
+            emit(nice, was3EncodeI64LeHex(lo64) + was3EncodeI64LeHex(hi64), "ok")
+      }
+
+      op was3EncodeV128F64x2Hex (as float64: f0, as float64: f1) as string ==> {
+            emit(nice, was3EncodeF64Hex(f0) + was3EncodeF64Hex(f1), "ok")
+      }
+
+      op was3AsciiByte (as string: ch) as int64 ==> {
+            route {
+                  ch == "\n" ==> { emit(nice, 10, "ok") }
+                  ch == "\r" ==> { emit(nice, 13, "ok") }
+                  ch == "\t" ==> { emit(nice, 9, "ok") }
+                  ch == " " ==> { emit(nice, 32, "ok") }
+                  _ ==> {}
+            }
+            mut as string: tbl = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+            mut as int64: k = 1
+            infinite {
+                  route {
+                        k > 95 ==> { break }
+                        tbl[k] == ch ==> { emit(nice, k + 31, "ok") }
+                        _ ==> { k = k + 1 }
+                  }
+            }
+            emit(nice, 63, "ok")
+      }
+
+      op was3ByteToChar (as int64: b) as string ==> {
+            route {
+                  b == 10 ==> { emit(nice, "\n", "ok") }
+                  b == 13 ==> { emit(nice, "\r", "ok") }
+                  b == 9 ==> { emit(nice, "\t", "ok") }
+                  b >= 32 and b <= 126 ==> {
+                        mut as string: tbl = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+                        emit(nice, tbl[b - 31], "ok")
+                  }
+                  _ ==> { emit(nice, "?", "ok") }
+            }
+      }
+
+      op was3StringToBytes (as string: s) as list of data ==> {
+            mut as int64: slen = stdCollectionLength(s)
+            route {
+                  slen >= 11 and s[1..11] == "__FXBHEX__:" ==> {
+                        route {
+                              slen == 11 ==> { emit(nice, [], "ok") }
+                              _ ==> { emit(nice, was3HexToBytes(s[12..slen]), "ok") }
+                        }
+                  }
+                  _ ==> {}
+            }
+            mut as string: esc = stdStringLlvmEscape(s)
+            mut as int64: n = stdCollectionLength(esc)
+            mut as list of data: out = []
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > n ==> { break }
+                        _ ==> {
+                              mut as string: ch = esc[i]
+                              route {
+                                    ch == "\\" and i + 2 <= n ==> {
+                                          mut as int64: b = (was3HexDigitVal(esc[i + 1]) << 4) | was3HexDigitVal(esc[i + 2])
+                                          out = stdListPushBack(out, b)
+                                          i = i + 3
+                                    }
+                                    _ ==> {
+                                          out = stdListPushBack(out, was3AsciiByte(ch))
+                                          i = i + 1
+                                    }
+                              }
+                        }
+                  }
+            }
+            emit(nice, out, "ok")
+      }
+
+      op was3IsValidUtf8 (as list of data: bytes) as bool ==> {
+            mut as int64: n = stdCollectionLength(bytes)
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > n ==> { emit(nice, true, "ok") }
+                        _ ==> {
+                              mut as int64: b0 = (bytes[i] as int64) & 255
+                              route {
+                                    b0 <= 127 ==> { i = i + 1 }
+                                    b0 >= 194 and b0 <= 223 ==> {
+                                          route { (i + 1) > n ==> { emit(nice, false, "ok") } _ ==> {} }
+                                          mut as int64: b1 = (bytes[i + 1] as int64) & 255
+                                          route { b1 < 128 or b1 > 191 ==> { emit(nice, false, "ok") } _ ==> { i = i + 2 } }
+                                    }
+                                    b0 >= 224 and b0 <= 239 ==> {
+                                          route { (i + 2) > n ==> { emit(nice, false, "ok") } _ ==> {} }
+                                          mut as int64: b1 = (bytes[i + 1] as int64) & 255
+                                          mut as int64: b2 = (bytes[i + 2] as int64) & 255
+                                          route {
+                                                b1 < 128 or b1 > 191 or b2 < 128 or b2 > 191 ==> { emit(nice, false, "ok") }
+                                                b0 == 224 and b1 < 160 ==> { emit(nice, false, "ok") }
+                                                b0 == 237 and b1 > 159 ==> { emit(nice, false, "ok") }
+                                                _ ==> { i = i + 3 }
+                                          }
+                                    }
+                                    b0 >= 240 and b0 <= 244 ==> {
+                                          route { (i + 3) > n ==> { emit(nice, false, "ok") } _ ==> {} }
+                                          mut as int64: b1 = (bytes[i + 1] as int64) & 255
+                                          mut as int64: b2 = (bytes[i + 2] as int64) & 255
+                                          mut as int64: b3 = (bytes[i + 3] as int64) & 255
+                                          route {
+                                                b1 < 128 or b1 > 191 or b2 < 128 or b2 > 191 or b3 < 128 or b3 > 191 ==> { emit(nice, false, "ok") }
+                                                b0 == 240 and b1 < 144 ==> { emit(nice, false, "ok") }
+                                                b0 == 244 and b1 > 143 ==> { emit(nice, false, "ok") }
+                                                _ ==> { i = i + 4 }
+                                          }
+                                    }
+                                    _ ==> { emit(nice, false, "ok") }
+                              }
+                        }
+                  }
+            }
+      }
+
+      op was3BytesToNameStr (as list of data: bytes) as string ==> {
+            mut as int64: n = stdCollectionLength(bytes)
+            mut as bool: has_ctl = (not was3IsValidUtf8(bytes))
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        has_ctl or i > n ==> { break }
+                        _ ==> {
+                              mut as int64: bv = (bytes[i] as int64) & 255
+                              route {
+                                    bv == 0 or (bv < 32 and bv != 9 and bv != 10 and bv != 13) or bv == 127 ==> {
+                                          has_ctl = true
+                                          break
+                                    }
+                                    _ ==> { i = i + 1 }
+                              }
+                        }
+                  }
+            }
+            route {
+                  has_ctl ==> { emit(nice, "__FXBHEX__:" + was3BytesToHex(bytes), "ok") }
+                  _ ==> { emit(nice, was3BytesToUtf8(bytes), "ok") }
+            }
+      }
+
+      op was3BytesToUtf8 (as list of data: bytes) as string ==> {
+            mut as int64: n = stdCollectionLength(bytes)
+            mut as bool: need_decode = false
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > n ==> { break }
+                        _ ==> {
+                              mut as int64: b = (bytes[i] as int64) & 255
+                              route {
+                                    b >= 127 or b == 37 or (b > 0 and b < 32 and b != 9 and b != 10 and b != 13) ==> {
+                                          need_decode = true
+                                          break
+                                    }
+                                    _ ==> { i = i + 1 }
+                              }
+                        }
+                  }
+            }
+            mut as list of data: parts = []
+            i = 1
+            route {
+                  not need_decode ==> {
+                        infinite {
+                              route {
+                                    i > n ==> { break }
+                                    _ ==> {
+                                          mut as int64: b = (bytes[i] as int64) & 255
+                                          route {
+                                                b != 0 ==> {
+                                                      parts = stdListPushBack(parts, was3ByteToChar(b))
+                                                }
+                                                _ ==> {}
+                                          }
+                                          i = i + 1
+                                    }
+                              }
+                        }
+                        emit(nice, was3JoinParts(parts), "ok")
+                  }
+                  _ ==> {
+                        infinite {
+                              route {
+                                    i > n ==> { break }
+                                    _ ==> {
+                                          mut as int64: b = (bytes[i] as int64) & 255
+                                          route {
+                                                b == 0 ==> {}
+                                                b == 37 ==> {
+                                                      parts = stdListPushBack(parts, "%25")
+                                                }
+                                                b == 9 or b == 10 or b == 13 or (b >= 32 and b <= 126) ==> {
+                                                      parts = stdListPushBack(parts, was3ByteToChar(b))
+                                                }
+                                                _ ==> {
+                                                      parts = stdListPushBack(parts, "%" + was3ByteToHex(b))
+                                                }
+                                          }
+                                          i = i + 1
+                                    }
+                              }
+                        }
+                        emit(nice, stdNetUrlDecode(was3JoinParts(parts)), "ok")
+                  }
+            }
+      }
+
+      op was3EncodeUtf8Hex (as string: s) as string ==> {
+            mut as list of data: bs = was3StringToBytes(s)
+            mut as list of data: parts = []
+            mut as int64: n = stdCollectionLength(bs)
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > n ==> { break }
+                        _ ==> {
+                              parts = stdListPushBack(parts, was3ByteToHex(bs[i] as int64))
+                              i = i + 1
+                        }
+                  }
+            }
+            emit(nice, was3JoinParts(parts), "ok")
+      }
+
+      op was3EncodeName (as string: s) as string ==> {
+            mut as string: uhex = was3EncodeUtf8Hex(s)
+            mut as int64: blen = stdCollectionLength(uhex) /i 2
+            emit(nice, was3EncodeUleb128(blen) + uhex, "ok")
+      }
+
+      op was3DecodeName (as list of data: bytes, as int64: pos) as map ==> {
+            mut as map: lr = was1DecodeUlebBounded(bytes, pos, 32)
+            mut as map: res = map{}
+            route {
+                  lr["ok"] != true ==> {
+                        res["ok"] = false
+                        res["error"] = "" + lr["error"]
+                        res["val"] = ""
+                        res["next"] = lr["next"] as int64
+                        emit(nice, res, "ok")
+                  }
+                  _ ==> {}
+            }
+            mut as int64: blen = lr["val"] as int64
+            mut as int64: p = lr["next"] as int64
+            mut as int64: total = stdCollectionLength(bytes)
+            route {
+                  blen < 0 or blen > 1000000 or (p + blen - 1) > total ==> {
+                        res["ok"] = false
+                        res["error"] = "unexpected end"
+                        res["val"] = ""
+                        res["next"] = total + 1
+                        emit(nice, res, "ok")
+                  }
+                  _ ==> {}
+            }
+            mut as list of data: bparts = []
+            mut as int64: i = 0
+            infinite {
+                  route {
+                        i >= blen ==> { break }
+                        _ ==> {
+                              bparts = stdListPushBack(bparts, (bytes[p + i] as int64) & 255)
+                              i = i + 1
+                        }
+                  }
+            }
+            route {
+                  not was3IsValidUtf8(bparts) ==> {
+                        res["ok"] = false
+                        res["error"] = "invalid UTF-8 encoding"
+                        res["val"] = ""
+                        res["next"] = p + blen
+                        emit(nice, res, "ok")
+                  }
+                  _ ==> {}
+            }
+            res["ok"] = true
+            res["error"] = ""
+            res["val"] = was3BytesToNameStr(bparts)
+            res["next"] = p + blen
+            emit(nice, res, "ok")
+      }
+
+      op was3EscapeWatString (as string: s) as string ==> {
+            mut as list of data: parts = []
+            mut as int64: n = stdCollectionLength(s)
+            route {
+                  n >= 11 and s[1..11] == "__FXBHEX__:" ==> {
+                        mut as int64: hp = 12
+                        infinite {
+                              route {
+                                    hp + 1 > n ==> { break }
+                                    _ ==> {
+                                          parts = stdListPushBack(parts, "\\" + s[hp] + s[hp + 1])
+                                          hp = hp + 2
+                                    }
+                              }
+                        }
+                        emit(nice, was3JoinParts(parts), "ok")
+                  }
+                  _ ==> {}
+            }
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > n ==> { break }
+                        _ ==> {
+                              mut as string: ch = s[i]
+                              route {
+                                    ch == "\\" ==> { parts = stdListPushBack(parts, "\\\\") }
+                                    ch == "\"" ==> { parts = stdListPushBack(parts, "\\\"") }
+                                    ch == "\n" ==> { parts = stdListPushBack(parts, "\\n") }
+                                    ch == "\r" ==> { parts = stdListPushBack(parts, "\\r") }
+                                    ch == "\t" ==> { parts = stdListPushBack(parts, "\\t") }
+                                    _ ==> { parts = stdListPushBack(parts, ch) }
+                              }
+                              i = i + 1
+                        }
+                  }
+            }
+            emit(nice, was3JoinParts(parts), "ok")
+      }
+}

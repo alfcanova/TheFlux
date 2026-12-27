@@ -48,49 +48,49 @@ mut as int64: d = d0
 #L Execucao das 64 rodadas
 mut as int64: i = 0
 infinite (i < 64) {
-      mut as int64: f = 0
-      mut as int64: g = 0
+   mut as int64: f = 0
+   mut as int64: g = 0
 
-      route {
-            i <= 15 ==> {
-                  #L F(b, c, d) = (b & c) | (~b & d)
-                  mut as int64: notB = 4294967295 - b
-                  f = (b & c) | (notB & d)
-                  g = i
-            }
-            i <= 31 ==> {
-                  #L G(b, c, d) = (d & b) | (~d & c)
-                  mut as int64: notD = 4294967295 - d
-                  f = (d & b) | (notD & c)
-                  g = ((5 * i) + 1) /r 16
-            }
-            i <= 47 ==> {
-                  #L H(b, c, d) = b ^ c ^ d
-                  f = (b ^ c ^ d) & 4294967295
-                  g = ((3 * i) + 5) /r 16
-            }
-            _ ==> {
-                  #L I(b, c, d) = c ^ (b | ~d)
-                  mut as int64: notD2 = 4294967295 - d
-                  f = (c ^ (b | notD2)) & 4294967295
-                  g = (7 * i) /r 16
-            }
+   route {
+      i <= 15 ==> {
+         #L F(b, c, d) = (b & c) | (~b & d)
+         mut as int64: notB = 4294967295 - b
+         f = (b & c) | (notB & d)
+         g = i
       }
+      i <= 31 ==> {
+         #L G(b, c, d) = (d & b) | (~d & c)
+         mut as int64: notD = 4294967295 - d
+         f = (d & b) | (notD & c)
+         g = ((5 * i) + 1) /r 16
+      }
+      i <= 47 ==> {
+         #L H(b, c, d) = b ^ c ^ d
+         f = (b ^ c ^ d) & 4294967295
+         g = ((3 * i) + 5) /r 16
+      }
+      _ ==> {
+         #L I(b, c, d) = c ^ (b | ~d)
+         mut as int64: notD2 = 4294967295 - d
+         f = (c ^ (b | notD2)) & 4294967295
+         g = (7 * i) /r 16
+      }
+   }
 
-      #L Indice 1-based para lista M
-      mut as int64: mVal = M[g + 1]
-      mut as int64: kVal = K[i + 1]
-      mut as int64: sVal = s[i + 1]
+   #L Indice 1-based para lista M
+   mut as int64: mVal = M[g + 1]
+   mut as int64: kVal = K[i + 1]
+   mut as int64: sVal = s[i + 1]
 
-      mut as int64: sumF = (f + a + kVal + mVal) /r 4294967296
-      mut as int64: rolF = ((sumF << sVal) & 4294967295) | (sumF >> (32 - sVal))
+   mut as int64: sumF = (f + a + kVal + mVal) /r 4294967296
+   mut as int64: rolF = ((sumF << sVal) & 4294967295) | (sumF >> (32 - sVal))
 
-      a = d
-      d = c
-      c = b
-      b = (b + rolF) /r 4294967296
+   a = d
+   d = c
+   c = b
+   b = (b + rolF) /r 4294967296
 
-      i = i + 1
+   i = i + 1
 }
 
 #L Adicao ao estado acumulado
@@ -115,10 +115,10 @@ mut as int64: expC = 419255425
 mut as int64: expD = 913312095
 
 route {
-      digestA == expA and digestB == expB and digestC == expC and digestD == expD ==> {
-            println("   SUCESSO: Digest MD5 validado estritamente com RFC 1321!")
-      }
-      _ ==> {
-            println("   FALHA: Divergencia no calculo do hash MD5!")
-      }
+   digestA == expA and digestB == expB and digestC == expC and digestD == expD ==> {
+      println("   SUCESSO: Digest MD5 validado estritamente com RFC 1321!")
+   }
+   _ ==> {
+      println("   FALHA: Divergencia no calculo do hash MD5!")
+   }
 }

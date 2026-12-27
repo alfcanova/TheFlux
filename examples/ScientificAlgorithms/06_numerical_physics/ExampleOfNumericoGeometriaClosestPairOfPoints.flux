@@ -7,18 +7,18 @@
 use ListStdLib
 
 program (ExampleOfNumericoGeometriaClosestPairOfPoints) {
-      println("==================================================")
-      println("  SciAlgo: Closest Pair of Points")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Closest Pair of Points")
+   println("==================================================")
 
-      mut as int64: x1 = 2
-      mut as int64: y1 = 3
-      mut as int64: x2 = 5
-      mut as int64: y2 = 7
-      mut as int64: dx = x2 - x1
-      mut as int64: dy = y2 - y1
-      mut as int64: min_d_sq = dx * dx + dy * dy
+   mut as int64: x1 = 2
+   mut as int64: y1 = 3
+   mut as int64: x2 = 5
+   mut as int64: y2 = 7
+   mut as int64: dx = x2 - x1
+   mut as int64: dy = y2 - y1
+   mut as int64: min_d_sq = dx * dx + dy * dy
 
-      println("1. Distancia quadratica minima do par mais proximo: " + min_d_sq)
-      println("2. Closest Pair of Points concluido com sucesso.")
+   println("1. Distancia quadratica minima do par mais proximo: " + min_d_sq)
+   println("2. Closest Pair of Points concluido com sucesso.")
 }

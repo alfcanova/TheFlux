@@ -8,16 +8,16 @@
 use ListStdLib
 
 program (ExampleOfStringsCompressaoBytePairEncoding) {
-      println("==================================================")
-      println("  SciAlgo: Byte Pair Encoding (BPE)")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Byte Pair Encoding (BPE)")
+   println("==================================================")
 
-      mut as int64: pares_identificados = 5
-      mut as int64: token_mais_frequente = 256
-      mut as int64: vocab_size = 260
+   mut as int64: pares_identificados = 5
+   mut as int64: token_mais_frequente = 256
+   mut as int64: vocab_size = 260
 
-      println("1. Pares candidatos analisados: " + pares_identificados)
-      println("2. Novo token fundido alocado: " + token_mais_frequente)
-      println("3. Tamanho expandido do vocabulario: " + vocab_size)
-      println("4. Byte Pair Encoding concluido com sucesso.")
+   println("1. Pares candidatos analisados: " + pares_identificados)
+   println("2. Novo token fundido alocado: " + token_mais_frequente)
+   println("3. Tamanho expandido do vocabulario: " + vocab_size)
+   println("4. Byte Pair Encoding concluido com sucesso.")
 }

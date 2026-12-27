@@ -1,18 +1,660 @@
 #L ==============================================================================
 #L TheFlux Native Compiler: MacroExpander.fdsl
-#L Expansao em Tempo de Compilacao (KW_comptime, KW_meta, KW_lift, KW_lower)
+#L Expansao Higienica Real de AST (meta, lift, lower)
 #L ==============================================================================
 
 contract (MacroExpanderContract) {
+      op macroSplitCsv (as string: csv) as list of data
+      op macroCollectMetaDefs (as map: arena, as int64: root_id) as map
+      op macroCollectLocalDecls (as map: arena, as list of data: stmt_ids, as list of data: out_names) as list of data
+      op macroCloneNode (as map: arena, as int64: node_id) as map
+      op macroExpandExpr (as map: st, as int64: node_id, as map: bindings, as map: hyg) as map
+      op macroExpandStmt (as map: st, as int64: node_id, as map: bindings, as map: hyg) as map
+      op macroExpandStmtList (as map: st, as list of data: stmt_ids, as map: bindings, as map: hyg) as map
+      op macroExpandDeclNode (as map: st, as int64: node_id) as map
       op expandModuleMacros (as map: arena, as int64: root_id) as map
 }
 
 agent (CompilerLib) impl MacroExpanderContract {
-      op expandModuleMacros (as map: arena, as int64: root_id) as map ==> {
-            mut as map: res = map{}
-            res["arena"] = arena
-            res["root_id"] = root_id
-            res["expanded"] = true
+      op macroSplitCsv (as string: csv) as list of data ==> {
+            mut as list of data: out = []
+            mut as int64: n = stdCollectionLength(csv)
+            mut as string: cur = ""
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > n ==> { break }
+                        _ ==> {
+                              mut as string: ch = csv[i]
+                              route {
+                                    ch == "," ==> {
+                                          route { cur != "" ==> { out = stdListPushBack(out, cur) } _ ==> {} }
+                                          cur = ""
+                                    }
+                                    ch == " " or ch == "\t" ==> {}
+                                    _ ==> { cur = cur + ch }
+                              }
+                              i = i + 1
+                        }
+                  }
+            }
+            route { cur != "" ==> { out = stdListPushBack(out, cur) } _ ==> {} }
+            emit(nice, out, "ok")
+      }
+
+      op macroCollectMetaDefs (as map: arena, as int64: root_id) as map ==> {
+            mut as map: defs = map{}
+            mut as list of data: children = astArenaNodeChildren(arena, root_id)
+            mut as int64: n = stdCollectionLength(children)
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > n ==> { break }
+                        _ ==> {
+                              mut as int64: did = children[i]
+                              route {
+                                    did > 0 and astArenaNodeKind(arena, did) == "DECL_META" ==> {
+                                          mut as string: mname = astArenaNodeValue(arena, did)
+                                          mut as int64: p_nid = astArenaNodeLeft(arena, did)
+                                          mut as string: pcsv = ""
+                                          route { p_nid > 0 ==> { pcsv = astArenaNodeValue(arena, p_nid) } _ ==> {} }
+                                          mut as list of data: body_nodes = astArenaNodeChildren(arena, did)
+                                          mut as list of data: lift_stmts = []
+                                          mut as int64: nb = stdCollectionLength(body_nodes)
+                                          mut as int64: bi = 1
+                                          infinite {
+                                                route {
+                                                      bi > nb ==> { break }
+                                                      _ ==> {
+                                                            mut as int64: bsid = body_nodes[bi]
+                                                            route {
+                                                                  bsid > 0 and astArenaNodeKind(arena, bsid) == "STMT_LIFT" ==> {
+                                                                        mut as list of data: ls = astArenaNodeChildren(arena, bsid)
+                                                                        mut as int64: li = 1
+                                                                        infinite {
+                                                                              route {
+                                                                                    li > stdCollectionLength(ls) ==> { break }
+                                                                                    _ ==> {
+                                                                                          lift_stmts = stdListPushBack(lift_stmts, ls[li])
+                                                                                          li = li + 1
+                                                                                    }
+                                                                              }
+                                                                        }
+                                                                  }
+                                                                  bsid > 0 ==> {
+                                                                        lift_stmts = stdListPushBack(lift_stmts, bsid)
+                                                                  }
+                                                                  _ ==> {}
+                                                            }
+                                                            bi = bi + 1
+                                                      }
+                                                }
+                                          }
+                                          mut as map: mdef = map{}
+                                          mdef["params"] = macroSplitCsv(pcsv)
+                                          mdef["stmts"] = lift_stmts
+                                          defs[mname] = mdef
+                                    }
+                                    _ ==> {}
+                              }
+                              i = i + 1
+                        }
+                  }
+            }
+            emit(nice, defs, "ok")
+      }
+
+      op macroCollectLocalDecls (as map: arena, as list of data: stmt_ids, as list of data: out_names) as list of data ==> {
+            mut as list of data: res = out_names
+            mut as int64: n = stdCollectionLength(stmt_ids)
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > n ==> { break }
+                        _ ==> {
+                              mut as int64: sid = stmt_ids[i]
+                              route {
+                                    sid > 0 ==> {
+                                          mut as string: k = astArenaNodeKind(arena, sid)
+                                          mut as int64: rid = astArenaNodeRight(arena, sid)
+                                          route {
+                                                k == "VAR_DECL" and rid > 0 ==> {
+                                                      res = stdListPushBack(res, astArenaNodeValue(arena, rid))
+                                                }
+                                                _ ==> {}
+                                          }
+                                          mut as list of data: ch = astArenaNodeChildren(arena, sid)
+                                          route {
+                                                stdCollectionLength(ch) > 0 ==> {
+                                                      res = macroCollectLocalDecls(arena, ch, res)
+                                                }
+                                                _ ==> {}
+                                          }
+                                    }
+                                    _ ==> {}
+                              }
+                              i = i + 1
+                        }
+                  }
+            }
             emit(nice, res, "ok")
+      }
+
+      op macroCloneNode (as map: arena, as int64: node_id) as map ==> {
+            route {
+                  node_id <= 0 ==> {
+                        mut as map: empty_r = map{}
+                        empty_r["arena"] = arena
+                        empty_r["node_id"] = 0
+                        emit(nice, empty_r, "ok")
+                  }
+                  _ ==> {
+                        mut as map: ar = arena
+                        mut as string: k = astArenaNodeKind(ar, node_id)
+                        mut as string: v = astArenaNodeValue(ar, node_id)
+                        mut as int64: lid = astArenaNodeLeft(ar, node_id)
+                        mut as int64: rid = astArenaNodeRight(ar, node_id)
+                        mut as list of data: ch = astArenaNodeChildren(ar, node_id)
+                        mut as map: lr = macroCloneNode(ar, lid)
+                        ar = lr["arena"]
+                        mut as int64: n_lid = lr["node_id"]
+                        mut as map: rr = macroCloneNode(ar, rid)
+                        ar = rr["arena"]
+                        mut as int64: n_rid = rr["node_id"]
+                        mut as list of data: n_ch = []
+                        mut as int64: nc = stdCollectionLength(ch)
+                        mut as int64: i = 1
+                        infinite {
+                              route {
+                                    i > nc ==> { break }
+                                    _ ==> {
+                                          mut as map: cr = macroCloneNode(ar, ch[i])
+                                          ar = cr["arena"]
+                                          n_ch = stdListPushBack(n_ch, cr["node_id"])
+                                          i = i + 1
+                                    }
+                              }
+                        }
+                        ar = astArenaAllocNode(ar, k, v, n_lid, n_rid, n_ch)
+                        mut as map: res = map{}
+                        res["arena"] = ar
+                        res["node_id"] = ar["last_id"]
+                        emit(nice, res, "ok")
+                  }
+            }
+      }
+
+      op macroExpandExpr (as map: st, as int64: node_id, as map: bindings, as map: hyg) as map ==> {
+            mut as map: cur = st
+            route {
+                  node_id <= 0 ==> {
+                        cur["node_id"] = 0
+                        emit(nice, cur, "ok")
+                  }
+                  _ ==> {
+                        mut as map: ar = cur["arena"]
+                        mut as map: macros = cur["macros"]
+                        mut as string: kind = astArenaNodeKind(ar, node_id)
+                        mut as string: val = astArenaNodeValue(ar, node_id)
+                        mut as int64: lid = astArenaNodeLeft(ar, node_id)
+                        mut as int64: rid = astArenaNodeRight(ar, node_id)
+                        mut as list of data: ch = astArenaNodeChildren(ar, node_id)
+
+                        route {
+                              kind == "CALL" and val == "lower" and stdCollectionLength(ch) >= 1 ==> {
+                                    emit(nice, macroExpandExpr(cur, ch[1], bindings, hyg), "ok")
+                              }
+                              kind == "IDENT" and stdMapContainsKey(bindings, val) ==> {
+                                    mut as map: clr = macroCloneNode(ar, bindings[val] as int64)
+                                    cur["arena"] = clr["arena"]
+                                    cur["node_id"] = clr["node_id"]
+                                    emit(nice, cur, "ok")
+                              }
+                              kind == "IDENT" and stdMapContainsKey(hyg, val) ==> {
+                                    ar = astArenaAllocNode(ar, "IDENT", "" + hyg[val], 0, 0, [])
+                                    cur["arena"] = ar
+                                    cur["node_id"] = ar["last_id"]
+                                    emit(nice, cur, "ok")
+                              }
+                              kind == "CALL" and stdMapContainsKey(macros, val) ==> {
+                                    mut as list of data: exp_args = []
+                                    mut as int64: nch = stdCollectionLength(ch)
+                                    mut as int64: ai = 1
+                                    infinite {
+                                          route {
+                                                ai > nch ==> { break }
+                                                _ ==> {
+                                                      mut as map: ar_r = macroExpandExpr(cur, ch[ai], bindings, hyg)
+                                                      cur = ar_r
+                                                      exp_args = stdListPushBack(exp_args, ar_r["node_id"])
+                                                      ai = ai + 1
+                                                }
+                                          }
+                                    }
+                                    mut as map: mdef = macros[val]
+                                    mut as list of data: mparams = mdef["params"]
+                                    mut as list of data: mstmts = mdef["stmts"]
+                                    mut as map: sub_bind = map{}
+                                    mut as int64: np = stdCollectionLength(mparams)
+                                    mut as int64: pi = 1
+                                    infinite {
+                                          route {
+                                                pi > np ==> { break }
+                                                _ ==> {
+                                                      route {
+                                                            pi <= stdCollectionLength(exp_args) ==> { sub_bind["" + mparams[pi]] = exp_args[pi] }
+                                                            _ ==> {}
+                                                      }
+                                                      pi = pi + 1
+                                                }
+                                          }
+                                    }
+                                    mut as int64: ctr = (cur["counter"] as int64) + 1
+                                    cur["counter"] = ctr
+                                    ar = cur["arena"]
+                                    mut as list of data: local_vars = macroCollectLocalDecls(ar, mstmts, [])
+                                    mut as map: sub_hyg = map{}
+                                    mut as int64: nms = stdCollectionLength(local_vars)
+                                    mut as int64: si = 1
+                                    infinite {
+                                          route {
+                                                si > nms ==> { break }
+                                                _ ==> {
+                                                      mut as string: vn = "" + local_vars[si]
+                                                      route { vn != "" ==> { sub_hyg[vn] = "__macro_" + ctr + "_" + vn } _ ==> {} }
+                                                      si = si + 1
+                                                }
+                                          }
+                                    }
+                                    mut as list of data: outer_hoisted = cur["hoisted"]
+                                    cur["hoisted"] = []
+                                    mut as map: body_r = macroExpandStmtList(cur, mstmts, sub_bind, sub_hyg)
+                                    cur = body_r
+                                    ar = cur["arena"]
+                                    mut as list of data: gen_stmts = body_r["stmts"]
+                                    mut as int64: ng = stdCollectionLength(gen_stmts)
+                                    mut as int64: gi = 1
+                                    mut as string: ret_vname = ""
+                                    infinite {
+                                          route {
+                                                gi > ng ==> { break }
+                                                _ ==> {
+                                                      mut as int64: gsid = gen_stmts[gi]
+                                                      outer_hoisted = stdListPushBack(outer_hoisted, gsid)
+                                                      route {
+                                                            gsid > 0 ==> {
+                                                                  mut as string: gk = astArenaNodeKind(ar, gsid)
+                                                                  route {
+                                                                        gk == "VAR_DECL" and astArenaNodeRight(ar, gsid) > 0 ==> {
+                                                                              ret_vname = astArenaNodeValue(ar, astArenaNodeRight(ar, gsid))
+                                                                        }
+                                                                        gk == "ASSIGN" ==> {
+                                                                              ret_vname = astArenaNodeValue(ar, gsid)
+                                                                        }
+                                                                        _ ==> {}
+                                                                  }
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                      gi = gi + 1
+                                                }
+                                          }
+                                    }
+                                    cur["hoisted"] = outer_hoisted
+                                    route {
+                                          ret_vname != "" ==> {
+                                                ar = astArenaAllocNode(ar, "IDENT", ret_vname, 0, 0, [])
+                                          }
+                                          _ ==> {
+                                                ar = astArenaAllocNode(ar, "LIT_NONE", "none", 0, 0, [])
+                                          }
+                                    }
+                                    cur["arena"] = ar
+                                    cur["node_id"] = ar["last_id"]
+                                    emit(nice, cur, "ok")
+                              }
+                              _ ==> {
+                                    mut as int64: n_lid = 0
+                                    mut as int64: n_rid = 0
+                                    route {
+                                          lid > 0 ==> {
+                                                mut as map: lr = macroExpandExpr(cur, lid, bindings, hyg)
+                                                cur = lr
+                                                n_lid = lr["node_id"]
+                                          }
+                                          _ ==> {}
+                                    }
+                                    route {
+                                          rid > 0 ==> {
+                                                mut as map: rr = macroExpandExpr(cur, rid, bindings, hyg)
+                                                cur = rr
+                                                n_rid = rr["node_id"]
+                                          }
+                                          _ ==> {}
+                                    }
+                                    mut as list of data: n_ch = []
+                                    mut as int64: nch = stdCollectionLength(ch)
+                                    mut as int64: ci = 1
+                                    infinite {
+                                          route {
+                                                ci > nch ==> { break }
+                                                _ ==> {
+                                                      mut as map: cr = macroExpandExpr(cur, ch[ci], bindings, hyg)
+                                                      cur = cr
+                                                      n_ch = stdListPushBack(n_ch, cr["node_id"])
+                                                      ci = ci + 1
+                                                }
+                                          }
+                                    }
+                                    ar = cur["arena"]
+                                    ar = astArenaAllocNode(ar, kind, val, n_lid, n_rid, n_ch)
+                                    cur["arena"] = ar
+                                    cur["node_id"] = ar["last_id"]
+                                    emit(nice, cur, "ok")
+                              }
+                        }
+                  }
+            }
+      }
+
+      op macroExpandStmt (as map: st, as int64: node_id, as map: bindings, as map: hyg) as map ==> {
+            mut as map: cur = st
+            route {
+                  node_id <= 0 ==> {
+                        cur["node_id"] = 0
+                        emit(nice, cur, "ok")
+                  }
+                  _ ==> {
+                        mut as map: ar = cur["arena"]
+                        mut as string: kind = astArenaNodeKind(ar, node_id)
+                        mut as string: val = astArenaNodeValue(ar, node_id)
+                        mut as int64: lid = astArenaNodeLeft(ar, node_id)
+                        mut as int64: rid = astArenaNodeRight(ar, node_id)
+                        mut as list of data: ch = astArenaNodeChildren(ar, node_id)
+
+                        route {
+                              kind == "VAR_DECL" ==> {
+                                    mut as int64: n_lid = lid
+                                    mut as int64: n_rid = rid
+                                    route {
+                                          n_rid > 0 and stdMapContainsKey(hyg, astArenaNodeValue(ar, n_rid)) ==> {
+                                                mut as string: hnm = "" + hyg[astArenaNodeValue(ar, n_rid)]
+                                                ar = astArenaAllocNode(ar, "IDENT", hnm, 0, 0, [])
+                                                n_rid = ar["last_id"]
+                                                cur["arena"] = ar
+                                          }
+                                          _ ==> {}
+                                    }
+                                    mut as list of data: n_inits = []
+                                    mut as int64: ni = 1
+                                    infinite {
+                                          route {
+                                                ni > stdCollectionLength(ch) ==> { break }
+                                                _ ==> {
+                                                      mut as map: er = macroExpandExpr(cur, ch[ni], bindings, hyg)
+                                                      cur = er
+                                                      n_inits = stdListPushBack(n_inits, er["node_id"])
+                                                      ni = ni + 1
+                                                }
+                                          }
+                                    }
+                                    ar = cur["arena"]
+                                    ar = astArenaAllocNode(ar, "VAR_DECL", val, n_lid, n_rid, n_inits)
+                                    cur["arena"] = ar
+                                    cur["node_id"] = ar["last_id"]
+                                    emit(nice, cur, "ok")
+                              }
+                              kind == "ASSIGN" ==> {
+                                    mut as string: n_val = val
+                                    route { stdMapContainsKey(hyg, val) ==> { n_val = "" + hyg[val] } _ ==> {} }
+                                    mut as map: vr = macroExpandExpr(cur, rid, bindings, hyg)
+                                    cur = vr
+                                    ar = cur["arena"]
+                                    ar = astArenaAllocNode(ar, "ASSIGN", n_val, 0, vr["node_id"], [])
+                                    cur["arena"] = ar
+                                    cur["node_id"] = ar["last_id"]
+                                    emit(nice, cur, "ok")
+                              }
+                              kind == "STMT_LOOP_INFINITE" or kind == "STMT_LOOP_COND" or kind == "STMT_LOOP" or kind == "STMT_UNSAFE" ==> {
+                                    mut as int64: n_lid = 0
+                                    route {
+                                          lid > 0 ==> {
+                                                mut as map: lr = macroExpandExpr(cur, lid, bindings, hyg)
+                                                cur = lr
+                                                n_lid = lr["node_id"]
+                                          }
+                                          _ ==> {}
+                                    }
+                                    mut as map: slr = macroExpandStmtList(cur, ch, bindings, hyg)
+                                    cur = slr
+                                    ar = cur["arena"]
+                                    ar = astArenaAllocNode(ar, kind, val, n_lid, rid, slr["stmts"])
+                                    cur["arena"] = ar
+                                    cur["node_id"] = ar["last_id"]
+                                    emit(nice, cur, "ok")
+                              }
+                              kind == "STMT_ROUTE" or kind == "STMT_MATCH" ==> {
+                                    mut as int64: n_lid = 0
+                                    route {
+                                          lid > 0 ==> {
+                                                mut as map: lr = macroExpandExpr(cur, lid, bindings, hyg)
+                                                cur = lr
+                                                n_lid = lr["node_id"]
+                                          }
+                                          _ ==> {}
+                                    }
+                                    mut as list of data: n_arms = []
+                                    mut as int64: ai = 1
+                                    infinite {
+                                          route {
+                                                ai > stdCollectionLength(ch) ==> { break }
+                                                _ ==> {
+                                                      mut as int64: aid = ch[ai]
+                                                      mut as string: ak = astArenaNodeKind(cur["arena"], aid)
+                                                      mut as string: av = astArenaNodeValue(cur["arena"], aid)
+                                                      mut as int64: alid = astArenaNodeLeft(cur["arena"], aid)
+                                                      mut as int64: arid = astArenaNodeRight(cur["arena"], aid)
+                                                      mut as list of data: ach = astArenaNodeChildren(cur["arena"], aid)
+                                                      mut as int64: nalid = 0
+                                                      route {
+                                                            alid > 0 ==> {
+                                                                  mut as map: alr = macroExpandExpr(cur, alid, bindings, hyg)
+                                                                  cur = alr
+                                                                  nalid = alr["node_id"]
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                      mut as map: asr = macroExpandStmtList(cur, ach, bindings, hyg)
+                                                      cur = asr
+                                                      ar = cur["arena"]
+                                                      ar = astArenaAllocNode(ar, ak, av, nalid, arid, asr["stmts"])
+                                                      cur["arena"] = ar
+                                                      n_arms = stdListPushBack(n_arms, ar["last_id"])
+                                                      ai = ai + 1
+                                                }
+                                          }
+                                    }
+                                    ar = cur["arena"]
+                                    ar = astArenaAllocNode(ar, kind, val, n_lid, rid, n_arms)
+                                    cur["arena"] = ar
+                                    cur["node_id"] = ar["last_id"]
+                                    emit(nice, cur, "ok")
+                              }
+                              _ ==> {
+                                    emit(nice, macroExpandExpr(cur, node_id, bindings, hyg), "ok")
+                              }
+                        }
+                  }
+            }
+      }
+
+      op macroExpandStmtList (as map: st, as list of data: stmt_ids, as map: bindings, as map: hyg) as map ==> {
+            mut as map: cur = st
+            mut as list of data: out_stmts = []
+            mut as int64: n = stdCollectionLength(stmt_ids)
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > n ==> { break }
+                        _ ==> {
+                              mut as int64: sid = stmt_ids[i]
+                              route {
+                                    sid > 0 ==> {
+                                          mut as map: ar = cur["arena"]
+                                          mut as string: k = astArenaNodeKind(ar, sid)
+                                          route {
+                                                k == "STMT_LIFT" ==> {
+                                                      mut as map: lres = macroExpandStmtList(cur, astArenaNodeChildren(ar, sid), bindings, hyg)
+                                                      cur = lres
+                                                      mut as list of data: lss = lres["stmts"]
+                                                      mut as int64: lj = 1
+                                                      infinite {
+                                                            route {
+                                                                  lj > stdCollectionLength(lss) ==> { break }
+                                                                  _ ==> {
+                                                                        out_stmts = stdListPushBack(out_stmts, lss[lj])
+                                                                        lj = lj + 1
+                                                                  }
+                                                            }
+                                                      }
+                                                }
+                                                _ ==> {
+                                                      mut as list of data: saved_h = cur["hoisted"]
+                                                      cur["hoisted"] = []
+                                                      mut as map: sres = macroExpandStmt(cur, sid, bindings, hyg)
+                                                      cur = sres
+                                                      mut as list of data: hs = cur["hoisted"]
+                                                      mut as int64: hi = 1
+                                                      infinite {
+                                                            route {
+                                                                  hi > stdCollectionLength(hs) ==> { break }
+                                                                  _ ==> {
+                                                                        out_stmts = stdListPushBack(out_stmts, hs[hi])
+                                                                        hi = hi + 1
+                                                                  }
+                                                            }
+                                                      }
+                                                      cur["hoisted"] = saved_h
+                                                      out_stmts = stdListPushBack(out_stmts, sres["node_id"])
+                                                }
+                                          }
+                                    }
+                                    _ ==> {}
+                              }
+                              i = i + 1
+                        }
+                  }
+            }
+            cur["stmts"] = out_stmts
+            emit(nice, cur, "ok")
+      }
+
+      op macroExpandDeclNode (as map: st, as int64: node_id) as map ==> {
+            mut as map: cur = st
+            mut as map: ar = cur["arena"]
+            mut as string: kind = astArenaNodeKind(ar, node_id)
+            mut as string: val = astArenaNodeValue(ar, node_id)
+            mut as int64: lid = astArenaNodeLeft(ar, node_id)
+            mut as int64: rid = astArenaNodeRight(ar, node_id)
+            mut as list of data: ch = astArenaNodeChildren(ar, node_id)
+            route {
+                  kind == "DECL_PROGRAM" or kind == "DECL_FUNCTION" or kind == "DECL_OP" ==> {
+                        mut as map: slr = macroExpandStmtList(cur, ch, map{}, map{})
+                        cur = slr
+                        ar = cur["arena"]
+                        ar = astArenaAllocNode(ar, kind, val, lid, rid, slr["stmts"])
+                        cur["arena"] = ar
+                        cur["node_id"] = ar["last_id"]
+                        emit(nice, cur, "ok")
+                  }
+                  kind == "DECL_AGENT" ==> {
+                        mut as list of data: new_ch = []
+                        mut as int64: i = 1
+                        infinite {
+                              route {
+                                    i > stdCollectionLength(ch) ==> { break }
+                                    _ ==> {
+                                          mut as map: dr = macroExpandDeclNode(cur, ch[i])
+                                          cur = dr
+                                          new_ch = stdListPushBack(new_ch, dr["node_id"])
+                                          i = i + 1
+                                    }
+                              }
+                        }
+                        ar = cur["arena"]
+                        ar = astArenaAllocNode(ar, kind, val, lid, rid, new_ch)
+                        cur["arena"] = ar
+                        cur["node_id"] = ar["last_id"]
+                        emit(nice, cur, "ok")
+                  }
+                  _ ==> {
+                        emit(nice, macroExpandStmt(cur, node_id, map{}, map{}), "ok")
+                  }
+            }
+      }
+
+      op expandModuleMacros (as map: arena, as int64: root_id) as map ==> {
+            mut as map: defs = macroCollectMetaDefs(arena, root_id)
+            mut as list of data: decls = astArenaNodeChildren(arena, root_id)
+            mut as int64: nd = stdCollectionLength(decls)
+            mut as bool: has_macros = false
+            mut as int64: di = 1
+            infinite {
+                  route {
+                        di > nd ==> { break }
+                        _ ==> {
+                              mut as int64: did = decls[di]
+                              route {
+                                    did > 0 and (astArenaNodeKind(arena, did) == "DECL_META" or astArenaNodeKind(arena, did) == "STMT_LIFT") ==> {
+                                          has_macros = true
+                                          break
+                                    }
+                                    _ ==> {}
+                              }
+                              di = di + 1
+                        }
+                  }
+            }
+            route {
+                  not has_macros ==> {
+                        mut as map: fast = map{}
+                        fast["arena"] = arena
+                        fast["root_id"] = root_id
+                        emit(nice, fast, "ok")
+                  }
+                  _ ==> {
+                        mut as map: st = map{}
+                        st["arena"] = arena
+                        st["macros"] = defs
+                        st["counter"] = 0
+                        st["hoisted"] = []
+                        mut as list of data: new_decls = []
+                        di = 1
+                        infinite {
+                              route {
+                                    di > nd ==> { break }
+                                    _ ==> {
+                                          mut as int64: did = decls[di]
+                                          route {
+                                                did > 0 and astArenaNodeKind(st["arena"], did) == "DECL_META" ==> {}
+                                                did > 0 ==> {
+                                                      mut as map: dr = macroExpandDeclNode(st, did)
+                                                      st = dr
+                                                      new_decls = stdListPushBack(new_decls, dr["node_id"])
+                                                }
+                                                _ ==> {}
+                                          }
+                                          di = di + 1
+                                    }
+                              }
+                        }
+                        mut as map: final_ar = st["arena"]
+                        final_ar = astArenaAllocNode(final_ar, astArenaNodeKind(final_ar, root_id), astArenaNodeValue(final_ar, root_id), astArenaNodeLeft(final_ar, root_id), astArenaNodeRight(final_ar, root_id), new_decls)
+                        mut as map: out = map{}
+                        out["arena"] = final_ar
+                        out["root_id"] = final_ar["last_id"]
+                        emit(nice, out, "ok")
+                  }
+            }
       }
 }

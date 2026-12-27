@@ -1,0 +1,55 @@
+#L ==============================================================================
+#L TheFlux Native Compiler: CompilerLib
+#L Modulo: WatBackend30.fdsl (Target: 'wat-3.0' — 100% Puro em FDSL)
+#L ==============================================================================
+
+contract (WatBackend30Contract) {
+      op wat30GenerateModuleWithOptions (as map: fmir_module, as map: options) as string
+      op wat30GenerateModule (as map: fmir_module) as string
+      op wat30CompileModuleWithOptions (as map: fmir_module, as string: output_path, as map: options) as map
+      op wat30CompileModule (as map: fmir_module, as string: output_path) as map
+}
+
+agent (CompilerLib) impl WatBackend30Contract {
+      op wat30GenerateModuleWithOptions (as map: fmir_module, as map: options) as string ==> {
+            mut as map: was3_mod = wat30BuildWas3Module(fmir_module, options)
+            emit(nice, was3PrintWat(was3_mod), "ok")
+      }
+
+      op wat30GenerateModule (as map: fmir_module) as string ==> {
+            emit(nice, wat30GenerateModuleWithOptions(fmir_module, map{}), "ok")
+      }
+
+      op wat30CompileModuleWithOptions (as map: fmir_module, as string: output_path, as map: options) as map ==> {
+            mut as map: was3_mod = wat30BuildWas3Module(fmir_module, options)
+            mut as string: prof = "auto"
+            route { stdMapContainsKey(options, "was_profile") and ("" + options["was_profile"]) != "" ==> { prof = "" + options["was_profile"] } _ ==> {} }
+            mut as map: vr = was3ValidateModule(was3_mod, prof)
+
+            mut as string: wat_file = output_path
+            mut as int64: wlen = stdCollectionLength(wat_file)
+            mut as bool: needs_ext = true
+            route {
+                  wlen >= 4 ==> { needs_ext = (wat_file[(wlen - 3)..wlen] != ".wat") }
+                  _ ==> {}
+            }
+            route { needs_ext ==> { wat_file = wat_file + ".wat" } _ ==> {} }
+
+            mut as string: wat_text = was3PrintWat(was3_mod)
+            stdIoWriteFile(wat_file, wat_text)
+
+            mut as map: res = map{}
+            res["target"] = "wat-3.0"
+            res["wat_file"] = wat_file
+            res["wat"] = wat_text
+            res["module"] = was3_mod
+            res["valid"] = vr["valid"]
+            res["errors"] = vr["errors"]
+            res["success"] = (vr["valid"] == true and stdIoFileExists(wat_file))
+            emit(nice, res, "ok")
+      }
+
+      op wat30CompileModule (as map: fmir_module, as string: output_path) as map ==> {
+            emit(nice, wat30CompileModuleWithOptions(fmir_module, output_path, map{}), "ok")
+      }
+}

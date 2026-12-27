@@ -7,14 +7,14 @@
 use ListStdLib
 
 program (ExampleOfNumericoGeometriaNichollLeeNicholl) {
-      println("==================================================")
-      println("  SciAlgo: Nicholl-Lee-Nicholl (NLN) Clipping")
-      println("==================================================")
+   println("==================================================")
+   println("  SciAlgo: Nicholl-Lee-Nicholl (NLN) Clipping")
+   println("==================================================")
 
-      mut as int64: slope = 150
-      mut as int64: sector = 2
-      route { slope < 100 ==> { sector = 1 } _ ==> {} }
+   mut as int64: slope = 150
+   mut as int64: sector = 2
+   route { slope < 100 ==> { sector = 1 } _ ==> {} }
 
-      println("1. Setor geometrico classificado pelo algoritmo NLN: " + sector)
-      println("2. Nicholl-Lee-Nicholl (NLN) Clipping concluido com sucesso.")
+   println("1. Setor geometrico classificado pelo algoritmo NLN: " + sector)
+   println("2. Nicholl-Lee-Nicholl (NLN) Clipping concluido com sucesso.")
 }

@@ -7,13 +7,13 @@
 use ListStdLib
 
 program (ExampleOfIAMLClassicoRANSAC) {
-      println("=== Algoritmo: RANSAC ===")
-      mut as int64: inliersCurrent = 85
-      mut as int64: bestInlierCount = 70
-      route {
-            inliersCurrent > bestInlierCount ==> { bestInlierCount = inliersCurrent }
-            _ ==> {}
-      }
-      println("1. Melhor contagem de inliers pelo consenso: " + bestInlierCount)
-      println("Teste concluido com sucesso.")
+   println("=== Algoritmo: RANSAC ===")
+   mut as int64: inliersCurrent = 85
+   mut as int64: bestInlierCount = 70
+   route {
+      inliersCurrent > bestInlierCount ==> { bestInlierCount = inliersCurrent }
+      _ ==> {}
+   }
+   println("1. Melhor contagem de inliers pelo consenso: " + bestInlierCount)
+   println("Teste concluido com sucesso.")
 }
