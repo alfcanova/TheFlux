@@ -24,8 +24,8 @@ if errorlevel 1 (
     exit /b 1
 )
 
-:: 2. Portao Boot-0: Compilacao da Runtime Modular C
-echo [+] [Boot-0] Compilando Runtime Modular C (libfluxrt.a)...
+:: 2. Portao Boot-0: Compilacao do Runtime Rust
+echo [+] [Boot-0] Compilando Runtime Rust (libfluxrt.a)...
 call scripts\build_runtime.bat
 if errorlevel 1 (
     echo [ERRO] Falha ao compilar runtime modular.

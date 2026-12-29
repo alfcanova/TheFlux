@@ -8,7 +8,7 @@ Uso: bash scripts/bootstrap.sh <ARQUITETURA>
 Executa o pipeline completo de bootstrapping Linux (fixpoint deterministico)
 isolado dentro de distrib/, sem alterar bin/ ou lib/ do Windows:
   0. Snapshot pre-build em build/lkg/<arch>/prev/
-  1. [Boot-0]   Compilacao do runtime C (distrib/<dist>/lib/libfluxrt.a)
+  1. [Boot-0]   Compilacao do runtime Rust (distrib/<dist>/lib/libfluxrt.a)
   2. [Boot-0.5] Preparacao do compilador semente (distrib/<dist>/bin/fluxc)
   3. [Boot-1]   Verificacao de autonomia (nativo ou via qemu-*-static)
   4. [Boot-2]   Certificacao de fixpoint (stage2.ll == stage3.ll)
@@ -144,8 +144,8 @@ mkdir -p "${DIST_BASE}/bin" "${DIST_BASE}/lib" \
 [ -f "${DIST_BASE}/bin/fluxc" ] && cp -f "${DIST_BASE}/bin/fluxc" "${LKG_DIR}/prev/fluxc"
 [ -f "${DIST_BASE}/bin/fluxvm" ] && cp -f "${DIST_BASE}/bin/fluxvm" "${LKG_DIR}/prev/fluxvm"
 
-# 1. Boot-0: Runtime C da arquitetura alvo -> distrib/<dist>/lib/libfluxrt.a
-echo "[+] [Boot-0] Compilando Runtime Modular C (${ARCH})..."
+# 1. Boot-0: Runtime Rust da arquitetura alvo -> distrib/<dist>/lib/libfluxrt.a
+echo "[+] [Boot-0] Compilando Runtime Rust (${ARCH})..."
 bash "${ROOT_DIR}/scripts/build_runtime.sh" "${ARCH}"
 
 # 2. Boot-0.5: Preparacao do Compilador Base (Stage 1) em distrib/<dist>/bin/fluxc

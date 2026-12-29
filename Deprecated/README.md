@@ -10,3 +10,5 @@ As pastas abaixo foram movidas para `Deprecated/` por não fazerem parte do comp
 - **`Deprecated/stdlib/Was1/`**, **`Was2/`**, **`Was3/`**
 - **`Deprecated/stdlib/Was1Intrinsics/`**, **`Was2Intrinsics/`**, **`Was3Intrinsics/`**
   - Módulos utilizados exclusivamente pelos exemplos acima; sem referências em `src/`, no restante de `stdlib/` ou em `examples/{Canon,NumericalRecipes,ScientificAlgorithms}/`.
+- **`Deprecated/runtime/`** (`src/`, `fvm/`, `include/`, `tests/test_libfluxrt.c`, `flux_service*.c/.h`, `flux_input.c`, `flux_errors.h`)
+  - Antigos fontes, cabeçalhos e motor FVM v2 em C substituídos integralmente pelo workspace Rust em `runtime/crates/` (`fluxrt`, `fluxvm`, `fluxrt-abi-tests`).

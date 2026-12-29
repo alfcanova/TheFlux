@@ -9,7 +9,7 @@ Compila nativamente todas as ferramentas do TheFlux em src/tools/* para
 distrib/<dist>/bin/, linkando exclusivamente contra distrib/<dist>/lib/libfluxrt.a
 (sem alterar bin/ ou lib/ do Windows):
   - Ferramentas Flux (fluxbuilder, fluxfmt, fluxlinter, fluxlsp, fluxwas, fluxwast)
-  - Runner FVM v2 Nativo C (fluxvm com suporte a servico systemd/Unix socket)
+  - Runner FVM v2 Nativo Rust (fluxvm com suporte a servico systemd/Unix socket)
 
 Arquiteturas suportadas:
   x86_64        -> distrib/x86_64/linux/bin/ (x86_64-unknown-linux-gnu)

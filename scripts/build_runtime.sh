@@ -5,7 +5,7 @@ usage() {
     cat << 'EOF'
 Uso: bash scripts/build_runtime.sh <ARQUITETURA>
 
-Compila o Runtime Modular C do TheFlux (libfluxrt.a) para uma arquitetura Linux.
+Compila o Runtime Rust do TheFlux (libfluxrt.a) para uma arquitetura Linux.
 
 Arquiteturas suportadas:
   x86_64        Compila para Linux x86_64 (-> distrib/x86_64/linux/lib/libfluxrt.a)

@@ -53,7 +53,7 @@ TAR_PATH="$ROOT_DIR/distrib/$ARCH_NAME/$TAR_NAME"
 mkdir -p "$ROOT_DIR/distrib/$ARCH_NAME"
 rm -rf "$DIST_STAGE"
 mkdir -p "$DIST_STAGE/bin" "$DIST_STAGE/lib" "$DIST_STAGE/stdlib" \
-         "$DIST_STAGE/runtime/include" "$DIST_STAGE/web_wasm" "$DIST_STAGE/docs/pt_BR" "$DIST_STAGE/docs/en" \
+         "$DIST_STAGE/web_wasm" "$DIST_STAGE/docs/pt_BR" "$DIST_STAGE/docs/en" \
          "$DIST_STAGE/examples/Canon" "$DIST_STAGE/examples/NumericalRecipes" "$DIST_STAGE/examples/ScientificAlgorithms"
 
 if [ -d "$SRC_BASE/bin" ]; then
@@ -65,7 +65,10 @@ if [ -d "$SRC_BASE/lib" ]; then
 fi
 
 cp -a "$ROOT_DIR/stdlib/." "$DIST_STAGE/stdlib/"
-cp -a "$ROOT_DIR/runtime/include/." "$DIST_STAGE/runtime/include/"
+if [ -d "$ROOT_DIR/runtime/include" ]; then
+    mkdir -p "$DIST_STAGE/runtime/include"
+    cp -a "$ROOT_DIR/runtime/include/." "$DIST_STAGE/runtime/include/"
+fi
 cp -a "$ROOT_DIR/web_wasm/." "$DIST_STAGE/web_wasm/"
 cp -a "$ROOT_DIR/docs/pt_BR/." "$DIST_STAGE/docs/pt_BR/"
 cp -a "$ROOT_DIR/docs/en/." "$DIST_STAGE/docs/en/"

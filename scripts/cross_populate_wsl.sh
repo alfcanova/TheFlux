@@ -13,9 +13,9 @@ usage() {
     cat << 'EOF'
 Uso: bash scripts/cross_populate_wsl.sh [ALVO] [OPCOES]
 
-Compila o runtime C (libfluxrt.a), emite LLVM IR via bin/fluxc.exe, linka os
+Compila o runtime Rust (libfluxrt.a), emite LLVM IR via bin/fluxc.exe, linka os
 binarios ELF (fluxc, fluxwas, fluxwast, fluxbuilder, fluxfmt, fluxlinter, fluxlsp),
-compila o runner nativo FVM v2 C (fluxvm) e atualiza distrib/<arch>/bootstrap/seed.
+compila o runner nativo FVM v2 Rust (fluxvm) e atualiza distrib/<arch>/bootstrap/seed.
 
 Alvos disponiveis:
   x86_64        Popula distrib/x86_64/linux/ (x86_64-unknown-linux-gnu)

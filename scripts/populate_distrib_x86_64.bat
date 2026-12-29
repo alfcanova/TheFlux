@@ -36,13 +36,16 @@ if not exist "bin\fluxc.exe" (
 )
 
 if exist "%DIST_STAGE%" rmdir /s /q "%DIST_STAGE%"
-mkdir "%DIST_STAGE%\bin" "%DIST_STAGE%\lib" "%DIST_STAGE%\stdlib" "%DIST_STAGE%\runtime\include" "%DIST_STAGE%\web_wasm" "%DIST_STAGE%\docs\pt_BR" "%DIST_STAGE%\docs\en" "%DIST_STAGE%\examples\Canon" "%DIST_STAGE%\examples\NumericalRecipes" "%DIST_STAGE%\examples\ScientificAlgorithms"
+mkdir "%DIST_STAGE%\bin" "%DIST_STAGE%\lib" "%DIST_STAGE%\stdlib" "%DIST_STAGE%\web_wasm" "%DIST_STAGE%\docs\pt_BR" "%DIST_STAGE%\docs\en" "%DIST_STAGE%\examples\Canon" "%DIST_STAGE%\examples\NumericalRecipes" "%DIST_STAGE%\examples\ScientificAlgorithms"
 
 xcopy /e /i /q /y "bin\*" "%DIST_STAGE%\bin\" >nul
 xcopy /e /i /q /y "lib\*" "%DIST_STAGE%\lib\" >nul
 copy /y "lib\*.dll" "%DIST_STAGE%\bin\" >nul 2>&1
 xcopy /e /i /q /y "stdlib\*" "%DIST_STAGE%\stdlib\" >nul
-xcopy /e /i /q /y "runtime\include\*" "%DIST_STAGE%\runtime\include\" >nul
+if exist "runtime\include\*" (
+    mkdir "%DIST_STAGE%\runtime\include"
+    xcopy /e /i /q /y "runtime\include\*" "%DIST_STAGE%\runtime\include\" >nul
+)
 xcopy /e /i /q /y "web_wasm\*" "%DIST_STAGE%\web_wasm\" >nul
 xcopy /e /i /q /y "docs\pt_BR\*" "%DIST_STAGE%\docs\pt_BR\" >nul
 xcopy /e /i /q /y "docs\en\*" "%DIST_STAGE%\docs\en\" >nul
