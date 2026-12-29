@@ -995,7 +995,7 @@ def _eval_static_error_all(
 
         _check_cmd(
             f"run_{ver}",
-            [fluxc, "--target", f"was-{ver}", "-o", str(work_dir / f"e_run_{vtag}"), str(item.path)],
+            [fluxc, "--run", "--target", f"was-{ver}", "-o", str(work_dir / f"e_run_{vtag}"), str(item.path)],
         )
 
     return sub_status, failures

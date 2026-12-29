@@ -1,54 +1,85 @@
 #L ==============================================================================
 #L TheFlux Native Compiler: CompilerLib
-#L Modulo: VmrBackend (Target: 'vmr')
+#L Modulo: VmrBackend (Target: 'vmr' -> Emissao FLXB v2 e execucao via fluxvm)
 #L ==============================================================================
 
 contract (VmrBackendContract) {
+      op vmrResolveRunnerPath () as string
+      op vmrEmitAndReloadWithOptions (as map: fmir_module, as string: temp_path, as bool: auto_run, as map: options) as map
       op vmrEmitAndReload (as map: fmir_module, as string: temp_path, as bool: auto_run) as map
       op vmrExecuteFile (as string: fvmbc_path) as map
 }
 
 agent (CompilerLib) impl VmrBackendContract {
-      op vmrEmitAndReload (as map: fmir_module, as string: temp_path, as bool: auto_run) as map ==> {
-            mut as string: json_bc = vmEmitBytecodeJson(fmir_module)
-            mut as string: fpath = temp_path
-            mut as int64: flen = stdCollectionLength(fpath)
-            mut as bool: needs_ext = true
+      op vmrResolveRunnerPath () as string ==> {
+            mut as string: plat = stdOsPlatform()
+            mut as string: fh = stdOsGetEnv("FLUX_HOME")
             route {
-                  flen >= 6 ==> {
-                        needs_ext = (fpath[(flen - 5)..flen] != ".fvmbc")
+                  plat == "windows" ==> {
+                        route {
+                              stdIoFileExists("bin\\fluxvm.exe") ==> { emit(nice, "bin\\fluxvm.exe", "ok") }
+                              fh != "" and stdIoFileExists(fh + "\\bin\\fluxvm.exe") ==> { emit(nice, fh + "\\bin\\fluxvm.exe", "ok") }
+                              _ ==> { emit(nice, "fluxvm.exe", "ok") }
+                        }
                   }
-                  _ ==> {}
+                  _ ==> {
+                        route {
+                              stdIoFileExists("bin/fluxvm") ==> { emit(nice, "bin/fluxvm", "ok") }
+                              fh != "" and stdIoFileExists(fh + "/bin/fluxvm") ==> { emit(nice, fh + "/bin/fluxvm", "ok") }
+                              _ ==> { emit(nice, "fluxvm", "ok") }
+                        }
+                  }
             }
-            route {
-                  needs_ext ==> { fpath = fpath + ".fvmbc" }
-                  _ ==> {}
-            }
+      }
 
-            stdIoWriteFile(fpath, json_bc)
-            mut as string: reloaded = stdIoReadFile(fpath)
+      op vmrEmitAndReloadWithOptions (as map: fmir_module, as string: temp_path, as bool: auto_run, as map: options) as map ==> {
+            mut as map: emit_res = vmCompileModuleToFileWithOptions(fmir_module, temp_path, options)
+            mut as string: fpath = "" + emit_res["path"]
+            mut as bool: ok = (emit_res["success"] == true) and stdIoFileExists(fpath)
 
             mut as map: res = map{}
             res["target"] = "vmr"
+            res["format"] = "FLXB-v2"
             res["path"] = fpath
-            res["reloaded"] = reloaded != ""
-            res["success"] = reloaded != ""
+            res["reloaded"] = ok
+            res["success"] = ok
+            res["executed"] = false
 
             route {
-                  auto_run and reloaded != "" ==> {
-                        mut as map: exec_res = vmExecuteBytecodeJson(reloaded)
-                        res["executed"] = exec_res["success"]
+                  auto_run and ok ==> {
+                        mut as map: exec_res = vmrExecuteFile(fpath)
+                        res["executed"] = true
+                        res["exit_code"] = exec_res["exit_code"]
                         res["success"] = exec_res["success"]
                   }
-                  _ ==> {
-                        res["executed"] = false
-                  }
+                  _ ==> {}
             }
             emit(nice, res, "ok")
       }
 
+      op vmrEmitAndReload (as map: fmir_module, as string: temp_path, as bool: auto_run) as map ==> {
+            mut as map: res = vmrEmitAndReloadWithOptions(fmir_module, temp_path, auto_run, map{})
+            emit(nice, res, "ok")
+      }
+
       op vmrExecuteFile (as string: fvmbc_path) as map ==> {
-            mut as map: res = vmExecuteBytecodeFile(fvmbc_path)
+            mut as map: res = map{}
+            res["target"] = "vmr"
+            res["path"] = fvmbc_path
+            route {
+                  not stdIoFileExists(fvmbc_path) ==> {
+                        print("[FVM] Error: bytecode file not found: " + fvmbc_path)
+                        res["success"] = false
+                        res["exit_code"] = 1
+                        emit(nice, res, "ok")
+                  }
+                  _ ==> {}
+            }
+            mut as string: runner = vmrResolveRunnerPath()
+            mut as string: cmd = "\"" + runner + "\" \"" + fvmbc_path + "\""
+            mut as int64: rc = stdOsExec(cmd)
+            res["exit_code"] = rc
+            res["success"] = (rc == 0)
             emit(nice, res, "ok")
       }
 }

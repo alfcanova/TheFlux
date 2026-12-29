@@ -1,34 +1,49 @@
 #L ==============================================================================
-#L TheFlux Fast Virtual Machine (FVM): Cliente e Conector IPC
+#L TheFlux Fast Virtual Machine v2 (FVM): Cliente e Conector IPC Cross-Platform
 #L Arquivo: src/tools/fluxvm/FvmClient.fdsl
 #L Versao: 1.1.0
 #L ==============================================================================
 
 use RuntimeStdLib
 use IoStdLib
+use OsStdLib
 use FvmContract.fdsl
 
 agent (FvmClient) impl FvmContract {
-      op fvmInjectBytecode (as string: bytecode_json, as string: stdin_text) as map ==> {
-            mut as string: vm_bin = "bin\\fluxvm.exe"
+      op fvmResolveBin () as string ==> {
+            mut as string: plat = stdOsPlatform()
+            mut as string: fh = stdOsGetEnv("FLUX_HOME")
             route {
-                  stdIoFileExists(".\\bin\\fluxvm.exe") ==> { vm_bin = ".\\bin\\fluxvm.exe" }
-                  stdIoFileExists("bin\\fluxvm.exe")   ==> { vm_bin = "bin\\fluxvm.exe" }
-                  _                                    ==> { vm_bin = "fluxvm.exe" }
-            }
-
-            #L Grava o bytecode em arquivo temporario seguro em temp/
-            mut as int64: now_ts = stdDatetimeNow()
-            mut as string: tmp_path = "temp\\fvm_inject_" + now_ts + ".fvmbc"
-            route {
-                  not stdIoDirExists("temp") ==> {
-                        stdIoCreateDir("temp")
+                  plat == "windows" ==> {
+                        route {
+                              stdIoFileExists(".\\bin\\fluxvm.exe") ==> { emit(nice, ".\\bin\\fluxvm.exe", "ok") }
+                              stdIoFileExists("bin\\fluxvm.exe")   ==> { emit(nice, "bin\\fluxvm.exe", "ok") }
+                              fh != "" and stdIoFileExists(fh + "\\bin\\fluxvm.exe") ==> { emit(nice, fh + "\\bin\\fluxvm.exe", "ok") }
+                              _ ==> { emit(nice, "fluxvm.exe", "ok") }
+                        }
                   }
+                  _ ==> {
+                        route {
+                              stdIoFileExists("./bin/fluxvm") ==> { emit(nice, "./bin/fluxvm", "ok") }
+                              stdIoFileExists("bin/fluxvm")   ==> { emit(nice, "bin/fluxvm", "ok") }
+                              fh != "" and stdIoFileExists(fh + "/bin/fluxvm") ==> { emit(nice, fh + "/bin/fluxvm", "ok") }
+                              _ ==> { emit(nice, "fluxvm", "ok") }
+                        }
+                  }
+            }
+      }
+
+      op fvmInjectBytecode (as string: bytecode_hex, as string: stdin_text) as map ==> {
+            mut as string: vm_bin = fvmResolveBin()
+            mut as int64: now_ts = stdDateTimeNow()
+            mut as string: tmp_path = "temp/fvm_inject_" + now_ts + ".fvmbc"
+            route {
+                  not stdIoDirExists("temp") ==> { stdIoCreateDir("temp") }
                   _ ==> {}
             }
-            stdIoWriteFile(tmp_path, bytecode_json)
+            stdIoWriteHexFile(tmp_path, bytecode_hex)
 
-            mut as string: cmd = vm_bin + " --inject \"" + tmp_path + "\""
+            mut as string: cmd = "\"" + vm_bin + "\" --inject \"" + tmp_path + "\""
             route {
                   stdin_text != "" ==> {
                         cmd = cmd + " --stdin \"" + stdin_text + "\""
@@ -37,9 +52,7 @@ agent (FvmClient) impl FvmContract {
             }
             mut as string: out = stdOsExecOutput(cmd)
             route {
-                  stdIoFileExists(tmp_path) ==> {
-                        stdIoDeleteFile(tmp_path)
-                  }
+                  stdIoFileExists(tmp_path) ==> { stdIoDeleteFile(tmp_path) }
                   _ ==> {}
             }
 
@@ -50,13 +63,8 @@ agent (FvmClient) impl FvmContract {
       }
 
       op fvmExecuteFile (as string: fvmbc_path, as string: stdin_text) as map ==> {
-            mut as string: vm_bin = "bin\\fluxvm.exe"
-            route {
-                  stdIoFileExists(".\\bin\\fluxvm.exe") ==> { vm_bin = ".\\bin\\fluxvm.exe" }
-                  stdIoFileExists("bin\\fluxvm.exe")   ==> { vm_bin = "bin\\fluxvm.exe" }
-                  _                                    ==> { vm_bin = "fluxvm.exe" }
-            }
-            mut as string: cmd = vm_bin + " \"" + fvmbc_path + "\""
+            mut as string: vm_bin = fvmResolveBin()
+            mut as string: cmd = "\"" + vm_bin + "\" \"" + fvmbc_path + "\""
             route {
                   stdin_text != "" ==> {
                         cmd = cmd + " --stdin \"" + stdin_text + "\""
@@ -72,21 +80,14 @@ agent (FvmClient) impl FvmContract {
       }
 
       op fvmIsServiceActive () as bool ==> {
-            mut as string: vm_bin = "bin\\fluxvm.exe"
+            mut as string: vm_bin = fvmResolveBin()
+            mut as int64: rc = stdOsExec("\"" + vm_bin + "\" --ping >nul 2>&1")
             route {
-                  stdIoFileExists(".\\bin\\fluxvm.exe") ==> { vm_bin = ".\\bin\\fluxvm.exe" }
-                  stdIoFileExists("bin\\fluxvm.exe")   ==> { vm_bin = "bin\\fluxvm.exe" }
-                  _                                    ==> { vm_bin = "fluxvm.exe" }
-            }
-            mut as string: out = stdOsExecOutput(vm_bin + " --status")
-            mut as int64: olen = stdCollectionLength(out)
-            route {
-                  olen >= 6 and out[1..6] == "active" ==> {
-                        emit(nice, true, "active")
+                  stdOsPlatform() != "windows" ==> {
+                        rc = stdOsExec("\"" + vm_bin + "\" --ping >/dev/null 2>&1")
                   }
-                  _ ==> {
-                        emit(nice, false, "inactive")
-                  }
+                  _ ==> {}
             }
+            emit(nice, rc == 0, "ok")
       }
 }

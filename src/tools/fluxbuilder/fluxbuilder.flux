@@ -21,7 +21,8 @@ function (builderPrintHelp) () as int64 {
       print("  fluxbuilder                   Inicia o assistente interativo (Wizard) no diretorio atual")
       print("  fluxbuilder <NomeProjeto>     Cria um novo projeto na subpasta <NomeProjeto>")
       print("  fluxbuilder -r, --repair      Executa o Modo Reparo (idempotente) no diretorio alvo")
-      print("  fluxbuilder -c, --doctor      Executa o diagnostico do ambiente TheFlux / Clang / Git")
+      print("  fluxbuilder -c, --doctor      Executa o diagnostico do ambiente TheFlux / Clang / Git / Hardware")
+      print("  fluxbuilder -H, --hw          Exibe inventario completo de SO, CPU, ISA, RAM, Discos e Perifericos")
       print("  fluxbuilder -h, --help        Exibe este manual de ajuda")
       print("  fluxbuilder -v, --version     Exibe a versao do utilitario")
       print("")
@@ -36,6 +37,7 @@ function (builderPrintHelp) () as int64 {
       print("  --link <modo>                 Modo de linkagem: Static ou Dynamic")
       print("  --pkgs <pacotes>              Lista de pacotes/dependencias iniciais")
       print("  --license <licenca>           Modelo de licenca: MIT, Apache-2.0, GPLv3 ou Proprietary")
+      print("  --opt-profile <modo>          Perfil de otimizacao: portable (distribuicao) ou native (maximo local)")
       print("  --git <true|false>            Inicializar repositorio Git local")
       print("")
       print("Exemplos:")
@@ -1041,20 +1043,30 @@ function (builderGenerateAppFlux) (as string: name, as string: version) as strin
       emit(nice, out, "ok")
 }
 
-function (builderGenerateBuildBat) (as string: name) as string {
+function (builderGenerateBuildBat) (as string: name, as string: opt_profile) as string {
+      mut as string: cpu_prof = "portable"
+      mut as string: opt_lvl = "2"
+      route {
+            opt_profile == "native" or opt_profile == "host" or opt_profile == "max" ==> {
+                  cpu_prof = "native"
+                  opt_lvl = "3"
+            }
+            _ ==> {}
+      }
+      mut as string: fluxc_flags = "--no-run --target llvm --cpu-profile " + cpu_prof + " --opt " + opt_lvl
       mut as string: out = "@echo off\n"
       out = out + "setlocal\n"
       out = out + "echo ==================================================\n"
-      out = out + "echo   Building TheFlux Project: " + name + "\n"
+      out = out + "echo   Building TheFlux Project: " + name + " (" + cpu_prof + ")\n"
       out = out + "echo ==================================================\n\n"
       out = out + "if not exist bin mkdir bin\n\n"
-      out = out + "echo Compilando via fluxc...\n"
+      out = out + "echo Compilando via fluxc (" + fluxc_flags + ")...\n"
       out = out + "where fluxc >nul 2>&1\n"
       out = out + "if %ERRORLEVEL% equ 0 (\n"
-      out = out + "    fluxc --no-run --target llvm -o bin\\" + name + " app.flux\n"
+      out = out + "    fluxc " + fluxc_flags + " -o bin\\" + name + " app.flux\n"
       out = out + ") else (\n"
       out = out + "    if exist ..\\..\\bin\\fluxc.exe (\n"
-      out = out + "        ..\\..\\bin\\fluxc.exe --no-run --target llvm -o bin\\" + name + " app.flux\n"
+      out = out + "        ..\\..\\bin\\fluxc.exe " + fluxc_flags + " -o bin\\" + name + " app.flux\n"
       out = out + "    ) else (\n"
       out = out + "        echo [ERRO] fluxc nao encontrado no PATH.\n"
       out = out + "        exit /b 1\n"
@@ -1068,21 +1080,35 @@ function (builderGenerateBuildBat) (as string: name) as string {
       emit(nice, out, "ok")
 }
 
-function (builderGenerateBuildSh) (as string: name) as string {
+function (builderGenerateBuildSh) (as string: name, as string: opt_profile) as string {
+      mut as string: cpu_prof = "portable"
+      mut as string: opt_lvl = "2"
+      route {
+            opt_profile == "native" or opt_profile == "host" or opt_profile == "max" ==> {
+                  cpu_prof = "native"
+                  opt_lvl = "3"
+            }
+            _ ==> {}
+      }
+      mut as string: fluxc_flags = "--no-run --target llvm --cpu-profile " + cpu_prof + " --opt " + opt_lvl
       mut as string: out = "#!/usr/bin/env bash\n"
       out = out + "set -e\n"
       out = out + "echo \"==================================================\"\n"
-      out = out + "echo \"  Building TheFlux Project: " + name + "\"\n"
+      out = out + "echo \"  Building TheFlux Project: " + name + " (" + cpu_prof + ")\"\n"
       out = out + "echo \"==================================================\"\n\n"
       out = out + "mkdir -p bin\n\n"
-      out = out + "echo \"Compilando via fluxc...\"\n"
+      out = out + "echo \"Compilando via fluxc (" + fluxc_flags + ")...\"\n"
       out = out + "FLUXC_CMD=\"fluxc\"\n"
       out = out + "if ! command -v fluxc &> /dev/null; then\n"
-      out = out + "    if [ -f \"../../bin/fluxc\" ]; then\n"
+      out = out + "    HOST_ARCH=\"$(uname -m)\"\n"
+      out = out + "    case \"$HOST_ARCH\" in x86_64|amd64) HOST_ARCH=\"x86-64\" ;; arm64) HOST_ARCH=\"aarch64\" ;; esac\n"
+      out = out + "    if [ -f \"../../distrib/${HOST_ARCH}/bin/fluxc\" ]; then\n"
+      out = out + "        FLUXC_CMD=\"../../distrib/${HOST_ARCH}/bin/fluxc\"\n"
+      out = out + "    elif [ -f \"../../bin/fluxc\" ]; then\n"
       out = out + "        FLUXC_CMD=\"../../bin/fluxc\"\n"
       out = out + "    fi\n"
       out = out + "fi\n\n"
-      out = out + "\"$FLUXC_CMD\" --no-run --target llvm -o \"bin/" + name + "\" app.flux\n"
+      out = out + "\"$FLUXC_CMD\" " + fluxc_flags + " -o \"bin/" + name + "\" app.flux\n"
       out = out + "echo \"[OK] Build concluido com sucesso: bin/" + name + "\"\n"
       emit(nice, out, "ok")
 }
@@ -1279,9 +1305,14 @@ function (builderScaffoldProject) (as string: target_dir, as map: config, as boo
       }
 
       #L 6. Scripts de Compilacao
+      mut as string: opt_prof = "portable"
+      route {
+            stdMapContainsKey(config, "opt_profile") ==> { opt_prof = "" + config["opt_profile"] }
+            _ ==> {}
+      }
       mut as string: p_sc_bat = stdIoPathJoin(target_dir, "scripts/build.bat")
       route {
-            builderWriteFileSafe(p_sc_bat, builderGenerateBuildBat(name), false) == 1 ==> {
+            builderWriteFileSafe(p_sc_bat, builderGenerateBuildBat(name, opt_prof), false) == 1 ==> {
                   created_count = created_count + 1
             }
             _ ==> { preserved_count = preserved_count + 1 }
@@ -1289,7 +1320,7 @@ function (builderScaffoldProject) (as string: target_dir, as map: config, as boo
 
       mut as string: p_sc_sh = stdIoPathJoin(target_dir, "scripts/build.sh")
       route {
-            builderWriteFileSafe(p_sc_sh, builderGenerateBuildSh(name), false) == 1 ==> {
+            builderWriteFileSafe(p_sc_sh, builderGenerateBuildSh(name, opt_prof), false) == 1 ==> {
                   created_count = created_count + 1
             }
             _ ==> { preserved_count = preserved_count + 1 }
@@ -1432,6 +1463,100 @@ function (builderRunRepairMode) (as string: target_dir) as int64 {
       emit(nice, 0, "ok")
 }
 
+function (builderSplitPipe) (as string: s) as list of string {
+      mut as list of string: res = []
+      mut as int64: n = stdCollectionLength(s)
+      mut as int64: start = 1
+      mut as int64: i = 1
+      infinite {
+            route {
+                  i > n ==> { break }
+                  _ ==> {
+                        route {
+                              s[i] == "|" ==> {
+                                    mut as string: part = ""
+                                    route {
+                                          i - 1 >= start ==> { part = builderTrimBoth(s[start..(i - 1)]) }
+                                          _ ==> {}
+                                    }
+                                    route { part != "" ==> { res = stdListPushBack(res, part) } _ ==> {} }
+                                    start = i + 1
+                              }
+                              _ ==> {}
+                        }
+                        i = i + 1
+                  }
+            }
+      }
+      route {
+            start <= n ==> {
+                  mut as string: tail = builderTrimBoth(s[start..n])
+                  route { tail != "" ==> { res = stdListPushBack(res, tail) } _ ==> {} }
+            }
+            _ ==> {}
+      }
+      emit(nice, res, "ok")
+}
+
+function (builderPrintTreeBranch) (as string: title, as list of string: items, as bool: is_last) as int64 {
+      mut as string: hdr_prefix = "├── "
+      mut as string: child_pad = "│   "
+      route {
+            is_last ==> {
+                  hdr_prefix = "└── "
+                  child_pad = "    "
+            }
+            _ ==> {}
+      }
+      print(hdr_prefix + title)
+      mut as int64: n = stdCollectionLength(items)
+      mut as int64: i = 1
+      infinite {
+            route {
+                  i > n ==> { break }
+                  _ ==> {
+                        mut as string: conn = "├── "
+                        route { i == n ==> { conn = "└── " } _ ==> {} }
+                        print(child_pad + conn + ("" + items[i]))
+                        i = i + 1
+                  }
+            }
+      }
+      emit(nice, 0, "ok")
+}
+
+function (builderPrintHardwareReport) () as int64 {
+      print("TheFlux — Hardware, ISA & Otimizacao (Intrinsics Nativos C)")
+
+      mut as list of string: so_items = builderSplitPipe(stdOsHwOsInfo())
+      builderPrintTreeBranch("Sistema Operacional", so_items, false)
+
+      mut as list of string: cpu_items = builderSplitPipe(stdOsHwCpuInfo())
+      builderPrintTreeBranch("Processador & Extended ISA", cpu_items, false)
+
+      mut as list of string: mem_items = builderSplitPipe(stdOsHwMemInfo())
+      builderPrintTreeBranch("Memoria RAM", mem_items, false)
+
+      mut as list of string: disk_items = builderSplitPipe(stdOsHwDisks())
+      builderPrintTreeBranch("Discos / Volumes", disk_items, false)
+
+      mut as list of string: gpu_items = builderSplitPipe(stdOsHwGpuDevices())
+      builderPrintTreeBranch("Placas de Video (GPU)", gpu_items, false)
+
+      mut as list of string: net_items = builderSplitPipe(stdOsHwNetAdapters())
+      builderPrintTreeBranch("Rede / Wi-Fi", net_items, false)
+
+      mut as list of string: usb_items = builderSplitPipe(stdOsHwUsbDevices())
+      builderPrintTreeBranch("Dispositivos USB", usb_items, false)
+
+      mut as list of string: opt_items = [
+            "[portable] Distribuicao : fluxc --target llvm --cpu-profile portable --opt 2 (" + stdOsHwOptFlags("portable") + ")",
+            "[native]   Maximo Local : fluxc --target llvm --cpu-profile native --opt 3 (" + stdOsHwOptFlags("native") + ")"
+      ]
+      builderPrintTreeBranch("Perfis de Otimizacao Recomendados", opt_items, true)
+      emit(nice, 0, "ok")
+}
+
 function (builderRunDoctor) () as int64 {
       print("==============================================================================")
       print("       TheFlux Doctor - Diagnostico de Ambiente de Desenvolvimento")
@@ -1495,6 +1620,8 @@ function (builderRunDoctor) () as int64 {
       }
 
       print("")
+      builderPrintHardwareReport()
+      print("")
       print("Diagnostico de integridade concluido.")
       emit(nice, 0, "ok")
 }
@@ -1506,6 +1633,7 @@ program (FluxBuilder) {
       mut as bool: flag_help = false
       mut as bool: flag_version = false
       mut as bool: flag_doctor = false
+      mut as bool: flag_hw = false
       mut as bool: flag_repair = false
       mut as bool: flag_non_interactive = false
       mut as bool: flag_yes = false
@@ -1518,6 +1646,7 @@ program (FluxBuilder) {
       mut as string: opt_link = ""
       mut as string: opt_pkgs = ""
       mut as string: opt_license = ""
+      mut as string: opt_profile = ""
       mut as string: opt_git = ""
       mut as string: target_path = ""
 
@@ -1544,6 +1673,9 @@ program (FluxBuilder) {
                               }
                               arg == "doctor" or arg == "-c" or arg == "--c" or arg == "--doctor" or arg == "-doctor" ==> {
                                     flag_doctor = true
+                              }
+                              arg == "hw" or arg == "-H" or arg == "--hw" or arg == "-hw" ==> {
+                                    flag_hw = true
                               }
                               arg == "repair" or arg == "-r" or arg == "--r" or arg == "--repair" or arg == "-repair" ==> {
                                     flag_repair = true
@@ -1610,6 +1742,13 @@ program (FluxBuilder) {
                                           _ ==> {}
                                     }
                               }
+                              arg == "--opt-profile" or arg == "-opt-profile" ==> {
+                                    i = i + 1
+                                    route {
+                                          i <= n_args ==> { opt_profile = "" + args[i] }
+                                          _ ==> {}
+                                    }
+                              }
                               arg == "--git" or arg == "-git" ==> {
                                     i = i + 1
                                     route {
@@ -1644,6 +1783,10 @@ program (FluxBuilder) {
                   builderRunDoctor()
                   stdOsExit(0)
             }
+            flag_hw ==> {
+                  builderPrintHardwareReport()
+                  stdOsExit(0)
+            }
             _ ==> {}
       }
 
@@ -1675,6 +1818,7 @@ program (FluxBuilder) {
       mut as string: proj_link = "Static"
       mut as string: proj_pkgs = "IoStdLib, MathStdLib"
       mut as string: proj_license = "MIT"
+      mut as string: proj_opt_profile = "portable"
       mut as bool: proj_git = true
 
       route {
@@ -1702,6 +1846,7 @@ program (FluxBuilder) {
                   route { opt_link != "" ==> { proj_link = opt_link } _ ==> {} }
                   route { opt_pkgs != "" ==> { proj_pkgs = opt_pkgs } _ ==> {} }
                   route { opt_license != "" ==> { proj_license = opt_license } _ ==> {} }
+      route { opt_profile != "" ==> { proj_opt_profile = opt_profile } _ ==> {} }
                   route {
                         opt_git == "false" or opt_git == "0" or opt_git == "n" or opt_git == "N" ==> {
                               proj_git = false
@@ -1835,6 +1980,22 @@ program (FluxBuilder) {
                         _ ==> { proj_license = "MIT" }
                   }
                   print("  -> Licenca: " + proj_license)
+
+                  #L 10. Perfil de Otimizacao
+                  print("")
+                  print("Selecione o Perfil de Otimizacao (Baseado no Hardware Detectado):")
+                  print("  CPU: " + stdOsHwCpuInfo())
+                  print("  1. Generico / Distribuicao (" + stdOsHwOptFlags("portable") + ")")
+                  print("  2. Otimizacao Maxima Local (" + stdOsHwOptFlags("native") + ")")
+                  mut as string: raw_prof = input("Escolha [1-2, padrao 1]: ")
+                  mut as string: cl_prof = builderTrimBoth(raw_prof)
+                  route {
+                        cl_prof == "2" or cl_prof == "native" or cl_prof == "nativo" or cl_prof == "max" ==> {
+                              proj_opt_profile = "native"
+                        }
+                        _ ==> { proj_opt_profile = "portable" }
+                  }
+                  print("  -> Perfil de Otimizacao: " + proj_opt_profile)
                   print("")
             }
       }
@@ -1863,6 +2024,7 @@ program (FluxBuilder) {
       pcfg["git"] = pgit_s
       pcfg["pkgs"] = proj_pkgs
       pcfg["license"] = proj_license
+      pcfg["opt_profile"] = proj_opt_profile
       pcfg["year"] = cur_year
       pcfg["date"] = cur_date
 

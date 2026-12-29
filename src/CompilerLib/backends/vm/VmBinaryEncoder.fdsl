@@ -1,0 +1,1490 @@
+#L ==============================================================================
+#L TheFlux Native Compiler: CompilerLib
+#L Modulo: VmBinaryEncoder (Gerador de Bytecode Binario FLXB v2 - .fvmbc)
+#L ==============================================================================
+
+contract (VmBinaryEncoderContract) {
+      op vmbU16LeHex (as int64: v) as string
+      op vmbTypeTag (as string: tname) as int64
+      op vmbBareName (as string: full) as string
+      op vmbTrimStr (as string: s) as string
+      op vmbSplitCommaArgs (as string: s) as list of data
+      op vmbIsNumericInt (as string: s) as bool
+      op vmbIsNumericFloat (as string: s) as bool
+      op vmbInternString (as map: st, as string: s) as map
+      op vmbInternConst (as map: st, as int64: kind, as int64: raw64, as string: dedup_key) as map
+      op vmbEmitInsnRR (as map: fn_st, as int64: op_id, as int64: aux, as int64: dst, as int64: s1, as int64: s2) as map
+      op vmbEmitInsnImm (as map: fn_st, as int64: op_id, as int64: aux, as int64: dst, as int64: imm32) as map
+      op vmbResolveValReg (as map: st, as map: fn_st, as string: tok) as map
+      op vmbEncodeFunction (as map: st, as list of data: instrs, as list of data: params, as map: global_map, as map: func_idx_map, as bool: is_main) as map
+      op vmbEncodeFmirToHex (as map: fmir_module) as string
+}
+
+agent (CompilerLib) impl VmBinaryEncoderContract {
+      op vmbU16LeHex (as int64: v) as string ==> {
+            mut as int64: u = v & 65535
+            emit(nice, was3ByteToHex(u & 255) + was3ByteToHex((u >>> 8) & 255), "ok")
+      }
+
+      op vmbTypeTag (as string: tname) as int64 ==> {
+            route {
+                  tname == "bool" ==> { emit(nice, 1, "ok") }
+                  tname == "int" or tname == "int64" or tname == "int32" or tname == "int16" or tname == "int8" or tname == "uint64" or tname == "uint32" or tname == "uint16" or tname == "uint8" ==> { emit(nice, 2, "ok") }
+                  tname == "float" or tname == "float64" or tname == "float32" or tname == "float16" ==> { emit(nice, 3, "ok") }
+                  tname == "string" or tname == "char" ==> { emit(nice, 4, "ok") }
+                  tname == "list" or tname == "list of data" or tname == "list of int64" or tname == "list of string" or tname == "list of float64" ==> { emit(nice, 5, "ok") }
+                  tname == "map" ==> { emit(nice, 6, "ok") }
+                  tname == "set" ==> { emit(nice, 7, "ok") }
+                  tname == "struct" ==> { emit(nice, 8, "ok") }
+                  tname == "complex" ==> { emit(nice, 9, "ok") }
+                  _ ==> { emit(nice, 0, "ok") }
+            }
+      }
+
+      op vmbBareName (as string: full) as string ==> {
+            mut as int64: flen = stdCollectionLength(full)
+            mut as int64: cpos = 0
+            mut as int64: ci = 1
+            infinite {
+                  route {
+                        ci >= flen ==> { break }
+                        full[ci] == ":" and full[ci + 1] == ":" ==> {
+                              cpos = ci
+                              break
+                        }
+                        _ ==> { ci = ci + 1 }
+                  }
+            }
+            route {
+                  cpos > 0 and (cpos + 2) <= flen ==> {
+                        emit(nice, full[(cpos + 2)..flen], "ok")
+                  }
+                  _ ==> {
+                        emit(nice, full, "ok")
+                  }
+            }
+      }
+
+      op vmbTrimStr (as string: s) as string ==> {
+            mut as int64: slen = stdCollectionLength(s)
+            mut as int64: a = 1
+            mut as int64: b = slen
+            infinite {
+                  route {
+                        a <= b and (s[a] == " " or s[a] == "\t" or s[a] == "\r" or s[a] == "\n") ==> { a = a + 1 }
+                        _ ==> { break }
+                  }
+            }
+            infinite {
+                  route {
+                        b >= a and (s[b] == " " or s[b] == "\t" or s[b] == "\r" or s[b] == "\n") ==> { b = b - 1 }
+                        _ ==> { break }
+                  }
+            }
+            route {
+                  a > b ==> { emit(nice, "", "ok") }
+                  _ ==> { emit(nice, s[a..b], "ok") }
+            }
+      }
+
+      op vmbSplitCommaArgs (as string: s) as list of data ==> {
+            mut as list of data: out = []
+            mut as int64: slen = stdCollectionLength(s)
+            route {
+                  slen == 0 ==> { emit(nice, out, "ok") }
+                  _ ==> {}
+            }
+            mut as int64: last_p = 1
+            mut as int64: p = 1
+            mut as int64: depth = 0
+            mut as bool: in_q = false
+            mut as string: qch = ""
+            infinite {
+                  route {
+                        p > slen ==> {
+                              route {
+                                    last_p <= slen ==> {
+                                          mut as string: pc = vmbTrimStr(s[last_p..slen])
+                                          route { pc != "" ==> { out = stdListPushBack(out, pc) } _ ==> {} }
+                                    }
+                                    _ ==> {}
+                              }
+                              break
+                        }
+                        _ ==> {
+                              mut as string: ch = s[p]
+                              route {
+                                    in_q ==> {
+                                          route {
+                                                ch == "\\" and p < slen ==> { p = p + 1 }
+                                                ch == qch ==> { in_q = false }
+                                                _ ==> {}
+                                          }
+                                    }
+                                    ch == "\"" or ch == "'" ==> {
+                                          in_q = true
+                                          qch = ch
+                                    }
+                                    ch == "[" or ch == "(" or ch == "{" ==> { depth = depth + 1 }
+                                    ch == "]" or ch == ")" or ch == "}" ==> {
+                                          route { depth > 0 ==> { depth = depth - 1 } _ ==> {} }
+                                    }
+                                    ch == "," and depth == 0 ==> {
+                                          mut as string: pc = ""
+                                          route { p > last_p ==> { pc = vmbTrimStr(s[last_p..(p - 1)]) } _ ==> {} }
+                                          route { pc != "" ==> { out = stdListPushBack(out, pc) } _ ==> {} }
+                                          last_p = p + 1
+                                    }
+                                    _ ==> {}
+                              }
+                              p = p + 1
+                        }
+                  }
+            }
+            emit(nice, out, "ok")
+      }
+
+      op vmbIsNumericInt (as string: s) as bool ==> {
+            mut as int64: slen = stdCollectionLength(s)
+            route { slen == 0 ==> { emit(nice, false, "ok") } _ ==> {} }
+            mut as int64: i = 1
+            route {
+                  s[1] == "-" or s[1] == "+" ==> {
+                        route { slen == 1 ==> { emit(nice, false, "ok") } _ ==> {} }
+                        i = 2
+                  }
+                  _ ==> {}
+            }
+            infinite {
+                  route {
+                        i > slen ==> { break }
+                        s[i] < "0" or s[i] > "9" ==> { emit(nice, false, "ok") }
+                        _ ==> { i = i + 1 }
+                  }
+            }
+            emit(nice, true, "ok")
+      }
+
+      op vmbIsNumericFloat (as string: s) as bool ==> {
+            mut as int64: slen = stdCollectionLength(s)
+            route { slen == 0 ==> { emit(nice, false, "ok") } _ ==> {} }
+            mut as int64: i = 1
+            route {
+                  s[1] == "-" or s[1] == "+" ==> {
+                        route { slen == 1 ==> { emit(nice, false, "ok") } _ ==> {} }
+                        i = 2
+                  }
+                  _ ==> {}
+            }
+            mut as bool: has_dot = false
+            mut as bool: has_digit = false
+            mut as bool: has_exp = false
+            infinite {
+                  route {
+                        i > slen ==> { break }
+                        s[i] >= "0" and s[i] <= "9" ==> {
+                              has_digit = true
+                              i = i + 1
+                        }
+                        s[i] == "." and not has_dot and not has_exp ==> {
+                              has_dot = true
+                              i = i + 1
+                        }
+                        (s[i] == "e" or s[i] == "E") and has_digit and not has_exp ==> {
+                              has_exp = true
+                              i = i + 1
+                              route {
+                                    i <= slen and (s[i] == "+" or s[i] == "-") ==> { i = i + 1 }
+                                    _ ==> {}
+                              }
+                        }
+                        _ ==> { emit(nice, false, "ok") }
+                  }
+            }
+            emit(nice, has_digit and (has_dot or has_exp), "ok")
+      }
+
+      op vmbInternString (as map: st, as string: s) as map ==> {
+            mut as map: smap = st["str_map"]
+            route {
+                  stdMapContainsKey(smap, s) ==> {
+                        st["last_id"] = smap[s] as int64
+                        emit(nice, st, "ok")
+                  }
+                  _ ==> {
+                        mut as list of data: slist = st["strs"]
+                        mut as int64: nid = st["num_strs"] as int64
+                        slist = stdListPushBack(slist, s)
+                        smap[s] = nid
+                        st["strs"] = slist
+                        st["str_map"] = smap
+                        st["num_strs"] = nid + 1
+                        st["last_id"] = nid
+                        emit(nice, st, "ok")
+                  }
+            }
+      }
+
+      op vmbInternConst (as map: st, as int64: kind, as int64: raw64, as string: dedup_key) as map ==> {
+            mut as map: cmap = st["const_map"]
+            route {
+                  stdMapContainsKey(cmap, dedup_key) ==> {
+                        st["last_cid"] = cmap[dedup_key] as int64
+                        emit(nice, st, "ok")
+                  }
+                  _ ==> {
+                        mut as list of data: ck_list = st["const_kinds"]
+                        mut as list of data: cr_list = st["const_raws"]
+                        mut as int64: cid = st["num_consts"] as int64
+                        ck_list = stdListPushBack(ck_list, kind)
+                        cr_list = stdListPushBack(cr_list, raw64)
+                        cmap[dedup_key] = cid
+                        st["const_kinds"] = ck_list
+                        st["const_raws"] = cr_list
+                        st["const_map"] = cmap
+                        st["num_consts"] = cid + 1
+                        st["last_cid"] = cid
+                        emit(nice, st, "ok")
+                  }
+            }
+      }
+
+      op vmbEmitInsnRR (as map: fn_st, as int64: op_id, as int64: aux, as int64: dst, as int64: s1, as int64: s2) as map ==> {
+            mut as int64: payload = (s1 & 65535) | ((s2 & 65535) << 16)
+            mut as list of data: cops = fn_st["code_op"]
+            mut as list of data: caux = fn_st["code_aux"]
+            mut as list of data: cdst = fn_st["code_dst"]
+            mut as list of data: cpay = fn_st["code_pay"]
+            cops = stdListPushBack(cops, op_id & 255)
+            caux = stdListPushBack(caux, aux & 255)
+            cdst = stdListPushBack(cdst, dst & 65535)
+            cpay = stdListPushBack(cpay, payload & 4294967295)
+            fn_st["code_op"] = cops
+            fn_st["code_aux"] = caux
+            fn_st["code_dst"] = cdst
+            fn_st["code_pay"] = cpay
+            fn_st["code_len"] = (fn_st["code_len"] as int64) + 1
+            emit(nice, fn_st, "ok")
+      }
+
+      op vmbEmitInsnImm (as map: fn_st, as int64: op_id, as int64: aux, as int64: dst, as int64: imm32) as map ==> {
+            mut as list of data: cops = fn_st["code_op"]
+            mut as list of data: caux = fn_st["code_aux"]
+            mut as list of data: cdst = fn_st["code_dst"]
+            mut as list of data: cpay = fn_st["code_pay"]
+            cops = stdListPushBack(cops, op_id & 255)
+            caux = stdListPushBack(caux, aux & 255)
+            cdst = stdListPushBack(cdst, dst & 65535)
+            cpay = stdListPushBack(cpay, imm32 & 4294967295)
+            fn_st["code_op"] = cops
+            fn_st["code_aux"] = caux
+            fn_st["code_dst"] = cdst
+            fn_st["code_pay"] = cpay
+            fn_st["code_len"] = (fn_st["code_len"] as int64) + 1
+            emit(nice, fn_st, "ok")
+      }
+
+      op vmbResolveValReg (as map: st, as map: fn_st, as string: tok) as map ==> {
+            mut as map: rmap = fn_st["reg_map"]
+            mut as map: gmap = fn_st["global_map"]
+            mut as map: out = map{}
+            route {
+                  tok == "" ==> {
+                        st = vmbInternConst(st, 0, 0, "N")
+                        mut as int64: cid = st["last_cid"] as int64
+                        mut as int64: tr = fn_st["next_reg"] as int64
+                        fn_st["next_reg"] = tr + 1
+                        fn_st = vmbEmitInsnImm(fn_st, 2, 0, tr, cid)
+                        out["st"] = st
+                        out["fn_st"] = fn_st
+                        out["reg"] = tr
+                        emit(nice, out, "ok")
+                  }
+                  stdMapContainsKey(rmap, tok) ==> {
+                        out["st"] = st
+                        out["fn_st"] = fn_st
+                        out["reg"] = rmap[tok] as int64
+                        emit(nice, out, "ok")
+                  }
+                  stdMapContainsKey(gmap, tok) ==> {
+                        mut as int64: gid = gmap[tok] as int64
+                        mut as int64: tr = fn_st["next_reg"] as int64
+                        fn_st["next_reg"] = tr + 1
+                        fn_st = vmbEmitInsnImm(fn_st, 62, 0, tr, gid)
+                        out["st"] = st
+                        out["fn_st"] = fn_st
+                        out["reg"] = tr
+                        emit(nice, out, "ok")
+                  }
+                  _ ==> {
+                        mut as string: bare = vmbBareName(tok)
+                        route {
+                              stdCollectionLength(tok) >= 2 and tok[1] == "%" ==> {
+                                    st = vmbInternConst(st, 0, 0, "N")
+                                    mut as int64: cid = st["last_cid"] as int64
+                                    mut as int64: tr = fn_st["next_reg"] as int64
+                                    fn_st["next_reg"] = tr + 1
+                                    fn_st = vmbEmitInsnImm(fn_st, 2, 0, tr, cid)
+                                    out["st"] = st
+                                    out["fn_st"] = fn_st
+                                    out["reg"] = tr
+                                    emit(nice, out, "ok")
+                              }
+                              bare != tok and stdMapContainsKey(gmap, bare) ==> {
+                                    mut as int64: gid = gmap[bare] as int64
+                                    mut as int64: tr = fn_st["next_reg"] as int64
+                                    fn_st["next_reg"] = tr + 1
+                                    fn_st = vmbEmitInsnImm(fn_st, 62, 0, tr, gid)
+                                    out["st"] = st
+                                    out["fn_st"] = fn_st
+                                    out["reg"] = tr
+                                    emit(nice, out, "ok")
+                              }
+                              tok == "true" ==> {
+                                    st = vmbInternConst(st, 1, 1, "B:1")
+                                    mut as int64: cid = st["last_cid"] as int64
+                                    mut as int64: tr = fn_st["next_reg"] as int64
+                                    fn_st["next_reg"] = tr + 1
+                                    fn_st = vmbEmitInsnImm(fn_st, 2, 0, tr, cid)
+                                    out["st"] = st
+                                    out["fn_st"] = fn_st
+                                    out["reg"] = tr
+                                    emit(nice, out, "ok")
+                              }
+                              tok == "false" ==> {
+                                    st = vmbInternConst(st, 1, 0, "B:0")
+                                    mut as int64: cid = st["last_cid"] as int64
+                                    mut as int64: tr = fn_st["next_reg"] as int64
+                                    fn_st["next_reg"] = tr + 1
+                                    fn_st = vmbEmitInsnImm(fn_st, 2, 0, tr, cid)
+                                    out["st"] = st
+                                    out["fn_st"] = fn_st
+                                    out["reg"] = tr
+                                    emit(nice, out, "ok")
+                              }
+                              vmbIsNumericInt(tok) ==> {
+                                    mut as int64: iv = interpParseInt(tok)
+                                    st = vmbInternConst(st, 2, iv, "I:" + iv)
+                                    mut as int64: cid = st["last_cid"] as int64
+                                    mut as int64: tr = fn_st["next_reg"] as int64
+                                    fn_st["next_reg"] = tr + 1
+                                    fn_st = vmbEmitInsnImm(fn_st, 2, 0, tr, cid)
+                                    out["st"] = st
+                                    out["fn_st"] = fn_st
+                                    out["reg"] = tr
+                                    emit(nice, out, "ok")
+                              }
+                              vmbIsNumericFloat(tok) ==> {
+                                    mut as string: fv = tok
+                                    route { stdCollectionLength(fv) > 0 and fv[1] == "." ==> { fv = "0" + fv } _ ==> {} }
+                                    st = vmbInternString(st, fv)
+                                    mut as int64: fsid = st["last_id"] as int64
+                                    st = vmbInternConst(st, 3, fsid, "F:" + fv)
+                                    mut as int64: cid = st["last_cid"] as int64
+                                    mut as int64: tr = fn_st["next_reg"] as int64
+                                    fn_st["next_reg"] = tr + 1
+                                    fn_st = vmbEmitInsnImm(fn_st, 2, 0, tr, cid)
+                                    out["st"] = st
+                                    out["fn_st"] = fn_st
+                                    out["reg"] = tr
+                                    emit(nice, out, "ok")
+                              }
+                              _ ==> {
+                                    mut as string: sval = tok
+                                    mut as int64: tlen = stdCollectionLength(tok)
+                                    route {
+                                          tlen >= 2 and ((tok[1] == "\"" and tok[tlen] == "\"") or (tok[1] == "'" and tok[tlen] == "'")) ==> {
+                                                route {
+                                                      tlen == 2 ==> { sval = "" }
+                                                      _ ==> { sval = tok[2..(tlen - 1)] }
+                                                }
+                                          }
+                                          _ ==> {}
+                                    }
+                                    st = vmbInternString(st, sval)
+                                    mut as int64: ssid = st["last_id"] as int64
+                                    st = vmbInternConst(st, 4, ssid, "S:" + ssid)
+                                    mut as int64: cid = st["last_cid"] as int64
+                                    mut as int64: tr = fn_st["next_reg"] as int64
+                                    fn_st["next_reg"] = tr + 1
+                                    fn_st = vmbEmitInsnImm(fn_st, 2, 0, tr, cid)
+                                    out["st"] = st
+                                    out["fn_st"] = fn_st
+                                    out["reg"] = tr
+                                    emit(nice, out, "ok")
+                              }
+                        }
+                  }
+            }
+      }
+
+      op vmbEncodeFunction (as map: st, as list of data: instrs, as list of data: params, as map: global_map, as map: func_idx_map, as bool: is_main) as map ==> {
+            mut as map: reg_map = map{}
+            mut as int64: next_reg = 0
+
+            #L 1. Aloca slots 0..num_params-1 para parametros
+            mut as int64: n_params = stdCollectionLength(params)
+            mut as int64: pi = 1
+            infinite {
+                  route {
+                        pi > n_params ==> { break }
+                        _ ==> {
+                              mut as string: pn = "" + params[pi]
+                              route {
+                                    pn != "" and not stdMapContainsKey(reg_map, pn) ==> {
+                                          reg_map[pn] = next_reg
+                                          next_reg = next_reg + 1
+                                    }
+                                    _ ==> {
+                                          next_reg = next_reg + 1
+                                    }
+                              }
+                              pi = pi + 1
+                        }
+                  }
+            }
+
+            #L 2. Pre-varredura para registrar todas as variaveis locais e temporarios (%t*)
+            mut as int64: n_inst = stdCollectionLength(instrs)
+            mut as int64: si = 1
+            infinite {
+                  route {
+                        si > n_inst ==> { break }
+                        _ ==> {
+                              mut as map: inst = instrs[si]
+                              mut as string: op = "" + inst["op"]
+                              mut as string: r = "" + inst["res"]
+                              route {
+                                    op == "LABEL" or op == "JUMP" or op == "JUMP_IF_FALSE" or op == "JUMP_IF_TRUE" or op == "SHORT_CIRCUIT_BRANCH" or op == "PRINT" or op == "EMIT" or op == "MAP_SET" or op == "STRUCT_SET_FIELD" or op == "SET_FIELD" or op == "SET_INDEX" or op == "LIST_PUSH" or op == "SET_ADD" or op == "NOP" ==> {}
+                                    _ ==> {
+                                          route {
+                                                r != "" and not stdMapContainsKey(reg_map, r) ==> {
+                                                      reg_map[r] = next_reg
+                                                      next_reg = next_reg + 1
+                                                }
+                                                _ ==> {}
+                                          }
+                                    }
+                              }
+                              si = si + 1
+                        }
+                  }
+            }
+
+            mut as map: fn_st = map{}
+            fn_st["reg_map"] = reg_map
+            fn_st["global_map"] = global_map
+            fn_st["next_reg"] = next_reg
+            fn_st["code_op"] = []
+            fn_st["code_aux"] = []
+            fn_st["code_dst"] = []
+            fn_st["code_pay"] = []
+            fn_st["code_len"] = 0
+
+            mut as map: label_pc = map{}
+            mut as list of data: fixup_idx = []
+            mut as list of data: fixup_lbl = []
+            mut as int64: n_fix = 0
+            mut as map: reg_origin = map{}
+            mut as map: reg_var = map{}
+            mut as map: reg_df = map{}
+            mut as map: reg_f_ty = map{}
+            mut as map: var_f_ty = map{}
+            mut as map: decl_var_types = map{}
+            mut as map: reg_widen = map{}
+
+            #L 3. Lowering linear para instrucoes fixas de 8 bytes (FLXB v2)
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > n_inst ==> { break }
+                        _ ==> {
+                              mut as map: inst = instrs[i]
+                              mut as string: op = "" + inst["op"]
+                              mut as string: a1 = "" + inst["arg1"]
+                              mut as string: a2 = "" + inst["arg2"]
+                              mut as string: res = "" + inst["res"]
+                              mut as map: cur_rmap = fn_st["reg_map"]
+
+                              route {
+                                    op == "NOP" ==> {}
+                                    op == "LABEL" ==> {
+                                          label_pc[a1] = fn_st["code_len"] as int64
+                                    }
+                                    op == "JUMP" ==> {
+                                          mut as int64: idx = (fn_st["code_len"] as int64) + 1
+                                          fn_st = vmbEmitInsnImm(fn_st, 32, 0, 0, 0)
+                                          fixup_idx = stdListPushBack(fixup_idx, idx)
+                                          fixup_lbl = stdListPushBack(fixup_lbl, a1)
+                                          n_fix = n_fix + 1
+                                    }
+                                    op == "JUMP_IF_FALSE" ==> {
+                                          mut as map: rr = vmbResolveValReg(st, fn_st, a1)
+                                          st = rr["st"]
+                                          fn_st = rr["fn_st"]
+                                          mut as int64: cr = rr["reg"] as int64
+                                          mut as int64: idx = (fn_st["code_len"] as int64) + 1
+                                          fn_st = vmbEmitInsnImm(fn_st, 33, 0, cr, 0)
+                                          fixup_idx = stdListPushBack(fixup_idx, idx)
+                                          fixup_lbl = stdListPushBack(fixup_lbl, a2)
+                                          n_fix = n_fix + 1
+                                    }
+                                    op == "JUMP_IF_TRUE" ==> {
+                                          mut as map: rr = vmbResolveValReg(st, fn_st, a1)
+                                          st = rr["st"]
+                                          fn_st = rr["fn_st"]
+                                          mut as int64: cr = rr["reg"] as int64
+                                          mut as int64: idx = (fn_st["code_len"] as int64) + 1
+                                          fn_st = vmbEmitInsnImm(fn_st, 34, 0, cr, 0)
+                                          fixup_idx = stdListPushBack(fixup_idx, idx)
+                                          fixup_lbl = stdListPushBack(fixup_lbl, a2)
+                                          n_fix = n_fix + 1
+                                    }
+                                    op == "SHORT_CIRCUIT_BRANCH" ==> {
+                                          mut as map: rr = vmbResolveValReg(st, fn_st, a1)
+                                          st = rr["st"]
+                                          fn_st = rr["fn_st"]
+                                          mut as int64: cr = rr["reg"] as int64
+                                          mut as int64: idx1 = (fn_st["code_len"] as int64) + 1
+                                          fn_st = vmbEmitInsnImm(fn_st, 35, 0, cr, 0)
+                                          fixup_idx = stdListPushBack(fixup_idx, idx1)
+                                          fixup_lbl = stdListPushBack(fixup_lbl, a2)
+                                          n_fix = n_fix + 1
+                                          route {
+                                                res != "" ==> {
+                                                      mut as int64: idx2 = (fn_st["code_len"] as int64) + 1
+                                                      fn_st = vmbEmitInsnImm(fn_st, 32, 0, 0, 0)
+                                                      fixup_idx = stdListPushBack(fixup_idx, idx2)
+                                                      fixup_lbl = stdListPushBack(fixup_lbl, res)
+                                                      n_fix = n_fix + 1
+                                                }
+                                                _ ==> {}
+                                          }
+                                    }
+                                    op == "CONST_INT" ==> {
+                                          mut as int64: iv = interpParseInt(a1)
+                                          st = vmbInternConst(st, 2, iv, "I:" + iv)
+                                          mut as int64: cid = st["last_cid"] as int64
+                                          mut as int64: dr = cur_rmap[res] as int64
+                                          fn_st = vmbEmitInsnImm(fn_st, 2, 0, dr, cid)
+                                    }
+                                    op == "CONST_FLOAT" ==> {
+                                          mut as string: fv = a1
+                                          route { stdCollectionLength(fv) > 0 and fv[1] == "." ==> { fv = "0" + fv } _ ==> {} }
+                                          st = vmbInternString(st, fv)
+                                          mut as int64: fsid = st["last_id"] as int64
+                                          st = vmbInternConst(st, 3, fsid, "F:" + fv)
+                                          mut as int64: cid = st["last_cid"] as int64
+                                          mut as int64: dr = cur_rmap[res] as int64
+                                          fn_st = vmbEmitInsnImm(fn_st, 2, 0, dr, cid)
+                                          reg_f_ty[res] = "float"
+                                    }
+                                    op == "CONST_STR" ==> {
+                                          st = vmbInternString(st, a1)
+                                          mut as int64: ssid = st["last_id"] as int64
+                                          st = vmbInternConst(st, 4, ssid, "S:" + ssid)
+                                          mut as int64: cid = st["last_cid"] as int64
+                                          mut as int64: dr = cur_rmap[res] as int64
+                                          fn_st = vmbEmitInsnImm(fn_st, 2, 0, dr, cid)
+                                    }
+                                    op == "CONST_BOOL" ==> {
+                                          mut as int64: bv = 0
+                                          route { a1 == "true" ==> { bv = 1 } _ ==> {} }
+                                          st = vmbInternConst(st, 1, bv, "B:" + bv)
+                                          mut as int64: cid = st["last_cid"] as int64
+                                          mut as int64: dr = cur_rmap[res] as int64
+                                          fn_st = vmbEmitInsnImm(fn_st, 2, 0, dr, cid)
+                                    }
+                                    op == "CONST_COMPLEX" ==> {
+                                          st = vmbInternString(st, a1)
+                                          mut as int64: csid = st["last_id"] as int64
+                                          mut as int64: dr = cur_rmap[res] as int64
+                                          fn_st = vmbEmitInsnImm(fn_st, 42, 0, dr, csid)
+                                    }
+                                    op == "ALLOC" ==> {
+                                          mut as int64: dr = cur_rmap[res] as int64
+                                          mut as int64: ttag = vmbTypeTag(a2)
+                                          fn_st = vmbEmitInsnImm(fn_st, 4, ttag, dr, 0)
+                                          decl_var_types[res] = a2
+                                          route { ttag == 3 ==> { var_f_ty[res] = "float" } _ ==> {} }
+                                          route {
+                                                is_main and stdMapContainsKey(global_map, res) ==> {
+                                                      fn_st = vmbEmitInsnImm(fn_st, 63, 0, dr, global_map[res] as int64)
+                                                }
+                                                _ ==> {}
+                                          }
+                                    }
+                                    op == "LOAD" ==> {
+                                          mut as int64: dr = cur_rmap[res] as int64
+                                          reg_origin[res] = "AST_IDENTIFIER ('" + a1 + "')"
+                                          reg_var[res] = a1
+                                          route { stdMapContainsKey(var_f_ty, a1) ==> { reg_f_ty[res] = "float" } _ ==> {} }
+                                          route {
+                                                stdMapContainsKey(cur_rmap, a1) ==> {
+                                                      mut as int64: sr = cur_rmap[a1] as int64
+                                                      fn_st = vmbEmitInsnRR(fn_st, 3, 0, dr, sr, 0)
+                                                }
+                                                stdMapContainsKey(global_map, a1) ==> {
+                                                      fn_st = vmbEmitInsnImm(fn_st, 62, 0, dr, global_map[a1] as int64)
+                                                }
+                                                _ ==> {
+                                                      mut as string: b1 = vmbBareName(a1)
+                                                      route {
+                                                            b1 != a1 and stdMapContainsKey(global_map, b1) ==> {
+                                                                  fn_st = vmbEmitInsnImm(fn_st, 62, 0, dr, global_map[b1] as int64)
+                                                            }
+                                                            _ ==> {
+                                                                  st = vmbInternConst(st, 2, 0, "I:0")
+                                                                  fn_st = vmbEmitInsnImm(fn_st, 2, 0, dr, st["last_cid"] as int64)
+                                                            }
+                                                      }
+                                                }
+                                          }
+                                    }
+                                    op == "STORE" ==> {
+                                          mut as map: rr = vmbResolveValReg(st, fn_st, a1)
+                                          st = rr["st"]
+                                          fn_st = rr["fn_st"]
+                                          mut as int64: sr = rr["reg"] as int64
+                                          mut as int64: dr = cur_rmap[res] as int64
+                                          fn_st = vmbEmitInsnRR(fn_st, 3, 0, dr, sr, 0)
+                                          route {
+                                                is_main and stdMapContainsKey(global_map, res) ==> {
+                                                      fn_st = vmbEmitInsnImm(fn_st, 63, 0, dr, global_map[res] as int64)
+                                                }
+                                                _ ==> {}
+                                          }
+                                    }
+                                    op == "COPY_REG" or op == "UNARY_&" or op == "UNARY_*" ==> {
+                                          mut as map: rr = vmbResolveValReg(st, fn_st, a1)
+                                          st = rr["st"]
+                                          fn_st = rr["fn_st"]
+                                          mut as int64: sr = rr["reg"] as int64
+                                          mut as int64: dr = cur_rmap[res] as int64
+                                          fn_st = vmbEmitInsnRR(fn_st, 3, 0, dr, sr, 0)
+                                    }
+                                    op == "BINOP_+" or op == "BINOP_-" or op == "BINOP_*" or op == "BINOP_/f" or op == "BINOP_/i" or op == "BINOP_%" or op == "BINOP_/r" or op == "BINOP_^e" or op == "BINOP_**" or op == "BINOP_^r" or op == "BINOP_&" or op == "BINOP_band" or op == "BINOP_|" or op == "BINOP_bor" or op == "BINOP_^" or op == "BINOP_bxor" or op == "BINOP_<<" or op == "BINOP_>>" or op == "BINOP_>>>" or op == "BINOP_==" or op == "BINOP_!=" or op == "BINOP_<" or op == "BINOP_<=" or op == "BINOP_>" or op == "BINOP_>=" or op == "BINOP_and" or op == "BINOP_&&" or op == "BINOP_or" or op == "BINOP_||" or op == "BINOP_in" or op == "BINOP_.." ==> {
+                                          mut as map: r1 = vmbResolveValReg(st, fn_st, a1)
+                                          st = r1["st"]
+                                          fn_st = r1["fn_st"]
+                                          mut as int64: s1r = r1["reg"] as int64
+                                          mut as map: r2 = vmbResolveValReg(st, fn_st, a2)
+                                          st = r2["st"]
+                                          fn_st = r2["fn_st"]
+                                          mut as int64: s2r = r2["reg"] as int64
+                                          mut as int64: dr = cur_rmap[res] as int64
+                                          mut as int64: bin_op = 5
+                                          route {
+                                                op == "BINOP_+" ==> { bin_op = 5 }
+                                                op == "BINOP_-" ==> { bin_op = 6 }
+                                                op == "BINOP_*" ==> { bin_op = 7 }
+                                                op == "BINOP_/f" ==> { bin_op = 8 }
+                                                op == "BINOP_/i" ==> { bin_op = 9 }
+                                                op == "BINOP_%" or op == "BINOP_/r" ==> { bin_op = 10 }
+                                                op == "BINOP_^e" or op == "BINOP_**" ==> { bin_op = 11 }
+                                                op == "BINOP_^r" ==> { bin_op = 12 }
+                                                op == "BINOP_&" or op == "BINOP_band" ==> { bin_op = 14 }
+                                                op == "BINOP_|" or op == "BINOP_bor" ==> { bin_op = 15 }
+                                                op == "BINOP_^" or op == "BINOP_bxor" ==> { bin_op = 16 }
+                                                op == "BINOP_<<" ==> { bin_op = 17 }
+                                                op == "BINOP_>>" ==> { bin_op = 18 }
+                                                op == "BINOP_>>>" ==> { bin_op = 19 }
+                                                op == "BINOP_==" ==> { bin_op = 21 }
+                                                op == "BINOP_!=" ==> { bin_op = 22 }
+                                                op == "BINOP_<" ==> { bin_op = 23 }
+                                                op == "BINOP_<=" ==> { bin_op = 24 }
+                                                op == "BINOP_>" ==> { bin_op = 25 }
+                                                op == "BINOP_>=" ==> { bin_op = 26 }
+                                                op == "BINOP_and" or op == "BINOP_&&" ==> { bin_op = 27 }
+                                                op == "BINOP_or" or op == "BINOP_||" ==> { bin_op = 28 }
+                                                op == "BINOP_in" ==> { bin_op = 30 }
+                                                op == "BINOP_.." ==> { bin_op = 31 }
+                                                _ ==> {}
+                                          }
+                                          fn_st = vmbEmitInsnRR(fn_st, bin_op, 0, dr, s1r, s2r)
+                                          mut as string: bop_orig = "AST_BINOP"
+                                          route {
+                                                op == "BINOP_+" ==> { bop_orig = "AST_ADD" }
+                                                op == "BINOP_-" ==> { bop_orig = "AST_SUB" }
+                                                op == "BINOP_*" ==> { bop_orig = "AST_MUL" }
+                                                op == "BINOP_/f" or op == "BINOP_/i" ==> { bop_orig = "AST_DIV" }
+                                                _ ==> {}
+                                          }
+                                          reg_origin[res] = bop_orig
+                                          mut as bool: f1_is = stdMapContainsKey(reg_f_ty, a1)
+                                          mut as bool: f2_is = stdMapContainsKey(reg_f_ty, a2)
+                                          route {
+                                                (f1_is and not f2_is) or (not f1_is and f2_is) ==> { reg_widen[res] = true }
+                                                _ ==> {}
+                                          }
+                                          route { f1_is or f2_is ==> { reg_f_ty[res] = "float" } _ ==> {} }
+                                    }
+                                    op == "UNARY_-" ==> {
+                                          mut as map: r1 = vmbResolveValReg(st, fn_st, a1)
+                                          st = r1["st"]
+                                          fn_st = r1["fn_st"]
+                                          mut as int64: dr = cur_rmap[res] as int64
+                                          fn_st = vmbEmitInsnRR(fn_st, 13, 0, dr, r1["reg"] as int64, 0)
+                                    }
+                                    op == "UNARY_~" ==> {
+                                          mut as map: r1 = vmbResolveValReg(st, fn_st, a1)
+                                          st = r1["st"]
+                                          fn_st = r1["fn_st"]
+                                          mut as int64: dr = cur_rmap[res] as int64
+                                          fn_st = vmbEmitInsnRR(fn_st, 20, 0, dr, r1["reg"] as int64, 0)
+                                    }
+                                    op == "UNARY_not" or op == "UNARY_!" ==> {
+                                          mut as map: r1 = vmbResolveValReg(st, fn_st, a1)
+                                          st = r1["st"]
+                                          fn_st = r1["fn_st"]
+                                          mut as int64: dr = cur_rmap[res] as int64
+                                          fn_st = vmbEmitInsnRR(fn_st, 29, 0, dr, r1["reg"] as int64, 0)
+                                    }
+                                    op == "LIST_INIT" ==> {
+                                          mut as int64: dr = cur_rmap[res] as int64
+                                          fn_st = vmbEmitInsnRR(fn_st, 43, 0, dr, 0, 0)
+                                    }
+                                    op == "LIST_PUSH" ==> {
+                                          mut as map: rl = vmbResolveValReg(st, fn_st, a1)
+                                          st = rl["st"]
+                                          fn_st = rl["fn_st"]
+                                          mut as int64: lr = rl["reg"] as int64
+                                          mut as map: rv = vmbResolveValReg(st, fn_st, a2)
+                                          st = rv["st"]
+                                          fn_st = rv["fn_st"]
+                                          fn_st = vmbEmitInsnRR(fn_st, 44, 0, lr, rv["reg"] as int64, 0)
+                                    }
+                                    op == "MAP_INIT" ==> {
+                                          mut as int64: dr = cur_rmap[res] as int64
+                                          fn_st = vmbEmitInsnRR(fn_st, 45, 0, dr, 0, 0)
+                                    }
+                                    op == "MAP_SET" ==> {
+                                          mut as map: rm = vmbResolveValReg(st, fn_st, a1)
+                                          st = rm["st"]
+                                          fn_st = rm["fn_st"]
+                                          mut as int64: mr = rm["reg"] as int64
+                                          mut as map: rk = vmbResolveValReg(st, fn_st, a2)
+                                          st = rk["st"]
+                                          fn_st = rk["fn_st"]
+                                          mut as int64: kr = rk["reg"] as int64
+                                          mut as map: rv = vmbResolveValReg(st, fn_st, res)
+                                          st = rv["st"]
+                                          fn_st = rv["fn_st"]
+                                          fn_st = vmbEmitInsnRR(fn_st, 46, 0, mr, kr, rv["reg"] as int64)
+                                    }
+                                    op == "SET_INIT" ==> {
+                                          mut as int64: dr = cur_rmap[res] as int64
+                                          fn_st = vmbEmitInsnRR(fn_st, 47, 0, dr, 0, 0)
+                                    }
+                                    op == "SET_ADD" ==> {
+                                          mut as map: rs = vmbResolveValReg(st, fn_st, a1)
+                                          st = rs["st"]
+                                          fn_st = rs["fn_st"]
+                                          mut as int64: sr = rs["reg"] as int64
+                                          mut as map: rv = vmbResolveValReg(st, fn_st, a2)
+                                          st = rv["st"]
+                                          fn_st = rv["fn_st"]
+                                          fn_st = vmbEmitInsnRR(fn_st, 48, 0, sr, rv["reg"] as int64, 0)
+                                    }
+                                    op == "STRUCT_INIT" ==> {
+                                          st = vmbInternString(st, a1)
+                                          mut as int64: sid = st["last_id"] as int64
+                                          mut as int64: dr = cur_rmap[res] as int64
+                                          fn_st = vmbEmitInsnImm(fn_st, 49, 0, dr, sid)
+                                    }
+                                    op == "STRUCT_SET_FIELD" ==> {
+                                          mut as map: rs = vmbResolveValReg(st, fn_st, a1)
+                                          st = rs["st"]
+                                          fn_st = rs["fn_st"]
+                                          mut as int64: sr = rs["reg"] as int64
+                                          st = vmbInternString(st, a2)
+                                          mut as int64: fsid = st["last_id"] as int64
+                                          mut as map: rv = vmbResolveValReg(st, fn_st, res)
+                                          st = rv["st"]
+                                          fn_st = rv["fn_st"]
+                                          fn_st = vmbEmitInsnRR(fn_st, 50, 0, sr, fsid, rv["reg"] as int64)
+                                    }
+                                    op == "GET_FIELD" ==> {
+                                          mut as map: ro = vmbResolveValReg(st, fn_st, a1)
+                                          st = ro["st"]
+                                          fn_st = ro["fn_st"]
+                                          st = vmbInternString(st, a2)
+                                          mut as int64: fsid = st["last_id"] as int64
+                                          mut as int64: dr = cur_rmap[res] as int64
+                                          fn_st = vmbEmitInsnRR(fn_st, 54, 0, dr, ro["reg"] as int64, fsid)
+                                    }
+                                    op == "SET_FIELD" ==> {
+                                          mut as map: ro = vmbResolveValReg(st, fn_st, a1)
+                                          st = ro["st"]
+                                          fn_st = ro["fn_st"]
+                                          mut as int64: objr = ro["reg"] as int64
+                                          st = vmbInternString(st, a2)
+                                          mut as int64: fsid = st["last_id"] as int64
+                                          mut as map: rv = vmbResolveValReg(st, fn_st, res)
+                                          st = rv["st"]
+                                          fn_st = rv["fn_st"]
+                                          fn_st = vmbEmitInsnRR(fn_st, 55, 0, objr, fsid, rv["reg"] as int64)
+                                    }
+                                    op == "GET_INDEX" ==> {
+                                          mut as map: ro = vmbResolveValReg(st, fn_st, a1)
+                                          st = ro["st"]
+                                          fn_st = ro["fn_st"]
+                                          mut as int64: cur_obj = ro["reg"] as int64
+                                          mut as int64: dr = cur_rmap[res] as int64
+                                          mut as list of data: idx_parts = vmbSplitCommaArgs(a2)
+                                          mut as int64: n_idx = stdCollectionLength(idx_parts)
+                                          route {
+                                                n_idx <= 1 ==> {
+                                                      mut as string: ip0 = a2
+                                                      route { n_idx == 1 ==> { ip0 = "" + idx_parts[1] } _ ==> {} }
+                                                      mut as map: ri = vmbResolveValReg(st, fn_st, ip0)
+                                                      st = ri["st"]
+                                                      fn_st = ri["fn_st"]
+                                                      fn_st = vmbEmitInsnRR(fn_st, 51, 0, dr, cur_obj, ri["reg"] as int64)
+                                                }
+                                                _ ==> {
+                                                      mut as int64: k = 1
+                                                      infinite {
+                                                            route {
+                                                                  k > n_idx ==> { break }
+                                                                  _ ==> {
+                                                                        mut as map: ri = vmbResolveValReg(st, fn_st, "" + idx_parts[k])
+                                                                        st = ri["st"]
+                                                                        fn_st = ri["fn_st"]
+                                                                        mut as int64: tgt_r = dr
+                                                                        route {
+                                                                              k < n_idx ==> {
+                                                                                    tgt_r = fn_st["next_reg"] as int64
+                                                                                    fn_st["next_reg"] = tgt_r + 1
+                                                                              }
+                                                                              _ ==> {}
+                                                                        }
+                                                                        fn_st = vmbEmitInsnRR(fn_st, 51, 0, tgt_r, cur_obj, ri["reg"] as int64)
+                                                                        cur_obj = tgt_r
+                                                                        k = k + 1
+                                                                  }
+                                                            }
+                                                      }
+                                                }
+                                          }
+                                    }
+                                    op == "SET_INDEX" ==> {
+                                          mut as map: ro = vmbResolveValReg(st, fn_st, a1)
+                                          st = ro["st"]
+                                          fn_st = ro["fn_st"]
+                                          mut as int64: cur_obj = ro["reg"] as int64
+                                          mut as map: rv = vmbResolveValReg(st, fn_st, res)
+                                          st = rv["st"]
+                                          fn_st = rv["fn_st"]
+                                          mut as int64: vr = rv["reg"] as int64
+                                          mut as list of data: idx_parts = vmbSplitCommaArgs(a2)
+                                          mut as int64: n_idx = stdCollectionLength(idx_parts)
+                                          route {
+                                                n_idx <= 1 ==> {
+                                                      mut as string: ip0 = a2
+                                                      route { n_idx == 1 ==> { ip0 = "" + idx_parts[1] } _ ==> {} }
+                                                      mut as map: ri = vmbResolveValReg(st, fn_st, ip0)
+                                                      st = ri["st"]
+                                                      fn_st = ri["fn_st"]
+                                                      fn_st = vmbEmitInsnRR(fn_st, 52, 0, cur_obj, ri["reg"] as int64, vr)
+                                                      route {
+                                                            is_main and stdMapContainsKey(global_map, a1) ==> {
+                                                                  fn_st = vmbEmitInsnImm(fn_st, 63, 0, cur_obj, global_map[a1] as int64)
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                }
+                                                _ ==> {
+                                                      mut as int64: k = 1
+                                                      infinite {
+                                                            route {
+                                                                  k > n_idx ==> { break }
+                                                                  _ ==> {
+                                                                        mut as map: ri = vmbResolveValReg(st, fn_st, "" + idx_parts[k])
+                                                                        st = ri["st"]
+                                                                        fn_st = ri["fn_st"]
+                                                                        route {
+                                                                              k < n_idx ==> {
+                                                                                    mut as int64: nxt = fn_st["next_reg"] as int64
+                                                                                    fn_st["next_reg"] = nxt + 1
+                                                                                    fn_st = vmbEmitInsnRR(fn_st, 51, 0, nxt, cur_obj, ri["reg"] as int64)
+                                                                                    cur_obj = nxt
+                                                                              }
+                                                                              _ ==> {
+                                                                                    fn_st = vmbEmitInsnRR(fn_st, 52, 0, cur_obj, ri["reg"] as int64, vr)
+                                                                              }
+                                                                        }
+                                                                        k = k + 1
+                                                                  }
+                                                            }
+                                                      }
+                                                }
+                                          }
+                                    }
+                                    op == "GET_SLICE" ==> {
+                                          mut as map: ro = vmbResolveValReg(st, fn_st, a1)
+                                          st = ro["st"]
+                                          fn_st = ro["fn_st"]
+                                          mut as int64: srcr = ro["reg"] as int64
+                                          mut as int64: a2len = stdCollectionLength(a2)
+                                          mut as int64: cpos = 0
+                                          mut as int64: ci = 1
+                                          infinite {
+                                                route {
+                                                      ci > a2len ==> { break }
+                                                      a2[ci] == ":" ==> { cpos = ci; break }
+                                                      _ ==> { ci = ci + 1 }
+                                                }
+                                          }
+                                          mut as string: s_tok = ""
+                                          mut as string: e_tok = ""
+                                          route { cpos > 1 ==> { s_tok = vmbTrimStr(a2[1..(cpos - 1)]) } _ ==> {} }
+                                          route { cpos > 0 and cpos < a2len ==> { e_tok = vmbTrimStr(a2[(cpos + 1)..a2len]) } _ ==> {} }
+                                          mut as map: rs = vmbResolveValReg(st, fn_st, s_tok)
+                                          st = rs["st"]
+                                          fn_st = rs["fn_st"]
+                                          mut as int64: sr = rs["reg"] as int64
+                                          mut as map: re = vmbResolveValReg(st, fn_st, e_tok)
+                                          st = re["st"]
+                                          fn_st = re["fn_st"]
+                                          mut as int64: er = re["reg"] as int64
+                                          mut as int64: dr = cur_rmap[res] as int64
+                                          fn_st = vmbEmitInsnRR(fn_st, 37, 0, 0, sr, er)
+                                          fn_st = vmbEmitInsnRR(fn_st, 53, 0, dr, srcr, 0)
+                                    }
+                                    op == "COLL_LEN" ==> {
+                                          mut as map: r1 = vmbResolveValReg(st, fn_st, a1)
+                                          st = r1["st"]
+                                          fn_st = r1["fn_st"]
+                                          mut as int64: dr = cur_rmap[res] as int64
+                                          fn_st = vmbEmitInsnRR(fn_st, 56, 0, dr, r1["reg"] as int64, 0)
+                                    }
+                                    op == "COLL_GET" ==> {
+                                          mut as map: r1 = vmbResolveValReg(st, fn_st, a1)
+                                          st = r1["st"]
+                                          fn_st = r1["fn_st"]
+                                          mut as int64: cr = r1["reg"] as int64
+                                          mut as map: r2 = vmbResolveValReg(st, fn_st, a2)
+                                          st = r2["st"]
+                                          fn_st = r2["fn_st"]
+                                          mut as int64: dr = cur_rmap[res] as int64
+                                          fn_st = vmbEmitInsnRR(fn_st, 57, 0, dr, cr, r2["reg"] as int64)
+                                    }
+                                    op == "IS_LIST" ==> {
+                                          mut as map: r1 = vmbResolveValReg(st, fn_st, a1)
+                                          st = r1["st"]
+                                          fn_st = r1["fn_st"]
+                                          mut as int64: dr = cur_rmap[res] as int64
+                                          fn_st = vmbEmitInsnRR(fn_st, 58, 0, dr, r1["reg"] as int64, 0)
+                                    }
+                                    op == "DATAFLOW_JOIN" ==> {
+                                          mut as map: r1 = vmbResolveValReg(st, fn_st, a1)
+                                          st = r1["st"]
+                                          fn_st = r1["fn_st"]
+                                          mut as int64: lr = r1["reg"] as int64
+                                          mut as map: r2 = vmbResolveValReg(st, fn_st, a2)
+                                          st = r2["st"]
+                                          fn_st = r2["fn_st"]
+                                          mut as int64: dr = cur_rmap[res] as int64
+                                          fn_st = vmbEmitInsnRR(fn_st, 59, 0, dr, lr, r2["reg"] as int64)
+                                    }
+                                    op == "CAST" ==> {
+                                          mut as map: r1 = vmbResolveValReg(st, fn_st, a1)
+                                          st = r1["st"]
+                                          fn_st = r1["fn_st"]
+                                          st = vmbInternString(st, a2)
+                                          mut as int64: tsid = st["last_id"] as int64
+                                          mut as int64: dr = cur_rmap[res] as int64
+                                          fn_st = vmbEmitInsnRR(fn_st, 60, 0, dr, r1["reg"] as int64, tsid)
+                                    }
+                                    op == "PRINT" ==> {
+                                          mut as map: r1 = vmbResolveValReg(st, fn_st, a1)
+                                          st = r1["st"]
+                                          fn_st = r1["fn_st"]
+                                          fn_st = vmbEmitInsnRR(fn_st, 61, 1, 0, r1["reg"] as int64, 0)
+                                    }
+                                    op == "EMIT" ==> {
+                                          mut as int64: vr = 65535
+                                          route {
+                                                a1 != "" ==> {
+                                                      mut as map: rv = vmbResolveValReg(st, fn_st, a1)
+                                                      st = rv["st"]
+                                                      fn_st = rv["fn_st"]
+                                                      vr = rv["reg"] as int64
+                                                }
+                                                _ ==> {}
+                                          }
+                                          mut as int64: aux_sta = 0
+                                          route { a2 == "fail" ==> { aux_sta = 1 } _ ==> {} }
+                                          mut as int64: mr = 65535
+                                          route {
+                                                res != "" ==> {
+                                                      mut as map: rm = vmbResolveValReg(st, fn_st, res)
+                                                      st = rm["st"]
+                                                      fn_st = rm["fn_st"]
+                                                      mr = rm["reg"] as int64
+                                                }
+                                                _ ==> {}
+                                          }
+                                          fn_st = vmbEmitInsnRR(fn_st, 41, aux_sta, vr, mr, 0)
+                                    }
+                                    op == "CALL" ==> {
+                                          mut as list of data: arg_toks = vmbSplitCommaArgs(a2)
+                                          mut as int64: argc = stdCollectionLength(arg_toks)
+                                          mut as list of data: arg_regs = []
+                                          mut as int64: ai = 1
+                                          infinite {
+                                                route {
+                                                      ai > argc ==> { break }
+                                                      _ ==> {
+                                                            mut as map: ra = vmbResolveValReg(st, fn_st, "" + arg_toks[ai])
+                                                            st = ra["st"]
+                                                            fn_st = ra["fn_st"]
+                                                            arg_regs = stdListPushBack(arg_regs, ra["reg"] as int64)
+                                                            ai = ai + 1
+                                                      }
+                                                }
+                                          }
+                                          mut as int64: dr = 65535
+                                          route {
+                                                res != "" and stdMapContainsKey(cur_rmap, res) ==> {
+                                                      dr = cur_rmap[res] as int64
+                                                }
+                                                _ ==> {}
+                                          }
+                                          mut as int64: local_fid = -1
+                                          route {
+                                                stdMapContainsKey(func_idx_map, a1) ==> {
+                                                      local_fid = func_idx_map[a1] as int64
+                                                }
+                                                _ ==> {
+                                                      mut as string: bfn = vmbBareName(a1)
+                                                      route {
+                                                            bfn != a1 and stdMapContainsKey(func_idx_map, bfn) ==> {
+                                                                  local_fid = func_idx_map[bfn] as int64
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                }
+                                          }
+                                          #L Slice funcional de string: texto(2..3) (sem empilhar ARG)
+                                          route {
+                                                local_fid < 0 and a1 != "spy" and a1 != "stdSpy" and argc == 1 and (stdMapContainsKey(cur_rmap, a1) or stdMapContainsKey(global_map, a1)) ==> {
+                                                      mut as map: rv_s = vmbResolveValReg(st, fn_st, a1)
+                                                      st = rv_s["st"]
+                                                      fn_st = rv_s["fn_st"]
+                                                      fn_st = vmbEmitInsnRR(fn_st, 51, 0, dr, rv_s["reg"] as int64, arg_regs[1] as int64)
+                                                }
+                                                _ ==> {
+                                                      mut as int64: ak = 1
+                                                      infinite {
+                                                            route {
+                                                                  ak > argc ==> { break }
+                                                                  (ak + 1) <= argc ==> {
+                                                                        fn_st = vmbEmitInsnRR(fn_st, 37, 0, 0, arg_regs[ak] as int64, arg_regs[ak + 1] as int64)
+                                                                        ak = ak + 2
+                                                                  }
+                                                                  _ ==> {
+                                                                        fn_st = vmbEmitInsnRR(fn_st, 36, 0, 0, arg_regs[ak] as int64, 0)
+                                                                        ak = ak + 1
+                                                                  }
+                                                            }
+                                                      }
+                                                      #L Especial: spy(x) injeta metadados de origem/liveness/flags
+                                                      route {
+                                                            (a1 == "spy" or a1 == "stdSpy") and argc == 1 ==> {
+                                                                  mut as string: sp_a = "" + arg_toks[1]
+                                                                  mut as string: sp_orig = "AST_EXPR"
+                                                                  route { stdMapContainsKey(reg_origin, sp_a) ==> { sp_orig = "" + reg_origin[sp_a] } _ ==> {} }
+                                                                  mut as int64: sp_live = 0
+                                                                  route {
+                                                                        stdMapContainsKey(reg_var, sp_a) ==> {
+                                                                              sp_live = interpCountVarUsesAfter(instrs, i, "" + reg_var[sp_a])
+                                                                        }
+                                                                        _ ==> {}
+                                                                  }
+                                                                  mut as int64: sp_fl = 0
+                                                                  route { stdMapContainsKey(reg_df, sp_a) ==> { sp_fl = sp_fl | 1 } _ ==> {} }
+                                                                  route { stdMapContainsKey(reg_widen, sp_a) ==> { sp_fl = sp_fl | 2 } _ ==> {} }
+                                                                  st = vmbInternString(st, sp_orig)
+                                                                  mut as int64: osid = st["last_id"] as int64
+                                                                  st = vmbInternConst(st, 4, osid, "S:" + osid)
+                                                                  mut as int64: r_orig = fn_st["next_reg"] as int64
+                                                                  fn_st["next_reg"] = r_orig + 1
+                                                                  fn_st = vmbEmitInsnImm(fn_st, 2, 0, r_orig, st["last_cid"] as int64)
+                                                                  st = vmbInternConst(st, 2, sp_live, "I:" + sp_live)
+                                                                  mut as int64: r_live = fn_st["next_reg"] as int64
+                                                                  fn_st["next_reg"] = r_live + 1
+                                                                  fn_st = vmbEmitInsnImm(fn_st, 2, 0, r_live, st["last_cid"] as int64)
+                                                                  st = vmbInternConst(st, 2, sp_fl, "I:" + sp_fl)
+                                                                  mut as int64: r_fl = fn_st["next_reg"] as int64
+                                                                  fn_st["next_reg"] = r_fl + 1
+                                                                  fn_st = vmbEmitInsnImm(fn_st, 2, 0, r_fl, st["last_cid"] as int64)
+                                                                  fn_st = vmbEmitInsnRR(fn_st, 37, 0, 0, r_orig, r_live)
+                                                                  fn_st = vmbEmitInsnRR(fn_st, 36, 0, 0, r_fl, 0)
+                                                                  st = vmbInternString(st, "spy")
+                                                                  fn_st = vmbEmitInsnImm(fn_st, 39, 4, dr, st["last_id"] as int64)
+                                                            }
+                                                            local_fid >= 0 ==> {
+                                                                  fn_st = vmbEmitInsnImm(fn_st, 38, argc, dr, local_fid)
+                                                                  reg_origin[res] = a1
+                                                                  reg_df[res] = true
+                                                            }
+                                                            _ ==> {
+                                                                  st = vmbInternString(st, a1)
+                                                                  mut as int64: csid = st["last_id"] as int64
+                                                                  fn_st = vmbEmitInsnImm(fn_st, 39, argc, dr, csid)
+                                                                  reg_origin[res] = a1
+                                                                  route {
+                                                                        dr != 65535 and (a1 == "input" or a1 == "stdIoReadLine" or a1 == "readLine" or a1 == "readLn" or a1 == "IoStdLib::readLine" or a1 == "IoStdLib::readLn") ==> {
+                                                                              mut as string: in_target_t = ""
+                                                                              mut as bool: has_explicit_cast = false
+                                                                              mut as int64: scan_pc = i + 1
+                                                                              infinite {
+                                                                                    route {
+                                                                                          scan_pc > n_inst ==> { break }
+                                                                                          _ ==> {
+                                                                                                mut as map: nx = instrs[scan_pc]
+                                                                                                mut as string: nx_op = "" + nx["op"]
+                                                                                                mut as string: nx_a1 = "" + nx["arg1"]
+                                                                                                mut as string: nx_a2 = "" + nx["arg2"]
+                                                                                                mut as string: nx_res = "" + nx["res"]
+                                                                                                route {
+                                                                                                      nx_op == "STORE" and nx_a1 == res ==> {
+                                                                                                            route {
+                                                                                                                  stdMapContainsKey(decl_var_types, nx_res) ==> {
+                                                                                                                        in_target_t = "" + decl_var_types[nx_res]
+                                                                                                                  }
+                                                                                                                  _ ==> {}
+                                                                                                            }
+                                                                                                            break
+                                                                                                      }
+                                                                                                      nx_op == "CAST" and nx_a1 == res ==> {
+                                                                                                            has_explicit_cast = true
+                                                                                                            break
+                                                                                                      }
+                                                                                                      nx_op == "LABEL" or nx_op == "JUMP" ==> { break }
+                                                                                                      _ ==> { scan_pc = scan_pc + 1 }
+                                                                                                }
+                                                                                          }
+                                                                                    }
+                                                                              }
+                                                                              route {
+                                                                                    not has_explicit_cast and in_target_t != "" and in_target_t != "string" and in_target_t != "char" ==> {
+                                                                                          st = vmbInternString(st, in_target_t)
+                                                                                          mut as int64: cast_tsid = st["last_id"] as int64
+                                                                                          fn_st = vmbEmitInsnRR(fn_st, 60, 0, dr, dr, cast_tsid)
+                                                                                    }
+                                                                                    _ ==> {}
+                                                                              }
+                                                                        }
+                                                                        _ ==> {}
+                                                                  }
+                                                            }
+                                                      }
+                                                }
+                                          }
+                                    }
+                                    _ ==> {
+                                          fn_st = vmbEmitInsnImm(fn_st, 0, 0, 0, 0)
+                                    }
+                              }
+                              i = i + 1
+                        }
+                  }
+            }
+
+            #L Terminador seguro de funcao
+            route {
+                  is_main ==> {
+                        fn_st = vmbEmitInsnImm(fn_st, 1, 0, 0, 0)
+                  }
+                  _ ==> {
+                        fn_st = vmbEmitInsnRR(fn_st, 41, 0, 65535, 65535, 0)
+                  }
+            }
+
+            #L 4. Patch direto de todos os saltos (listas paralelas planas -> O(1), zero ambiguidade de tipo)
+            mut as list of data: cpay = fn_st["code_pay"]
+            mut as int64: fi = 1
+            infinite {
+                  route {
+                        fi > n_fix ==> { break }
+                        _ ==> {
+                              mut as int64: ins_idx = fixup_idx[fi] as int64
+                              mut as string: lbl = "" + fixup_lbl[fi]
+                              route {
+                                    stdMapContainsKey(label_pc, lbl) ==> {
+                                          mut as int64: tgt_pc = label_pc[lbl] as int64
+                                          cpay[ins_idx] = tgt_pc
+                                    }
+                                    _ ==> {}
+                              }
+                              fi = fi + 1
+                        }
+                  }
+            }
+            fn_st["code_pay"] = cpay
+
+            mut as map: ret = map{}
+            ret["st"] = st
+            ret["code_op"] = fn_st["code_op"]
+            ret["code_aux"] = fn_st["code_aux"]
+            ret["code_dst"] = fn_st["code_dst"]
+            ret["code_pay"] = fn_st["code_pay"]
+            ret["code_len"] = fn_st["code_len"] as int64
+            ret["num_regs"] = fn_st["next_reg"] as int64
+            emit(nice, ret, "ok")
+      }
+
+      op vmbEncodeFmirToHex (as map: fmir_module) as string ==> {
+            mut as map: st = map{}
+            st["strs"] = []
+            st["str_map"] = map{}
+            st["num_strs"] = 0
+            st["const_kinds"] = []
+            st["const_raws"] = []
+            st["const_map"] = map{}
+            st["num_consts"] = 0
+            st["last_id"] = 0
+            st["last_cid"] = 0
+
+            #L 1. Coleta funcoes alcancaveis e monta indice 0-based (0 = main, 1..N = funcoes)
+            mut as list of data: sel_keys = vmCollectReachableFunctions(fmir_module)
+            mut as int64: n_sel = stdCollectionLength(sel_keys)
+            mut as map: fn_table = map{}
+            route {
+                  stdMapContainsKey(fmir_module, "functions") ==> { fn_table = fmir_module["functions"] }
+                  _ ==> {}
+            }
+
+            mut as map: func_idx_map = map{}
+            mut as int64: ki = 1
+            infinite {
+                  route {
+                        ki > n_sel ==> { break }
+                        _ ==> {
+                              mut as string: fk = "" + sel_keys[ki]
+                              func_idx_map[fk] = ki
+                              route {
+                                    stdMapContainsKey(fn_table, fk) ==> {
+                                          mut as map: fd = fn_table[fk]
+                                          mut as string: bnm = "" + fd["name"]
+                                          route {
+                                                bnm != "" and not stdMapContainsKey(func_idx_map, bnm) ==> {
+                                                      func_idx_map[bnm] = ki
+                                                }
+                                                _ ==> {}
+                                          }
+                                    }
+                                    _ ==> {}
+                              }
+                              ki = ki + 1
+                        }
+                  }
+            }
+
+            #L 2. Mapeia variaveis globais (top-level de main)
+            mut as list of data: main_instrs = fmir_module["instructions"]
+            mut as map: global_map = map{}
+            mut as int64: num_globals = 0
+            mut as int64: n_mi = stdCollectionLength(main_instrs)
+            mut as int64: gi = 1
+            infinite {
+                  route {
+                        gi > n_mi ==> { break }
+                        _ ==> {
+                              mut as map: minst = main_instrs[gi]
+                              mut as string: mop = "" + minst["op"]
+                              mut as string: mres = "" + minst["res"]
+                              route {
+                                    (mop == "ALLOC" or mop == "STORE") and mres != "" ==> {
+                                          mut as bool: is_tmp = (stdCollectionLength(mres) >= 2 and mres[1] == "%" and mres[2] == "t")
+                                          route {
+                                                not is_tmp and not stdMapContainsKey(global_map, mres) ==> {
+                                                      global_map[mres] = num_globals
+                                                      mut as string: bm = vmbBareName(mres)
+                                                      route {
+                                                            bm != mres and not stdMapContainsKey(global_map, bm) ==> {
+                                                                  global_map[bm] = num_globals
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                      num_globals = num_globals + 1
+                                                }
+                                                _ ==> {}
+                                          }
+                                    }
+                                    _ ==> {}
+                              }
+                              gi = gi + 1
+                        }
+                  }
+            }
+
+            #L 3. Codifica todas as funcoes (0 = main, 1..n_sel = alcancaveis)
+            mut as list of data: fn_parts = []
+            mut as list of data: ins_parts = []
+            mut as int64: total_insns = 0
+            mut as int64: h64 = -3750763034362895579
+
+            #L Funcao 0: main
+            st = vmbInternString(st, "main")
+            mut as int64: main_sid = st["last_id"] as int64
+            mut as map: main_enc = vmbEncodeFunction(st, main_instrs, [], global_map, func_idx_map, true)
+            st = main_enc["st"]
+            mut as list of data: m_op = main_enc["code_op"]
+            mut as list of data: m_aux = main_enc["code_aux"]
+            mut as list of data: m_dst = main_enc["code_dst"]
+            mut as list of data: m_pay = main_enc["code_pay"]
+            mut as int64: mclen = main_enc["code_len"] as int64
+
+            mut as string: main_fh = was3EncodeI32LeHex(main_sid) + was3EncodeI32LeHex(main_sid) + vmbU16LeHex(0) + vmbU16LeHex(main_enc["num_regs"] as int64) + was3EncodeI32LeHex(0) + was3EncodeI32LeHex(mclen) + "00000000"
+            fn_parts = stdListPushBack(fn_parts, main_fh)
+
+            mut as int64: ci = 1
+            infinite {
+                  route {
+                        ci > mclen ==> { break }
+                        _ ==> {
+                              mut as int64: iop = m_op[ci] as int64
+                              mut as int64: iaux = m_aux[ci] as int64
+                              mut as int64: idst = m_dst[ci] as int64
+                              mut as int64: ipay = m_pay[ci] as int64
+                              ins_parts = stdListPushBack(ins_parts, was3ByteToHex(iop) + was3ByteToHex(iaux) + vmbU16LeHex(idst) + was3EncodeI32LeHex(ipay))
+                              h64 = (h64 ^ (iop | (idst << 8) | (ipay << 24))) * 1099511628211
+                              ci = ci + 1
+                        }
+                  }
+            }
+            total_insns = mclen
+
+            #L Funcoes 1..n_sel
+            mut as int64: fi = 1
+            infinite {
+                  route {
+                        fi > n_sel ==> { break }
+                        _ ==> {
+                              mut as string: fk = "" + sel_keys[fi]
+                              mut as map: fd = fn_table[fk]
+                              mut as string: fname = "" + fd["name"]
+                              mut as list of data: fparams = fd["params"]
+                              mut as list of data: finstrs = fd["instructions"]
+                              mut as string: fret = ""
+                              route { stdMapContainsKey(fd, "ret_type") ==> { fret = "" + fd["ret_type"] } _ ==> {} }
+                              mut as int64: fstd = 0
+                              route { stdMapContainsKey(fd, "is_stdlib") and fd["is_stdlib"] == true ==> { fstd = 1 } _ ==> {} }
+
+                              st = vmbInternString(st, fk)
+                              mut as int64: ksid = st["last_id"] as int64
+                              st = vmbInternString(st, fname)
+                              mut as int64: nsid = st["last_id"] as int64
+
+                              mut as map: fenc = vmbEncodeFunction(st, finstrs, fparams, global_map, func_idx_map, false)
+                              st = fenc["st"]
+                              mut as list of data: f_op = fenc["code_op"]
+                              mut as list of data: f_aux = fenc["code_aux"]
+                              mut as list of data: f_dst = fenc["code_dst"]
+                              mut as list of data: f_pay = fenc["code_pay"]
+                              mut as int64: fclen = fenc["code_len"] as int64
+
+                              mut as int64: np = stdCollectionLength(fparams)
+                              mut as list of data: ptypes = []
+                              route { stdMapContainsKey(fd, "param_types") ==> { ptypes = fd["param_types"] } _ ==> {} }
+                              mut as int64: npt = stdCollectionLength(ptypes)
+                              mut as string: pt_hex = ""
+                              mut as int64: pti = 1
+                              infinite {
+                                    route {
+                                          pti > np ==> { break }
+                                          _ ==> {
+                                                mut as int64: pt = 0
+                                                route { pti <= npt ==> { pt = vmbTypeTag("" + ptypes[pti]) } _ ==> {} }
+                                                pt_hex = pt_hex + was3ByteToHex(pt)
+                                                pti = pti + 1
+                                          }
+                                    }
+                              }
+
+                              mut as string: fh = was3EncodeI32LeHex(ksid) + was3EncodeI32LeHex(nsid) + vmbU16LeHex(np) + vmbU16LeHex(fenc["num_regs"] as int64) + was3EncodeI32LeHex(total_insns) + was3EncodeI32LeHex(fclen) + was3ByteToHex(vmbTypeTag(fret)) + was3ByteToHex(fstd) + "0000" + pt_hex
+                              fn_parts = stdListPushBack(fn_parts, fh)
+
+                              mut as int64: fci = 1
+                              infinite {
+                                    route {
+                                          fci > fclen ==> { break }
+                                          _ ==> {
+                                                mut as int64: iop = f_op[fci] as int64
+                                                mut as int64: iaux = f_aux[fci] as int64
+                                                mut as int64: idst = f_dst[fci] as int64
+                                                mut as int64: ipay = f_pay[fci] as int64
+                                                ins_parts = stdListPushBack(ins_parts, was3ByteToHex(iop) + was3ByteToHex(iaux) + vmbU16LeHex(idst) + was3EncodeI32LeHex(ipay))
+                                                h64 = (h64 ^ (iop | (idst << 8) | (ipay << 24))) * 1099511628211
+                                                fci = fci + 1
+                                          }
+                                    }
+                              }
+                              total_insns = total_insns + fclen
+                              fi = fi + 1
+                        }
+                  }
+            }
+
+            #L 4. Serializacao binaria FLXB v2 (hex string para stdIoWriteHexFile)
+            mut as list of data: strs = st["strs"]
+            mut as list of data: ck_list = st["const_kinds"]
+            mut as list of data: cr_list = st["const_raws"]
+            mut as int64: num_strings = st["num_strs"] as int64
+            mut as int64: num_consts = st["num_consts"] as int64
+            mut as int64: num_funcs = 1 + n_sel
+
+            h64 = (h64 ^ num_strings) * 1099511628211
+            h64 = (h64 ^ num_consts) * 1099511628211
+            h64 = (h64 ^ num_funcs) * 1099511628211
+            h64 = (h64 ^ total_insns) * 1099511628211
+
+            #L Secao 1: String Pool
+            mut as list of data: str_parts = []
+            mut as int64: si = 1
+            infinite {
+                  route {
+                        si > num_strings ==> { break }
+                        _ ==> {
+                              mut as string: s_item = "" + strs[si]
+                              mut as string: u8_hex = was3EncodeUtf8Hex(s_item)
+                              mut as int64: blen = stdCollectionLength(u8_hex) /i 2
+                              str_parts = stdListPushBack(str_parts, was3EncodeI32LeHex(blen) + u8_hex)
+                              h64 = (h64 ^ blen) * 1099511628211
+                              si = si + 1
+                        }
+                  }
+            }
+
+            #L Secao 2: Constant Pool (12 bytes por entrada)
+            mut as list of data: const_parts = []
+            mut as int64: cki = 1
+            infinite {
+                  route {
+                        cki > num_consts ==> { break }
+                        _ ==> {
+                              mut as int64: ckind = ck_list[cki] as int64
+                              mut as int64: craw = cr_list[cki] as int64
+                              const_parts = stdListPushBack(const_parts, was3ByteToHex(ckind) + "000000" + was3EncodeI64LeHex(craw))
+                              h64 = (h64 ^ craw) * 1099511628211
+                              cki = cki + 1
+                        }
+                  }
+            }
+
+            #L Header (40 bytes): "FLXB" + ver(2) + flags(0) + counts + content_hash64
+            mut as string: hdr_hex = "464c5842" + was3EncodeI32LeHex(2) + was3EncodeI32LeHex(0) + was3EncodeI32LeHex(num_strings) + was3EncodeI32LeHex(num_consts) + was3EncodeI32LeHex(num_funcs) + was3EncodeI32LeHex(num_globals) + was3EncodeI32LeHex(total_insns) + was3EncodeI64LeHex(h64)
+
+            mut as list of data: hex_parts = []
+            hex_parts = stdListPushBack(hex_parts, hdr_hex)
+            hex_parts = stdListPushBack(hex_parts, was3JoinParts(str_parts))
+            hex_parts = stdListPushBack(hex_parts, was3JoinParts(const_parts))
+            hex_parts = stdListPushBack(hex_parts, was3JoinParts(fn_parts))
+            hex_parts = stdListPushBack(hex_parts, was3JoinParts(ins_parts))
+            emit(nice, was3JoinParts(hex_parts), "ok")
+      }
+}

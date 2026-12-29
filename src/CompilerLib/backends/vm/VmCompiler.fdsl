@@ -1,10 +1,12 @@
 #L ==============================================================================
 #L TheFlux Native Compiler: VmCompiler.fdsl
-#L Emissor Modular de Bytecode FVM (.fvmbc) a partir de FMIR
+#L Emissor Modular de Bytecode FVM v2 (Binario FLXB .fvmbc + JSON opcional debug)
 #L ==============================================================================
 
 contract (VmCompilerContract) {
       op vmCompileModuleToJson (as map: fmir_mod) as string
+      op vmCompileModuleToHex (as map: fmir_mod) as string
+      op vmCompileModuleToFileWithOptions (as map: fmir_mod, as string: out_path, as map: options) as map
       op vmCompileModuleToFile (as map: fmir_mod, as string: out_path) as map
 }
 
@@ -14,8 +16,12 @@ agent (CompilerLib) impl VmCompilerContract {
             emit(nice, bc_json, "ok")
       }
 
-      op vmCompileModuleToFile (as map: fmir_mod, as string: out_path) as map ==> {
-            mut as string: bc_json = vmEmitBytecodeJson(fmir_mod)
+      op vmCompileModuleToHex (as map: fmir_mod) as string ==> {
+            mut as string: bc_hex = vmbEncodeFmirToHex(fmir_mod)
+            emit(nice, bc_hex, "ok")
+      }
+
+      op vmCompileModuleToFileWithOptions (as map: fmir_mod, as string: out_path, as map: options) as map ==> {
             mut as string: fpath = out_path
             mut as int64: flen = stdCollectionLength(fpath)
             mut as bool: needs_ext = true
@@ -29,11 +35,41 @@ agent (CompilerLib) impl VmCompilerContract {
                   needs_ext ==> { fpath = fpath + ".fvmbc" }
                   _ ==> {}
             }
-            stdIoWriteFile(fpath, bc_json)
+
+            #L Emite binario FLXB v2 por padrao
+            mut as string: flxb_hex = vmbEncodeFmirToHex(fmir_mod)
+            stdIoWriteHexFile(fpath, flxb_hex)
+            mut as bool: wrote_bin = stdIoFileExists(fpath)
+
+            mut as bool: emit_json = false
+            route {
+                  stdMapContainsKey(options, "emit_vm_json") and options["emit_vm_json"] == true ==> {
+                        emit_json = true
+                  }
+                  _ ==> {}
+            }
+            mut as string: json_path = ""
+            route {
+                  emit_json ==> {
+                        json_path = fpath + ".json"
+                        mut as string: bc_json = vmEmitBytecodeJson(fmir_mod)
+                        stdIoWriteFile(json_path, bc_json)
+                  }
+                  _ ==> {}
+            }
+
             mut as map: res = map{}
             res["target"] = "vm"
+            res["format"] = "FLXB-v2"
             res["path"] = fpath
-            res["success"] = true
+            res["json_path"] = json_path
+            res["size_bytes"] = stdCollectionLength(flxb_hex) /i 2
+            res["success"] = wrote_bin
+            emit(nice, res, "ok")
+      }
+
+      op vmCompileModuleToFile (as map: fmir_mod, as string: out_path) as map ==> {
+            mut as map: res = vmCompileModuleToFileWithOptions(fmir_mod, out_path, map{})
             emit(nice, res, "ok")
       }
 }

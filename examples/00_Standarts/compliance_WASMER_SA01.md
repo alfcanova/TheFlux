@@ -1,6 +1,6 @@
 ﻿# 📊 Comparativo WebAssembly Interno vs. Executores Externos (`compliance_wasmer.py`)
 
-> **Status**: Concluído (1741/1741 arquivos) | **Atualizado em**: `2026-12-26 23:00:29` (início `2026-12-26 21:53:29`)
+> **Status**: Concluído (1741/1741 arquivos) | **Atualizado em**: `2026-12-29 00:04:03` (início `2026-12-28 22:46:05`)
 > **Suítes**: `examples/ScientificAlgorithms/` (13 categorias algorítmicas)
 > **VM Interna**: `D:\Projetos\TheFlux\bin\fluxwas.exe`
 > **Validadores/Executores Externos**: wasmer=`D:\Projetos\TheFlux\vendor\wasmer-7.6.0\bin\wasmer.exe` | node=`C:\Program Files\nodejs\node.EXE` | wat2wasm=`D:\Projetos\TheFlux\vendor\wabt-1.0.42\bin\wat2wasm.exe` | wasm-validate=`D:\Projetos\TheFlux\vendor\wabt-1.0.42\bin\wasm-validate.exe` | wasm-tools=`D:\Projetos\TheFlux\vendor\wasm-tools-1.264.0\wasm-tools.exe`
@@ -1831,6 +1831,10 @@
 | WABT 2.0 — Validação Externa (wat2wasm + wasm-validate) | ✅ `1741/1741` | ✅ `1741/1741` |
 | wasm-tools 3.0 — Validação Externa (parse .wat + validate .wasm) | ✅ `1741/1741` | ✅ `1741/1741` |
 
+#### Categorias de Divergências / Evidências
+
+Nenhuma divergência registrada (`0` ocorrências; `ExampleOfGrafosComplexidadeFPTASKnapsack.flux` revalidado com `--timeout 300`).
+
 ## 📊 Relatório de Regressão vs Baseline Fixa
 
 - **Baseline de referência (fixa):** `examples/00_Standarts/compliance_WASMER_SA00.md`
@@ -1841,20 +1845,19 @@
 | `in` | 1741/1741 | 1741/1741 | = |
 | `int/ext 1.0` | 1741/1741 | 1741/1741 | = |
 | `int/ext 2.0` | 1741/1741 | 1741/1741 | = |
-| `int/ext 3.0` | 1739/1741 | 1741/1741 | +2 |
+| `int/ext 3.0` | 1741/1741 | 1741/1741 | = |
 | `wabt 1.0/2.0` | 1741/1741 | 1741/1741 | = |
-| `wtools 3.0` | N/A | 1741/1741 | — |
-| `result` | 1739/1741 | 1741/1741 | +2 |
+| `wtools 3.0` | 1741/1741 | 1741/1741 | = |
+| `result` | 1741/1741 | 1741/1741 | = |
 
 ### ❌ Regressões Detectadas (✅ → ❌): 0
 
-Nenhuma regressão detectada em relação à baseline `examples/00_Standarts/compliance_WASMER_SA00.md`.
+Nenhuma regressão detectada em relação à baseline.
 
-### ✅ Melhorias Detectadas (❌ → ✅): 2
+### ✅ Melhorias Detectadas (❌ → ✅): 0
 
-- **[SA] `ExampleOfEstruturasDeDadosAvancadasTrie.flux`**: melhorou em `int/ext 3.0, result`
-- **[SA] `ExampleOfGrafosComplexidadeFPTASKnapsack.flux`**: melhorou em `int/ext 3.0, result`
+Nenhuma melhoria pontual em relação à baseline.
 
 ## 🔍 Detalhamento de Erros e Evidências (0 ocorrência(s))
 
-Nenhuma divergência detectada entre executores internos e externos.
+Nenhum erro registrado.

@@ -1,6 +1,6 @@
 ﻿# 📊 Comparativo WebAssembly Interno vs. Executores Externos (`compliance_wasmer.py`)
 
-> **Status**: Concluído (205/205 arquivos) | **Atualizado em**: `2026-12-26 21:16:50` (início `2026-12-26 21:10:34`)
+> **Status**: Concluído (205/205 arquivos) | **Atualizado em**: `2026-12-28 14:51:31` (início `2026-12-28 14:44:14`)
 > **Suítes**: `examples/NumericalRecipes/` (22 capítulos clássicos)
 > **VM Interna**: `D:\Projetos\TheFlux\bin\fluxwas.exe`
 > **Validadores/Executores Externos**: wasmer=`D:\Projetos\TheFlux\vendor\wasmer-7.6.0\bin\wasmer.exe` | node=`C:\Program Files\nodejs\node.EXE` | wat2wasm=`D:\Projetos\TheFlux\vendor\wabt-1.0.42\bin\wat2wasm.exe` | wasm-validate=`D:\Projetos\TheFlux\vendor\wabt-1.0.42\bin\wasm-validate.exe` | wasm-tools=`D:\Projetos\TheFlux\vendor\wasm-tools-1.264.0\wasm-tools.exe`
@@ -352,7 +352,7 @@
 | `int/ext 2.0` | 205/205 | 205/205 | = |
 | `int/ext 3.0` | 205/205 | 205/205 | = |
 | `wabt 1.0/2.0` | 205/205 | 205/205 | = |
-| `wtools 3.0` | N/A | 205/205 | — |
+| `wtools 3.0` | 205/205 | 205/205 | = |
 | `result` | 205/205 | 205/205 | = |
 
 ### ❌ Regressões Detectadas (✅ → ❌): 0

@@ -1,6 +1,6 @@
 ﻿# 📊 Conformidade Oficial W3C WebAssembly Test Suite (`compliance_wast.py`)
 
-> **Status**: Concluído (486/486 arquivos `.wast`) | **Atualizado em**: `2026-12-26 20:36:04` (início `2026-12-26 20:31:28`)
+> **Status**: Concluído (486/486 arquivos `.wast`) | **Atualizado em**: `2026-12-28 19:44:31` (início `2026-12-28 19:38:14`)
 > **Acervo Oficial W3C**: `vendor/wa-1.0/test/core/`, `vendor/wa-2.0/test/core/`, `vendor/wa-3.0/test/`
 > **Executor Interno**: `D:\Projetos\TheFlux\bin\fluxwast.exe` (100% engines nativas `Was1`, `Was2` e `Was3` em FDSL)
 > **Colunas**: `mod+rt` (1º montagem/decodificação + validação + instanciação dos módulos positivos; 2º roundtrip normativo `was2wat -> wat2was`) | `mal` (`assert_malformed`) | `inv` (`assert_invalid`) | `lnk` (`register` + `spectest` + `assert_unlinkable`) | `exec` (`invoke`/`get` + `assert_return`/`assert_trap`/`assert_exception`/`assert_exhaustion`) | `asserts` (`aprovadas/total`) | `result` (`✅` se 100% verde)

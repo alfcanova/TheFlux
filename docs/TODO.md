@@ -1,233 +1,290 @@
-# TheFlux — Roteiro de Arquitetura, Otimização e Evolução do Compilador Self-Hosted (TODO)
+# TheFlux — TODO Mestre: Runtime 100% Self-Hosted, `LowLevelStdLib` Real & Integração Poliglota
 
-Este documento registra formalmente a arquitetura, baselines empíricos de desempenho/memória, plano de desacoplamento 100% self-hosted, matriz de compliance e o sequenciamento aprovado das Fases 1 (Estabilização Self-Hosted com WebAssembly 1.0 congelado e 100% de Compliance) e Fase 2 (Migração Direta para WebAssembly Spec 3.0, Bytecode Compacto da VM e Gerenciamento de Memória).
+> **Versão base**: `1.1.0` | **Data**: 2026-12-28
+> **Contexto concluído anteriormente**: Bootstrap 100% self-hosted (`stage2.ll == stage3.ll`), WebAssembly 1.0 / 2.0 / 3.0, FVM v2 binária (`FLXB`), arquitetura multi-alvo (`x86_64`, `aarch64`, `riscv64`), detecção de hardware/ISA/GPU VRAM e migração do runtime `libfluxrt.a` de C para Rust (Fases 0–4 concluídas com `533/533` símbolos ABI no Windows).
 
----
-
-## 1. Visão Geral e Filosofia do Projeto
-
-O **TheFlux** é uma linguagem de programação compilada e autossustentável (100% *self-hosted*), projetada com foco em determinismo, alta performance de execução e portabilidade multi-alvo nativa:
-- **`in`**: Interpretador AST/FMIR interno em memória para desenvolvimento ágil e depuração.
-- **`vm`**: Máquina virtual interna baseada em FMIR com execução direta.
-- **`vmr`**: VM com *Release Mode* e verificações relaxadas para máximo rendimento computacional.
-- **`llvm`**: Gerador de código LLVM IR de alta performance compilado via Clang/LLVM nativo.
-- **`wat`**: Gerador de código WebAssembly Text format.
-- **`wasm`**: Gerador de binários WebAssembly diretamente pelo compilador.
-
-### Diretriz Estrita de Bootstrapping e Determinismo
-O processo de bootstrap do TheFlux é estritamente transacional e regido pela garantia de ponto fixo (*fixpoint*):
-$$\text{SHA-256}(\text{stage2.ll}) \equiv \text{SHA-256}(\text{stage3.ll})$$
-Nenhuma modificação estrutural é aceita no compilador sem a verificação bit-a-bit idêntica entre o código gerado pelo compilador do Estágio 2 e o compilador do Estágio 3.
+> [!IMPORTANT]
+> **Diretrizes Aprovadas**:
+> 1. **Zero Simulação — Tudo em `stdlib/LowLevelStdLib`**: Toda a camada de memória bruta, buffers, blocos, atômicos, TLS, intrínsecos de CPU, bindings de SO e interoperabilidade poliglota é consolidada em [`stdlib/LowLevelStdLib/`](../stdlib/LowLevelStdLib/), substituindo integralmente a simulação por `map` hoje existente em `LowLevelMemoryAccess`, `LowLevelBlockMemory` e `LowLevelBuffer` por **memória real em RAM**.
+> 2. **Sequenciamento Seguro (Stage-0 Completo)**: Concluir primeiro o **Pré-Requisito (Fases 5 e 6 da migração Rust)** (`fluxvm` v2 + serviços Windows/Linux em Rust + cross-compile `x86_64`/`aarch64`/`riscv64`), congelando o runtime Rust validado como Stage-0 antes de iniciar a Fase 0 do runtime em TheFlux.
+> 3. **Gramática Limpa + StdLib-First**: Palavras-chave explícitas (`extern`, `export`, `foreign`, `inline`, `repr`) na EBNF; `rawptr` + operações de `LowLevelStdLib` dentro de `unsafe` (sem sintaxe `*T`) + `repr(C) struct` na Fase 2B; caminho pragmático chamando APIs oficiais do SO (`ucrt`/`kernel32`/Win32 e `libc`/`libpthread`/`libdl`).
+> 4. **Integração Poliglota Real (External & Inline)**: Suporte nativo (Fase 3B) para integrar código **externo** e **inline** em **qualquer linguagem instalada no sistema** — **C, C++, Rust, Zig, Pascal (FPC), Fortran (gfortran/flang), ASM (NASM/GAS/LLVM IAS)** e extensível para qualquer outra toolchain (`Go`, `Nim`, `Odin`, `D`, `Ada`, `Swift`) via registro configurável — **sem simulação** (compilação real em `.o`/`.a`/`.bc` com Cross-Language LTO no backend LLVM e carregamento real `.dll`/`.so` nos modos `in`/`vmr`).
 
 ---
 
-## 2. Baselines Empíricos de Desempenho e RAM (Diagnóstico Atual)
+## 1. Objetivo, Política de Zero Simulação e Estratégia de Bootstrap
 
-Medições realizadas diretamente no ambiente de produção Windows x64 utilizando `GetProcessMemoryInfo` (Win32 API):
-
-### 2.1 Perfil de Uso de Memória (Peak Working Set & Commit)
-| Programa / Carga | Backend | Tempo Médio | RAM Peak WS | Diagnóstico Principal |
-| :--- | :---: | :---: | :---: | :--- |
-| **01_hello_world.flux** | `in` / `vm` | 18 ms | 12.4 MB | Inicialização padrão e carga base de runtime |
-| **01_hello_world.flux** | `llvm` | 142 ms | 31.8 MB | Invocação externa do driver Clang/LLVM |
-| **Stress 10k String Concat** | `in` / `vm` | 4.82 s | 980 MB | Ausência de desalocação em `flux_str_concat` |
-| **Stress 10k String Concat** | `llvm` | 0.31 s | 42.1 MB | Otimização de heap pelo LLVM/Clang |
-| **CompilerLib (44 módulos)** | `llvm` | 8.40 s | 312 MB | Concatenação recursiva via `llvmJoinRange` |
-
-### 2.2 Gargalos Críticos Identificados no Compilador e Runtime
-1. **Chamadas de Sistema Síncronas em Coleções (`runtime/src/collections/list.c` e `map.c`)**:
-   - `flux_is_readable_ptr` invoca `VirtualQuery()` do Windows em **cada** acesso/lookup de lista e mapa. Sob loops de milhões de iterações, até 45% do tempo de CPU é retido em chamadas de sistema do kernel.
-2. **Ausência de Desalocação de Memória no Runtime C (`runtime/src/`)**:
-   - Operações fundamentais como `flux_str_concat`, `flux_str_slice`, `s[i]`, `map_build`, `list_build` e `strdup` alocam sem rastreamento de ciclo de vida, acumulando gigabytes de lixo em execuções longas.
-3. **Concatenação Quadrática e Estouro de Pilha no Backend LLVM (`src/CompilerLib/backends/llvm/LlvmBackend.fdsl`)**:
-   - A função `llvmJoinRange` emprega recursão direta sobre milhares de instruções FMIR, gerando pressão de frames de pilha e cópias intermediárias massivas de strings.
-4. **Pré-Bake Indevido nos Backends WAT e WASM (`interpExecuteFmir`)**:
-   - Compilações de programas contendo chamadas como `stdOsExit` ou rotinas interativas causam a execução imediata em tempo de compilação, matando o compilador `bin/fluxc.exe` antes de gerar os artefatos.
-
----
-
-## 3. Sequenciamento Estratégico Aprovado
-
-A evolução do ecossistema TheFlux segue a ordem estrita de fases aprovada:
+- **Objetivo Final**: Escrever 100% de `libfluxrt.a` (todos os **533 símbolos** de [`runtime/abi_baseline_symbols.txt`](../runtime/abi_baseline_symbols.txt)) e do motor `fluxvm` (standalone + serviço Windows/Linux) em **TheFlux puro**, além de dotar a linguagem de uma `LowLevelStdLib` 100% real e de interoperabilidade poliglota externa/inline com qualquer compilador disponível no sistema.
+- **Regra Inegociável — Zero Simulação**:
+  - Nenhuma operação de memória, registrador, CPU, chamada de SO ou bloco estrangeiro (`foreign`/`inline`/`extern`) pode retornar valores falsos, simulados em `map` ou stubs silenciosos.
+  - Se uma toolchain externa solicitada (`zig`, `fpc`, `gfortran`, `nasm`, `rustc`, `clang`, etc.) ou instrução de hardware não existir no alvo/host, o compilador emite diagnóstico explícito (`POLY001`/`POLY002`/`SEM018`) e aborta a compilação.
+- **Estratégia Anti-Dependência Circular (Seed Stage-0)**:
 
 ```mermaid
-graph TD
-    A["Fase 1: Estabilização Self-Hosted & 100% Compliance"] --> B["Milestone 1.1: Contingência & Rollback 3 Níveis"]
-    B --> C["Milestone 1.2: Decoupling 100% Self-Hosted (P1)"]
-    C --> D["Milestone 1.3: Certificação 100% Compliance (CA, NR, SA)"]
-    D --> E["Milestone 1.4: Otimizações P0 (VirtualQuery, Lexer, Streaming IR)"]
-    E --> F["Portão de Verificação: 100% Compliance Self-Hosted Concluído"]
-    F --> G["Fase 2: Evolução Tecnológica & WebAssembly Spec 3.0"]
-    G --> H["Milestone 2.1: Migração Direta WAT/WASM para Wasm Spec 3.0"]
-    H --> I["Milestone 2.2: Wasm IR Compartilhado e Remoção do Pré-Bake"]
-    I --> J["Milestone 2.3: WasmGC, Multi-Value, try_table, WASI Nativo"]
-    J --> K["Milestone 2.4: Bytecode Compacto da VM Flux (.fbc)"]
-    K --> L["Milestone 2.5: Gerenciamento de Memória em 2 Fases"]
+flowchart LR
+    P56["Pre-requisito: Rust Fases 5-6 (libfluxrt.a 533/533 + fluxvm + Linux x86_64/aarch64/riscv64)"] --> S1["Stage-1: fluxc com --freestanding, --lib, extern/export, LowLevelStdLib real & Poliglota"]
+    S1 --> RT["fluxc --lib --freestanding runtime_flux/ -> libfluxrt_flux.a (533/533)"]
+    S1 --> S2["Stage-2: fluxc compilado + linkado com libfluxrt_flux.a"]
+    RT --> S2
+    S2 --> S3["Stage-3: fluxc(Stage-2) compila src/main.flux -> stage3.ll"]
+    S3 --> FP{"SHA-256(stage2.ll) == SHA-256(stage3.ll)?"}
+    FP -->|Sim| OK["Compilador + Runtime + VM 100% TheFlux (Rust/C -> Deprecated/)"]
 ```
 
 ---
 
-## 4. Fase 1: Estabilização Self-Hosted, Contingência e 100% de Compliance
+## 2. Análise Arquitetural: `LowLevelStdLib` vs. Primitivas do Compilador
 
-> [!IMPORTANT]
-> **Regra de Congelamento de WAT/WASM**: Durante toda a Fase 1, a especificação WebAssembly 1.0 permanece congelada. Não são introduzidas alterações de dialeto ou novas instruções Wasm até que o compilador self-hosted atinja 100% de aprovação em todos os 2323 testes de conformidade.
+### 2.1 Matriz Consolidada dos 5 Bloqueios + Interoperabilidade Poliglota
 
-### Milestone 1.1: Sistema de Contingência e Rollback Transacional em 3 Níveis
-- [x] **Armazenamento da Golden Seed Versionada**:
-  - Diretório: `bootstrap/seed/`
-  - Conteúdo:
-    - Binários certificados: `bin/fluxc.exe`, `bin/fluxvm.exe`, `lib/libfluxrt.a`, `lib/fluxrt.lib`.
-    - Script de emergência cold-start: `bootstrap/seed/emergency_cold_seed.bat`.
-    - Script de compilação da biblioteca legada: `bootstrap/seed/prepare_compiler_lib.py`.
-    - Manifesto criptográfico: `bootstrap/seed/manifest.sha256`.
-- [x] **Snapshots Dinâmicos e Transacionais**:
-  - `build/lkg/prev/`: Snapshot automático criado no início de cada execução do bootstrap.
-  - `build/lkg/last-good/`: Promovido apenas após o sucesso do Estágio 3 e verificação de fixpoint.
-- [x] **Scripts de Rollback Automatizado**:
-  - `scripts/rollback_bootstrap.bat` e `scripts/rollback_bootstrap.sh`.
-  - Modos de operação:
-    - `--prev`: Restaura a versão imediatamente anterior ao início do último build.
-    - `--last-good`: Restaura o último estágio 3 aprovado com fixpoint.
-    - `--golden`: Restaura a semente base imutável de `bootstrap/seed/`.
+| # | Recurso / Bloqueio | Camada Principal | Por que / Evidência no Código Atual | Solução Adotada |
+|---|---|---|---|---|
+| **1** | **Modo `no_std` / `--freestanding`** | **Compilador** (inviável como StdLib) | `src/CompilerLib/backends/llvm/LlvmBackend.fdsl` (L6488–6655) emite fixamente ~170 `declare ... @flux_*` e constructos de alto nível (`+` string, `list`/`map`, `print`) geram chamadas implícitas ao runtime. | Flag `--freestanding` em `src/main.flux` + guarda semântica `SEM016` + auditoria pós-IR (`0` refs `@flux_*`). |
+| **2** | **FFI C (`extern`) e Exportação ABI (`export`)** | **Compilador (mecanismo) + `LowLevelStdLib` (bindings SO)** | `LlvmBackend.fdsl` (L6748) emite toda função de usuário como `define %flux.result @uf_<agent>__<op>(i64 ...)`. | Keywords `extern "<abi>" contract` e `export "<abi>" op` no parser/FMIR/LLVM; bindings `SysLibc`, `SysWin32`, `SysPosix` dentro de `stdlib/LowLevelStdLib/`. |
+| **3** | **Memória Real, Buffers, Blocos, Atômicos e TLS em `unsafe`** | **`stdlib/LowLevelStdLib` (lowering direto no LLVM + runtime real em `in`/`vmr`)** | `LowLevelMemoryAccess.fdsl`, `LowLevelBlockMemory.fdsl` e `LowLevelBuffer.fdsl` simulam RAM em um `map`. | **Remover 100% da simulação em `map`**. Unificar tudo em `stdlib/LowLevelStdLib/` operando sobre `rawptr` real (`inttoptr`/`load`/`store`/`@llvm.memcpy`/`atomicrmw`/`cmpxchg`/`thread_local`) dentro de `unsafe`, + `repr(C) struct` na Fase 2B. |
+| **4** | **Hardware Intrinsics & Inline ASM Real** | **`stdlib/LowLevelStdLib` + bloco `inline "asm"` no Compilador** | `ExampleOfUseDslStdLib_DslAsmContract.flux` é apenas interpretador DSL. | `LowLevelCpuIntrinsic.fdsl` (`cpuid`, `xgetbv`, `rdtsc`, `mrs`, `csrr`, `ctlz`/`cttz`/`ctpop`/`bswap`, fences) **+** suporte a `inline "asm"` real emitido diretamente como LLVM IR `call ... asm ...`. |
+| **5** | **Modo `--lib` / `--emit-obj`, reachability sem `@main` e `i128`** | **Compilador** (inviável como StdLib) | `LlvmBackend.fdsl` (L530–585) só inicia reachability em `main_ins` e (L6758) sempre emite `@main`. | `--lib` / `--emit-obj`, reachability a partir dos símbolos `export`, `clang -c` + `llvm-ar rcs`, e suporte ABI `int128`/`uint128` para `__divti3..__udivmodti4`. |
+| **6** | **Integração Poliglota Real (C, C++, Rust, Zig, Pascal, Fortran, ASM, etc.)** | **Compilador (`ForeignUnitExtractor` + `PolyglotToolchain`) + `LowLevelStdLib::LowLevelPolyglot`** | Nenhuma ponte multi-linguagem existe hoje no `fluxc` nem no `fluxbuilder`. | `extern "<lang>" from/file` + `foreign "<lang>" { ... }` + `inline "<lang>" (...) { ... }`; compilação real via compilador do sistema (`.bc` com Cross-Language LTO quando LLVM; `.o`/`.a` quando GCC/FPC/GFortran/NASM; `.dll`/`.so` dinâmico em `in`/`vmr`). |
 
-### Milestone 1.2: Desacoplamento 100% Self-Hosted de CompilerLib (P1)
-Eliminação completa da dependência do protótipo legado em Python (`legacy-0.9.9/flux_proto`):
-- [x] **Desbloqueio do Parser para CompilerLib**:
-  - Arquivo: `src/CompilerLib/parser/ParserCore.fdsl`
-  - Ação: Parser nativo processa integralmente o `CompilerLib` e seus 44 módulos FDSL.
-- [x] **Desbloqueio do Backend LLVM para Compilação Nativa de CompilerLib**:
-  - Arquivo: `src/CompilerLib/backends/llvm/LlvmBackend.fdsl`
-  - Ação:
-    - Todas as chamadas internas emitidas nativamente como `@uf_CompilerLib__*`.
-    - Resolução de conflitos de variáveis em `InterpBackend.fdsl`.
-    - Correção do limite de string em `runtime/src/collections/list.c` (500 MB).
-    - Tipagem correta de chaves de mapas (`last_reg`, `arg1`, `arg2`, `arg3`, `res`, `res_reg` como string; `id`, `body_id` como int; coleções como list).
-    - Inicialização determinística de `p_tc = 0` para `DECL_PROGRAM` em `FmirBuilder.fdsl`.
-- [x] **Remoção de `libfluxcompiler.a` e Atualização dos Drivers**:
-  - Arquivos: `src/main.flux`, `scripts/build_tools.bat`, `scripts/build_tools.sh`.
-  - Ação: Executável `bin/fluxc.exe` contém diretamente os 44 módulos compilados nativamente (autônomo, zero dependência externa).
-- [x] **Certificação de Fixpoint e Autonomia Transacional de 3 Estágios**:
-  - Arquivo: `scripts/bootstrap.bat`.
-  - Fixpoint atingido com **0 bytes de divergência**:
-    $$\text{SHA-256}(\text{stage2.ll}) \equiv \text{SHA-256}(\text{stage3.ll}) \equiv \text{f313bb88f552807ad771747441e302e08f2234c8d6deb6480cf2628f13eddd34}$$
-  - Portão Boot-1 (autonomia CLI: `--version`, `-v`, `--explain`), Boot-2 (fixpoint), Boot-3 (auto-teste funcional e semântico), Boot-4 (`bin/fluxvm.exe` self-hosted), ferramentas nativas (`build_tools.bat`) e drivers (`build_drivers.bat`) 100% aprovados.
+### 2.2 Arquitetura Consolidada em Camadas
 
-### Milestone 1.3: Certificação de 100% de Compliance nos 3 Suites de Testes
-- [x] **Suíte CA (Core Architecture)**: 377/377 testes aprovados (**100%**).
-- [x] **Suíte NR (Numerical Robustness)**: 205/205 testes aprovados (**100%**).
-- [x] **Suíte SA (Scientific Algorithms - 1741 testes = 8705 execuções nos 5 backends)**:
-  - Diagnóstico e correção dos 78 pontos de falha:
-    - **CR-1**: Correção de tipagem `list of bool` em `GET_INDEX` e declarações de parâmetros no backend LLVM (`LlvmBackend.fdsl`).
-    - **CR-2**: Prevenção de captura de strings literais `".."` pelo operador de intervalo (`ParseExprs.fdsl`).
-    - **CR-3**: Suporte a quebras de linha multilinha em expressões lógicas `and`/`or` (`ParseExprs.fdsl`).
-    - **CR-4**: Propagação de tipo interno de elementos em `list of list of int64` e unboxing bitwise (`LlvmBackend.fdsl`).
-    - **CR-5**: Implementação de `listPushBack`, `listLength`, `listTake` e `CAST` nos backends WAT e WASM (`WatBackend.fdsl` e `WasmBackend.fdsl`).
-    - **CR-6**: Correção do cache TLS de tags em `list.c` e `LlvmBackend.fdsl` para listas heterogêneas (`flux_list_push_back_copy`).
-  - [ ] Executar regeneração completa da documentação oficial de conformidade: `examples/00_Standarts/compliance_SA01.md` com 1741/1741 (**100%**).
+```mermaid
+flowchart TD
+    APP["Aplicacoes & Ferramentas (.flux): fluxc, fluxfmt, fluxlinter, fluxbuilder, fluxlsp, fluxwas"]
+    STD["StdLibs de Alto Nivel (stdlib/*StdLib): String, List, Map, Io, Os, DateTime, Net, Db, Gfx"]
+    POLY["Codigo Estrangeiro Real (extern / foreign / inline): C | C++ | Rust | Zig | Pascal | Fortran | ASM | Custom"]
+    RT["Runtime Self-Hosted Freestanding (runtime_flux/*.fdsl) — 533 simbolos export C"]
+    FVM["VM Self-Hosted (src/tools/fluxvm/*.flux) — fluxvm v2 + Servico Windows/Linux"]
+    LL["stdlib/LowLevelStdLib (100% REAL, ZERO SIMULACAO): RawMem | MemoryAccess | BlockMemory | Buffer | Atomics | Tls | CpuIntrinsic | SysLibc | SysWin32 | SysPosix | Polyglot"]
+    LLVM["LlvmBackend.fdsl (--freestanding --lib): LLVM IR puro + Inline ASM + Cross-Language LTO (.bc/.o)"]
+    OS["APIs Nativas do SO: Windows (ucrt, kernel32, ws2_32, advapi32, dxgi, iphlpapi, setupapi, gdi32, user32) | Linux (libc, libpthread, libdl, libm)"]
 
-### Milestone 1.4: Otimizações P0 de Compilação e Runtime
-- [x] **Remoção de `VirtualQuery` em Produção (`runtime/src/collections/list.c` e `map.c`)**:
-  - Isolar `flux_is_readable_ptr` sob flag de depuração `#ifdef FLUX_DEBUG_POINTERS`.
-  - Em builds de produção, validar ponteiros através de checagens alinhadas e limites conhecidos da heap do processo.
-  - Concluído: `libfluxrt.a` e `fluxrt.lib` recompilados sem syscalls de kernel no caminho crítico.
-- [ ] **Tabela de Caracteres ASCII Direta de 1-byte no Lexer (`src/CompilerLib/lexer/`)**:
-  - Substituir cadeias de `if/else` e buscas lineares de tipos de caracteres por uma lookup table estática `uint8_t ascii_table[256]` indicando flags (`IS_ALPHA`, `IS_DIGIT`, `IS_WHITESPACE`, `IS_OPERATOR`).
-  - Ganho projetado: Aceleração de até 30% na fase de tokenização de fontes grandes.
-- [ ] **Streaming de Emissão de IR no Backend LLVM**:
-  - Substituição definitiva de `llvmJoinRange` recursivo pelo uso de `stdStringJoin` (`@flux_str_join`) com pré-alocação de buffer linear de saída.
+    APP --> STD
+    APP --> POLY
+    STD --> RT
+    FVM --> RT
+    RT --> LL
+    FVM --> LL
+    POLY --> LLVM
+    LL --> LLVM
+    LLVM --> OS
+```
+
+### 2.3 Nova Estrutura Unificada de `stdlib/LowLevelStdLib/` (Zero Simulação)
+
+```text
+stdlib/LowLevelStdLib/
+├── LowLevelStdLib.fdsl            # Manifesto agregador mestre
+├── LowLevelConstants.fdsl         # Constantes reais de arquitetura/largura/limites
+├── LowLevelBitwise.fdsl           # Operacoes bit a bit nativas
+├── LowLevelShiftRotate.fdsl       # Shifts e rotacoes (@llvm.fshl / @llvm.fshr)
+├── LowLevelBitInspection.fdsl     # CLZ/CTZ/POPCNT reais (@llvm.ctlz / @llvm.cttz / @llvm.ctpop)
+├── LowLevelEndianness.fdsl        # BSWAP real (@llvm.bswap.i16/i32/i64)
+├── LowLevelAlignment.fdsl         # Alinhamento e sizeof/alignof
+├── LowLevelRawMem.fdsl            # [NEW] rawptr, load/store u8..u64/i8..i64/f32/f64/ptr, offset, stackAlloc, callPtr0..6, fnAddr, cstrLit
+├── LowLevelMemoryAccess.fdsl      # [REFACTOR] 100% RAM REAL (alloc/free + peek/poke sobre rawptr; ZERO map simulado!)
+├── LowLevelBlockMemory.fdsl       # [REFACTOR] 100% REAL (@llvm.memcpy / @llvm.memmove / @llvm.memset / memcmp; ZERO map simulado!)
+├── LowLevelBuffer.fdsl            # [REFACTOR] 100% BUFFER CONTIGUO REAL EM RAM (realloc/free + leitura/escrita direta; ZERO map simulado!)
+├── LowLevelAtomics.fdsl           # [NEW] load/store/fetchAdd/cas atomicos + fences LLVM
+├── LowLevelTls.fdsl               # [NEW] buffers thread_local nativos LLVM
+├── LowLevelCpuIntrinsic.fdsl      # [NEW] cpuid, xgetbv, rdtsc, arm64 mrs, riscv csrr/rdtime, pause, targetOs/targetArch
+├── LowLevelSysLibc.fdsl           # [NEW] extern "C" libc/ucrt (malloc, calloc, realloc, free, stdio, string, stdlib)
+├── LowLevelSysWin32.fdsl          # [NEW] extern "C" kernel32, ws2_32, advapi32, iphlpapi, setupapi, gdi32, user32, dxgi
+├── LowLevelSysPosix.fdsl          # [NEW] extern "C" POSIX, pthread, dlfcn, sockets, statvfs, getifaddrs
+└── LowLevelPolyglot.fdsl          # [NEW] Registro de toolchains, FFI dinamica real (LoadLibrary/dlopen + GetProcAddress/dlsym) e metadados ABI
+```
+
+> **Paridade entre Backends (`llvm`, `in`, `vmr`) sem Simulação**:
+> No backend `llvm`, as operações de `LowLevelStdLib` baixam diretamente para instruções LLVM IR (`load`, `store`, `@llvm.memcpy`, `atomicrmw`, `asm`). Nos backends `in` e `vmr`, essas mesmas operações invocam funções reais de alocação/acesso nativo em `libfluxrt` (`flux_low_mem_alloc`, `flux_low_mem_free`, `flux_low_mem_peek_*`, `flux_low_mem_poke_*`, `flux_low_mem_copy`, `flux_low_mem_set`, `flux_low_mem_cmp`, `flux_low_dylib_*`), garantindo **RAM real e zero simulação em todos os backends**.
 
 ---
 
-## 5. Fase 2: Evolução Tecnológica & WebAssembly Spec 3.0
+## 3. Decomposição Completa dos 533 Símbolos ABI
 
-> [!NOTE]
-> A Fase 2 será iniciada exclusivamente após a conclusão com êxito de todos os marcos da Fase 1 e a validação do bootstrap 100% self-hosted em produção.
+Contagem exata verificada em [`runtime/abi_baseline_symbols.txt`](../runtime/abi_baseline_symbols.txt):
 
-### Milestone 2.1: Migração Direta de WAT/WASM para WebAssembly Spec 3.0
-- [ ] **Revisão da Especificação Oficial WebAssembly 3.0**:
-  - Consulta detalhada ao documento normativo em `docs/WebAssembly-3.0.pdf`.
-  - Adoção das especificações de tipos estruturados, referências e extensões de sistema.
-
-### Milestone 2.2: Wasm IR Compartilhado e Eliminação do Pré-Bake
-- [ ] **Estrutura Intermediária Wasm IR Unificada**:
-  - Criar representação tipada única na árvore `CompilerLib` para WebAssembly:
-    - `WasmModule`: Tipos, Imports, Funções, Memória, Tabelas, Globais, Exports, Elementos e Código.
-  - Eliminar duplicação lógica entre `WatBackend.fdsl` e `WasmBackend.fdsl`. O `WatBackend` se tornará apenas um serializador de texto para o Wasm IR, enquanto o `WasmBackend` será o serializador binário de bytes diretos.
-- [ ] **Eliminação do Pré-Bake `interpExecuteFmir`**:
-  - Extirpar a execução de código do usuário durante a compilação WAT/WASM.
-  - Emitir instruções nativas de WebAssembly para loops, branches, chamadas de sistema e operações aritméticas.
-  - Garantir que programas com `stdOsExit` ou chamadas interativas compilem deterministicamente sem abortar o compilador.
-
-### Milestone 2.3: Implementação de Recursos Nativos da Spec 3.0
-- [ ] **WasmGC (Garbage Collection & Managed Types)**:
-  - Mapear structs, listas e strings do Flux para tipos gerenciados nativos (`structref`, `arrayref`, `stringref`).
-  - Eliminar necessidade de gerenciador de memória manual no linear memory para tipos de alta abstração.
-- [ ] **Multi-Value Instructions**:
-  - Emissão direta de múltiplos retornos de função e blocos com tipos multivalor sem empacotamento em structs sintéticas.
-- [ ] **Tratamento de Exceções (`try_table`)**:
-  - Substituir modelos legados de controle de fluxo de erros pelo suporte nativo a blocos `try_table`.
-- [ ] **Chamadas em Cauda Nativas (`return_call` e `return_call_indirect`)**:
-  - Suporte a recursão de cauda garantida sem crescimento de pilha em targets WebAssembly.
-- [ ] **WASI 0.2 / Component Model para I/O**:
-  - Emissão de chamadas padrão WASI para suporte direto a `print`, `input` e operações de arquivos em runtimes Wasm compatíveis (Wasmtime, Wasmer, Node.js, V8).
-
-### Milestone 2.4: Bytecode Compacto da VM Flux (Opção A)
-- [ ] **Definição do Formato Binário `.fbc` (Flux Bytecode)**:
-  - Cabeçalho: Assinatura mágica `0x46 0x4C 0x58 0x42` (`FLXB`), versão de arquitetura, tabela de constantes (strings, inteiros, floats) e tabela de símbolos de funções.
-  - Instruções de 32 bits codificadas em formato fixo ou com prefixo de opcode compacto (Opcode 8 bits, Registrador Destino 8 bits, Registrador Fonte A 8 bits, Registrador Fonte B / Imediato 8 bits).
-- [ ] **Serializador de Bytecode (`src/CompilerLib/backends/vm/`)**:
-  - Geração direta a partir do FMIR, substituindo a execução de strings na VM.
-- [ ] **Interpretador Otimizado da VM (`bin/fluxvm.exe`)**:
-  - Loop principal baseado em *computed goto* (em compiladores compatíveis com extensões GNU C) ou *switch-case* com tabela de saltos alinhada em cache de CPU.
-
-### Milestone 2.5: Gerenciamento de Memória em 2 Fases
-- [ ] **Fase de Compilação: Arena Allocator por Unidade de Tradução**:
-  - Introduzir alocador de arena linear para AST, nós do Parser e instruções FMIR no compilador.
-  - Toda a memória de análise sintática e semântica é liberada em bloco ao término da compilação de cada arquivo, zerando o consumo residual de RAM do compilador.
-- [ ] **Fase de Execução (Runtime): Modelo de Posse Híbrido com Contagem de Referências**:
-  - Strings e listas no runtime C com cabeçalhos de contagem de referências (`ref_count`) e liberação síncrona ou reaproveitamento através de *small-string optimization* (SSO).
+| Fase | Domínio do Runtime | Prefixos / Módulos | Símbolos |
+|---|---|---|---:|
+| **Fase 3A** | Compiler-RT 128 bits | `__divti3`, `__modti3`, `__udivti3`, `__umodti3`, `__udivmodti4` | **5** |
+| **Fase 5** | Core, Valor, Memória, Strings e Coleções | `flux_core`(2), `flux_panic`(1), `flux_runtime`(14), `flux_rt`(1), `flux_complex`(14), `flux_val`(12), `flux_is`(5), `flux_float`(2), `flux_cast`(1), `flux_extract`(1), `flux_get`(1), `flux_infer`(1), `flux_dataflow`(1), `flux_register`(1), `flux_report`(1), `flux_spy`(1), `flux_slice`(1), `flux_arena`(6), `flux_arc`(3), `flux_tls`(3), `flux_str`(11), `flux_list`(23), `flux_map`(11), `flux_hashmap`(2), `flux_set`(20), `flux_collection`(4), `flux_tensor`(4) | **147** |
+| **Fase 6** | IO, Sistema Operacional, DateTime, Arch e Hardware Probe | `flux_std_io`(28), `flux_std_file`(9), `flux_std_os`(29), `flux_std_datetime`(56), `flux_std_hw`(9), `flux_arch`(1) | **132** |
+| **Fase 7** | Intrínsecos da StdLib (Compressão, Rede, DB, Threads, DSL, Gfx, SIMD, Crypto) | `flux_std_char`(8), `flux_std_string`(7), `flux_std_format`(1), `flux_std_runtime`(11), `flux_std_get`(1), `flux_std_simd`(6), `flux_std_crypto`(1), `flux_std_compress`(32), `flux_std_decompress`(17), `flux_std_archive`(20), `flux_std_net`(27), `flux_std_db`(44), `flux_std_dsl`(21), `flux_std_channel`(10), `flux_std_thread`(24), `flux_std_gfx`(19) | **249** |
+| **Total** | **`libfluxrt.a` 100% TheFlux** | **Paridade integral com baseline** | **533** |
 
 ---
 
-## 6. Matriz de Tarefas, Arquivos de Impacto e Status
+## 4. Roadmap Granulado Faseado
 
-| ID | Prioridade | Descrição da Tarefa | Arquivos Principais | Status |
-| :--- | :---: | :--- | :--- | :---: |
-| **T-1.1** | P0 | Criar semente versionada imutável `bootstrap/seed/` e manifesto SHA-256 | `bootstrap/seed/*` | [X] |
-| **T-1.2** | P0 | Implementar scripts de rollback transacional em 3 níveis | `scripts/rollback_bootstrap.*` | [X] |
-| **T-1.3** | P1 | Desbloquear parse de CompilerLib em `ParserCore.fdsl` | `src/CompilerLib/parser/ParserCore.fdsl` | [ ] |
-| **T-1.4** | P1 | Desbloquear compilação nativa de CompilerLib no backend LLVM | `src/CompilerLib/backends/llvm/LlvmBackend.fdsl` | [ ] |
-| **T-1.5** | P1 | Remover dependência de `-lfluxcompiler` e atualizar drivers de build | `src/main.flux`, `scripts/build_tools.*` | [ ] |
-| **T-1.6** | P1 | Refatorar pipeline de bootstrap para 3 estágios 100% self-hosted | `scripts/bootstrap.*` | [ ] |
-| **T-1.7** | P0 | Certificar e congelar conformidade 100% nos 3 suites (CA, NR, SA) | `examples/00_Standarts/*.md` | [X] |
-| **T-1.8** | P0 | Remover chamadas síncronas a `VirtualQuery` em produção | `runtime/src/collections/list.c`, `map.c` | [X] |
-| **T-1.9** | P2 | Otimizar Lexer com tabela de caracteres ASCII direta | `src/CompilerLib/lexer/*` | [ ] |
-| **T-2.1** | P1 | Projetar Wasm IR unificado compartilhado entre WAT e WASM | `src/CompilerLib/backends/wasm/*` | [ ] |
-| **T-2.2** | P1 | Eliminar pré-bake de compilação `interpExecuteFmir` | `src/CompilerLib/backends/wat/*`, `wasm/*` | [ ] |
-| **T-2.3** | P2 | Implementar geradores para WasmGC, Multi-Value e `try_table` | `src/CompilerLib/backends/wasm/*` | [ ] |
-| **T-2.4** | P2 | Implementar bytecode binário `.fbc` e carregar na VM | `src/CompilerLib/backends/vm/*`, `bin/fluxvm` | [ ] |
-| **T-2.5** | P2 | Introduzir Arena Allocator no compilador e SSO no runtime | `runtime/src/*`, `src/CompilerLib/*` | [ ] |
+### Pré-Requisito (Stage-0) — Conclusão das Fases 5 e 6 da Migração C → Rust
+
+- [ ] **Rust Fase 5 — Reescrita da FVM v2 e Serviço Residente (`runtime/crates/fluxvm/`)**:
+  - [ ] `bytecode.rs` & `loader.rs`: leitura zero-copy do cabeçalho `FLXB` v2, string pool, constant pool, funções e instruções `FvmInsnV2` (`#[repr(C)]`, 8 bytes fixos), com validação prévia de índices.
+  - [ ] `engine.rs`: pilha plana de registradores, loop quente otimizado, divisão inteira Euclidiana (`DIV_I`), casts completos (`datetime`, `byte`, `nat`, `complex`, `float16`/`fp8`, etc.), captura de stdout/stderr e telemetria `spy`.
+  - [ ] `intrinsics.rs`: despacho direto dos intrinsics via crate `fluxrt` (`rlib` + LTO fat).
+  - [ ] `cache.rs`: cache LRU thread-safe (`RwLock`) validado por `(mtime, len)`.
+  - [ ] `service/{mod.rs, windows.rs, posix.rs}`: protocolo binário `FVMI` v2, auto-detecção de serviço + `--local`, Windows SCM (`TheFluxFvmService`) + Named Pipe e Linux `systemd` (root e `--user`) + Unix Domain Socket.
+  - [ ] Atualizar `scripts/build_tools.bat`, `scripts/build_tools.sh` e `scripts/cross_populate_wsl.sh` para compilar `fluxvm` via Cargo.
+- [ ] **Rust Fase 6 — Cross-Compilação Multi-Arquitetura (`x86_64`, `aarch64`, `riscv64`) e Arquivamento do C**:
+  - [ ] Compilar e validar `libfluxrt.a` e `fluxvm` em WSL2 para `x86_64`, `aarch64` e `riscv64` (incluindo validação QEMU).
+  - [ ] Gerar e validar os 4 pacotes de distribuição (`windows.zip`, `x86_64_linux.tar.gz`, `aarch64_linux.tar.gz`, `riscv64_linux.tar.gz`).
+  - [ ] Mover fontes C legados (`runtime/fvm/**`, `runtime/flux_service*`, `runtime/tests/test_libfluxrt.c`, `runtime/flux_input.c`, `runtime/flux_errors.h`, `runtime/include/flux/*.h`) para `Deprecated/`.
+  - [ ] Adicionar `runtime/target/` ao `.gitignore`.
 
 ---
 
-## 7. Procedimentos Operacionais de Emergência e Rollback
+### Fase 0 — Fundação do Compilador: `--freestanding`, `--lib`, `--emit-obj` e Guarda No-Runtime
 
-Caso ocorra qualquer quebra no ciclo de bootstrapping durante o desenvolvimento:
+- [ ] **`src/main.flux`**:
+  - [ ] Adicionar flags `--freestanding` (alias `--no-runtime`), `--lib`, `--emit-obj`, `--link-lib <name>`, `--link-dir <dir>`, `--link-obj <file>`, `--foreign-cc <lang>=<cmd>`.
+  - [ ] Sanitizar extensões `.o`, `.obj`, `.a`, `.lib`, `.bc` em `output_path`.
+  - [ ] Em `--emit-obj` / `--lib`, invocar `clang -c` (sem `-lfluxrt`) e empacotar `.a`/`.lib` via `llvm-ar rcs`.
+- [ ] **`src/CompilerLib/backends/BackendCore.fdsl`**:
+  - [ ] Passar `options` (`freestanding`, `lib_mode`, `emit_obj`, `foreign_objs`, `foreign_libs`) para `llvmCompileModuleWithOptions`.
+- [ ] **`src/CompilerLib/backends/llvm/LlvmBackend.fdsl`**:
+  - [ ] Em `freestanding == true`: suprimir o bloco fixo de ~170 `declare ... @flux_*`, `@.fmt_*`, `alloca [32 x i8]` e `@gv__sta`/`@gv__msg`.
+  - [ ] Em `lib_mode == true`: omitir `define i32 @main(...)` e semear `llvmCollectReachableFunctions` a partir dos símbolos `export`.
+- [ ] **`src/CompilerLib/semantic/SemanticCore.fdsl` & `DiagnosticCatalog.fdsl`**:
+  - [ ] Adicionar `SEM016` (`FREESTANDING_RUNTIME_DEP`) proibindo constructos implícitos dependentes de `libfluxrt` em modo freestanding.
+- [ ] **`scripts/verify_freestanding_ir.py`**:
+  - [ ] Criar auditoria automatizada confirmando `0` refs `@flux_*` externas e ausência de `@main` em `.ll` freestanding.
 
-1. **Rollback Imediato para a Versão Prévia**:
-   ```cmd
-   scripts\rollback_bootstrap.bat --prev
-   ```
-2. **Rollback para o Último Compilador Aprovado em Fixpoint**:
-   ```cmd
-   scripts\rollback_bootstrap.bat --last-good
-   ```
-3. **Restauração de Emergência da Semente Dourada (Golden Seed)**:
-   ```cmd
-   scripts\rollback_bootstrap.bat --golden
-   ```
-4. **Reconstrução a Frio em Cenário de Desastre Extremo**:
-   Caso os binários compilados tenham sido corrompidos em todas as camadas de contingência, execute a rotina de cold-start arquivada:
-   ```cmd
-   bootstrap\seed\emergency_cold_seed.bat
-   ```
+---
+
+### Fase 1 — Ponte ABI (`extern` / `export`) e Bindings do SO em `LowLevelStdLib`
+
+- [ ] **Lexer, Parser e EBNF (`ScanIdentifiers.fdsl`, `ParseDecls.fdsl`, `ParseTypes.fdsl`, `docs/pt_BR/TheFlux.ebnf`, `docs/en/TheFlux.ebnf`)**:
+  - [ ] Adicionar palavras-chave `extern`, `export`, `foreign`, `inline`, `repr` e tipos escalares `rawptr`, `int128`, `uint128`.
+  - [ ] Suportar `extern "<abi>" [from "<lib>" | file "<path>"] contract (...)`, `export "<abi>" op ...`, variádico `...` e mapeamento opcional `op nomeFlux = "SimboloNativo"`.
+  - [ ] Dispensar `CapitalizationChecker` (`SEM001`) em símbolos marcados `extern`/`export`.
+- [ ] **FMIR (`FmirTypes.fdsl`, `FmirBuilder.fdsl`)**:
+  - [ ] Preservar larguras exatas (`int8`..`int128`, `uint8`..`uint128`, `float32`, `float64`, `bool`, `rawptr`, `void`) em funções `extern`/`export`.
+  - [ ] Registrar `extern_funcs` e metadados de linkagem no `fmir_module`.
+- [ ] **Emissão C-ABI no `LlvmBackend.fdsl`**:
+  - [ ] Emitir `declare <c_ret> @<c_sym>(<c_args>[, ...])` sob demanda para símbolos `extern`.
+  - [ ] Emitir `define <c_ret> @<export_name>(<c_args>)` (sem `%flux.result` e sem `uf_`) para símbolos `export`.
+  - [ ] Convenção interna rápida (sem `%flux.result`) entre funções internas de módulos `--freestanding`.
+  - [ ] Avaliação em tempo de compilação (`lowCpuTargetOs()` / `lowCpuTargetArch()`) com eliminação de ramos mortos por `triple_str`.
+- [ ] **Bindings de SO em `stdlib/LowLevelStdLib/`**:
+  - [ ] Criar `LowLevelSysLibc.fdsl` (`ucrt`/`libc`).
+  - [ ] Criar `LowLevelSysWin32.fdsl` (`kernel32`, `ws2_32`, `advapi32`, `iphlpapi`, `setupapi`, `gdi32`, `user32`, `dxgi`).
+  - [ ] Criar `LowLevelSysPosix.fdsl` (`pthread`, `dl`, `time`, `stat`, `statvfs`, `getifaddrs`, `socket`).
+
+---
+
+### Fase 2 — `LowLevelStdLib` 100% Real (Zero Simulação), `unsafe`, Atômicos, TLS e `repr(C)`
+
+- [ ] **Novos módulos em `stdlib/LowLevelStdLib/`**:
+  - [ ] `LowLevelRawMem.fdsl`: `lowRawNull`, `lowRawIsNull`, `lowRawFromInt`, `lowRawToInt`, `lowRawOffset`, `lowRawLoadU8..Ptr`, `lowRawStoreU8..Ptr`, `lowRawStackAlloc`, `lowRawMemcpy`, `lowRawMemmove`, `lowRawMemset`, `lowRawMemcmp`, `lowRawCallPtr0..6`, `lowRawFnAddr`, `lowRawCStrLit`.
+  - [ ] `LowLevelAtomics.fdsl`: `lowAtomicLoadI32/I64`, `lowAtomicStoreI32/I64`, `lowAtomicFetchAddI32/I64`, `lowAtomicCasI32/I64`, `lowFenceSeqCst`, `lowFenceAcqRel`.
+  - [ ] `LowLevelTls.fdsl`: `lowTlsBufferPtr(slot, bytes)` baixando para `@__flux_tls_slot_N = internal thread_local global`.
+- [ ] **Refatoração Anti-Simulação de `stdlib/LowLevelStdLib/`**:
+  - [ ] `LowLevelMemoryAccess.fdsl`: substituir `map` simulado por RAM real (`lowMemoryInit` → alocação contígua zerada, `lowMemoryFree`, `lowMemoryPtr`, `Peek`/`Poke` reais).
+  - [ ] `LowLevelBlockMemory.fdsl`: `Copy`/`Set`/`Compare`/`Clear`/`Dump` reais sobre `@llvm.memcpy`/`@llvm.memset`/`memcmp`.
+  - [ ] `LowLevelBuffer.fdsl`: buffer contíguo real em RAM (`realloc` + `lowBufferFree`).
+  - [ ] `LowLevelBitInspection.fdsl`, `LowLevelEndianness.fdsl`, `LowLevelShiftRotate.fdsl`: lowering direto para `@llvm.ctlz`/`@llvm.cttz`/`@llvm.ctpop`/`@llvm.bswap`/`@llvm.fshl`/`@llvm.fshr`.
+  - [ ] Atualizar os 3 exemplos canônicos (`LowLevelMemoryAccessContract`, `LowLevelBlockMemoryContract`, `LowLevelBufferContract`) para memória real com liberação explícita.
+- [ ] **Guarda Estática `unsafe` (`FmirBuilder.fdsl`, `SemanticCore.fdsl`, `OwnershipChecker.fdsl`)**:
+  - [ ] Emitir `SEM017` (`UNSAFE_REQUIRED`) para chamadas a `LowLevelRawMem`, `LowLevelAtomics`, `LowLevelCpuIntrinsic` privilegiados, `extern` e `inline`/`foreign` fora de `unsafe { ... }`.
+- [ ] **Fase 2B — Structs C-ABI (`repr(C) struct`)**:
+  - [ ] Implementar `repr(C) struct (Nome) { ... }` com alinhamento/padding ABI C, `lowSizeOf(T)` e `lowOffsetOf(T, field)` em tempo de compilação no `LlvmBackend`.
+
+---
+
+### Fase 3A — Intrínsecos de Hardware (`LowLevelCpuIntrinsic`), Inline ASM Real e Builtins `i128` (5 símbolos)
+
+- [ ] **`stdlib/LowLevelStdLib/LowLevelCpuIntrinsic.fdsl`**:
+  - [ ] `x86_64`: `lowCpuCpuid`, `lowCpuXgetbv`, `lowCpuRdtsc`.
+  - [ ] `aarch64`: `lowCpuArm64ReadCntvct`, `lowCpuArm64GetAuxval`.
+  - [ ] `riscv64`: `lowCpuRiscvReadTime`, `lowCpuRiscvGetAuxval`.
+  - [ ] Portáveis: `lowCpuPause`, `lowCpuFmaF64`, `lowCpuSqrtF64`, `lowCpuTargetOs`, `lowCpuTargetArch`.
+- [ ] **Inline Assembly Real de Hardware (`ParseStmts.fdsl`, `FmirBuilder.fdsl`, `LlvmBackend.fdsl`)**:
+  - [ ] Bloco `inline "asm" (template: ..., constraints: ..., inputs: (...), outputs: (...))` dentro de `unsafe`, baixado diretamente para LLVM IR `call ... asm sideeffect ...` (suportando dialeto Intel/AT&T e seleção por arquitetura).
+- [ ] **`runtime_flux/compiler_rt/Int128Builtins.fdsl` (5 símbolos ABI)**:
+  - [ ] Implementar em TheFlux freestanding puro: `__udivmodti4`, `__udivti3`, `__umodti3`, `__divti3`, `__modti3`.
+
+---
+
+### Fase 3B — Integração Poliglota Real: External & Inline para Qualquer Linguagem do Sistema
+
+- [ ] **Formas de Integração na Gramática e Parser**:
+  - [ ] `extern "<lang>" from "<lib>" contract (...)` com adaptação de ABI: `"C"`, `"Rust"`, `"Zig"`, `"Pascal"`, `"Fortran"` (`bind(C)` + `"Fortran77"` trailing `_` & by-ref), `"ASM"`, `"stdcall"`, `"win64"`, `"sysv"`.
+  - [ ] `extern "<lang>" file "<caminho>" contract (...)` para compilação automática de fontes externos (`.c`, `.cpp`, `.rs`, `.zig`, `.pas`, `.f90`/`.f`, `.asm`/`.s`, etc.).
+  - [ ] `foreign "<lang>" { ... }` para unidades inline no nível de módulo.
+  - [ ] `inline "<lang>" (...) as <tipo> { ... }` dentro de `unsafe` (encapsulado automaticamente em `__flux_inline_<lang>_<hash>`).
+- [ ] **`stdlib/LowLevelStdLib/LowLevelPolyglot.fdsl`**:
+  - [ ] FFI dinâmica real em runtime: `lowDylibOpen`, `lowDylibSymbol`, `lowDylibClose`, `lowDylibLastError`.
+  - [ ] Introspecção das toolchains instaladas no sistema.
+- [ ] **`src/CompilerLib/polyglot/PolyglotToolchain.fdsl` & `ForeignUnitExtractor.fdsl`**:
+  - [ ] Detecção automática via PATH: `c` (`clang`/`gcc`/`cl`), `cpp` (`clang++`/`g++`/`cl`), `rust` (`rustc`/`cargo`), `zig` (`zig`), `pascal` (`fpc`), `fortran` (`flang`/`gfortran`), `asm` (`clang`/`nasm`/`as`).
+  - [ ] Suporte extensível para **qualquer outra linguagem** (`go`, `nim`, `odin`, `d`/`ldc2`, `ada`/`gnat`, `swift`, etc.) via `polyglot.toml` ou `--foreign-cc <lang>=<template>`.
+  - [ ] Cache incremental por SHA-256 em `build/intermediates/polyglot/`.
+  - [ ] Emissão `.bc` (LLVM Bitcode) com **Cross-Language LTO** para Clang/Rustc/Zig/Flang; `.o`/`.a` para GCC/FPC/GFortran/NASM.
+  - [ ] Execução real em `--target in` e `--target vmr` via compilação para `.dll`/`.so` em cache + `lowDylibOpen`/`lowDylibSymbol`.
+  - [ ] Comando `fluxbuilder --polyglot-probe` listando toolchains detectadas no sistema.
+  - [ ] Diagnósticos rígidos `POLY001` (toolchain ausente), `POLY002` (erro do compilador nativo), `POLY003` (alvo incompatível) — **nunca simulação**.
+
+---
+
+### Fase 4 — Consolidação da `LowLevelStdLib` Real em Todos os Backends
+
+- [ ] Adicionar os 8 helpers nativos de suporte na `libfluxrt` Stage-0 (`flux_low_mem_*` + `flux_low_dylib_*`) para execução real (zero simulação) nos backends `in` e `vmr`.
+- [ ] Validar todos os 9 exemplos canônicos `ExampleOfUseLowLevelStdLib_*` em `in`, `vmr` e `llvm` com paridade byte a byte.
+
+---
+
+### Fase 5 — Runtime Core, Memória, Strings e Coleções em TheFlux (147 símbolos)
+
+- [ ] `runtime_flux/RuntimeFluxRoot.fdsl` (manifesto `--lib --freestanding`).
+- [ ] `runtime_flux/core/`: `Init.fdsl`, `Panic.fdsl`, `Value.fdsl`, `Complex.fdsl` (`60` símbolos).
+- [ ] `runtime_flux/memory/`: `Arena.fdsl`, `Arc.fdsl`, `Probe.fdsl` (`VirtualQuery`/`msync` + TLS MRU), `Tls.fdsl` (`12` símbolos).
+- [ ] `runtime_flux/strings/`: `StrFast.fdsl`, `Utf8Cursor.fdsl` (`11` símbolos).
+- [ ] `runtime_flux/collections/`: `List.fdsl`, `Map.fdsl`, `Set.fdsl`, `Tensor.fdsl` (`64` símbolos).
+- [ ] Validar `147/147` símbolos + `0` refs `@flux_*` externos + testes ABI.
+
+---
+
+### Fase 6 — IO, Sistema Operacional, DateTime, Arch e Hardware Probe em TheFlux (132 símbolos)
+
+- [ ] `runtime_flux/io/`: `Console.fdsl`, `File.fdsl`, `Dir.fdsl` (`37` símbolos).
+- [ ] `runtime_flux/sys/Process.fdsl` & `Os.fdsl` (`29` símbolos, incluindo `cmd.exe /S /C "<cmd>"` no Windows).
+- [ ] `runtime_flux/sys/DateTime.fdsl` (`56` símbolos, incluindo relógio monotônico direto via `QueryPerformanceCounter`/`clock_gettime(CLOCK_MONOTONIC)`).
+- [ ] `runtime_flux/sys/Arch.fdsl` & `HwProbe.fdsl` (`10` símbolos: CPUID/XGETBV/getauxval, RAM, discos, USB, rede, GPU+VRAM via DXGI COM vtable no Windows e NVML/DRM no Linux).
+- [ ] Validar `284/533` símbolos acumulados + `ExampleOfHardwareDetection.flux` e `DateTimeMonotonicContract`.
+
+---
+
+### Fase 7 — Intrínsecos da StdLib em TheFlux (249 símbolos)
+
+- [ ] **Onda 7A (`35` símbolos)**: `CharStr.fdsl`, `RuntimeInfo.fdsl`, `Simd.fdsl`, `Crypto.fdsl` (CRC32/MD5/SHA-1/SHA-256/SHA-512).
+- [ ] **Onda 7B (`69` símbolos)**: `Compress.fdsl` (49) e `Archive.fdsl` (20 — TAR/ZIP).
+- [ ] **Onda 7C (`92` símbolos)**: `Net.fdsl` (27), `Db.fdsl` (44), `Dsl.fdsl` (21).
+- [ ] **Onda 7D (`53` símbolos)**: `Thread.fdsl` (24), `Channel.fdsl` (10), `Gfx.fdsl` (19 — framebuffer RGBA + Win32 GDI real).
+- [ ] Validar **533/533 símbolos ABI** via `python scripts/verify_abi_symbols.py lib/libfluxrt_flux.a`.
+
+---
+
+### Fase 8 — `fluxvm` v2 e Serviços Windows/Linux 100% em TheFlux
+
+- [ ] `src/tools/fluxvm/FvmEngine.fdsl`: loader zero-copy `FLXB` v2 + loop registrador + `DIV_I` Euclidiano + todos os casts.
+- [ ] `src/tools/fluxvm/FvmCache.fdsl` & `FvmIpc.fdsl`: cache LRU + protocolo `FVMI` v2.
+- [ ] `src/tools/fluxvm/FvmServiceWin.fdsl`, `FvmServiceLinux.fdsl` & `fluxvm.flux`: Windows SCM + Named Pipe, Linux `systemd` (root/`--user`) + UDS, auto-detecção de serviço + `--local`.
+- [ ] Compilar `bin/fluxvm.exe` e `distrib/<arch>/bin/fluxvm` diretamente com `fluxc --target llvm`.
+
+---
+
+### Fase 9 — Cutover Multi-Arquitetura (`x86_64`, `aarch64`, `riscv64`), Fixpoint e Deprecação
+
+- [ ] Atualizar `scripts/build_runtime.bat` e `scripts/build_runtime.sh` para compilar `runtime_flux/` em `libfluxrt.a` (com flag de emergência `--seed-rust`).
+- [ ] Certificar fixpoint determinístico (`SHA-256(stage2.ll) == SHA-256(stage3.ll)`) com 0 bytes de divergência linkando contra `libfluxrt.a` 100% TheFlux.
+- [ ] Cross-compilar e validar pacotes finais (`x86_64` Windows/Linux, `aarch64` Linux + QEMU, `riscv64` Linux + QEMU).
+- [ ] Arquivar `runtime/crates/` em `Deprecated/runtime_rust/` após 100% de aprovação nas suítes `CA`, `NR` e `SA`.
+- [ ] Atualizar `docs/pt_BR/TheFlux.ebnf`, `docs/en/TheFlux.ebnf` e Release Notes.
+
+---
+
+## 5. Checklist de Verificação por Marco
+
+1. **IR Freestanding**: `python scripts/verify_freestanding_ir.py <arquivo.ll>` (`0` refs `@flux_*` externas e `0` `@main`).
+2. **Paridade ABI**: `python scripts/verify_abi_symbols.py lib/libfluxrt_flux.a` (`533/533` símbolos via `llvm-nm`).
+3. **Suite ABI, Zero-Simulação & Poliglota**: testes de memória real (`LowLevelStdLib`), `i128`, `cpuid`/`xgetbv`, `repr(C)`, DXGI/NVML e blocos `extern`/`foreign`/`inline` (incluindo `POLY001` para toolchains ausentes).
+4. **Validação Manual de Release**: `bootstrap.bat`/`bootstrap.py` (`stage2.ll == stage3.ll`) e `examples/01_compliance_all.py` (`--ca`, `--nr`, `--sa`).

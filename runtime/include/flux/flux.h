@@ -14,6 +14,7 @@
 #include "tensor.h"
 #include "io.h"
 #include "sys.h"
+#include "hw.h"
 #include "intrinsics.h"
 
 #ifdef __cplusplus

@@ -24,10 +24,19 @@ program (Main) {
                   print("  --no-wasm-names             Omit WebAssembly 1.0/2.0/3.0 custom 'name' debug section")
                   print("  --inspect                   Inspect generated WebAssembly 1.0/2.0/3.0 module sections & capabilities")
                   print("  -o, --output <path>         Output destination")
+                  print("  --opt <0|1|2|3>             LLVM/Clang optimization level (default: 2 portable, 3 native)")
+                  print("  --cpu-profile <mode>        Target CPU profile: portable (dist) or native (host max)")
+                  print("  --march <arch>              Override target -march=<arch> for Clang")
+                  print("  --mtune <cpu>               Override target -mtune=<cpu> for Clang")
+                  print("  --arch <arch>               Target architecture (x86_64, aarch64, riscv64)")
+                  print("  --target-triple <triple>    Explicit LLVM target triple")
                   print("  --emit-ast                  Dump AST JSON")
                   print("  --emit-fmir                 Dump FMIR IR")
                   print("  --emit-llvm                 Emit LLVM IR (.ll)")
+                  print("  --emit-vm-json              Also emit debug JSON (.fvmbc.json) alongside binary FLXB v2 (.fvmbc)")
                   print("  --emit-wat                  Emit WebAssembly Text (.wat)")
+                  print("  --run                       Execute compiled target after build (default for compiled targets is --no-run)")
+                  print("  --no-run                    Only compile/emit target without running (default when --target != in)")
                   print("  --explain <code>            Explain diagnostic code")
             }
             _ ==> {
@@ -38,14 +47,23 @@ program (Main) {
                   mut as string: output_path = "out"
                   mut as string: wasm_version = "1.0"
                   mut as string: was_profile = "auto"
+                  mut as string: opt_level = ""
+                  mut as string: cpu_profile = "portable"
+                  mut as string: march_override = ""
+                  mut as string: mtune_override = ""
+                  mut as string: target_arch = ""
+                  mut as string: target_triple = ""
                   mut as bool: flag_mvp_single = false
                   mut as bool: flag_emit_names = true
                   mut as bool: flag_inspect = false
                   mut as bool: flag_version = false
                   mut as bool: flag_no_run = false
+                  mut as bool: flag_run_explicit = false
+                  mut as bool: flag_no_run_explicit = false
                   mut as bool: flag_emit_ast = false
                   mut as bool: flag_emit_fmir = false
                   mut as bool: flag_emit_llvm = false
+                  mut as bool: flag_emit_vm_json = false
                   mut as bool: flag_emit_wat = false
                   mut as string: explain_code = ""
 
@@ -105,11 +123,61 @@ program (Main) {
                                           arg == "--emit-llvm" ==> {
                                                 flag_emit_llvm = true
                                           }
+                                          arg == "--emit-vm-json" or arg == "--emit-vm-debug" ==> {
+                                                flag_emit_vm_json = true
+                                          }
                                           arg == "--emit-wat" ==> {
                                                 flag_emit_wat = true
                                           }
+                                          arg == "--run" ==> {
+                                                flag_run_explicit = true
+                                                flag_no_run = false
+                                          }
                                           arg == "--no-run" ==> {
+                                                flag_no_run_explicit = true
                                                 flag_no_run = true
+                                          }
+                                          arg == "--opt" ==> {
+                                                i = i + 1
+                                                route {
+                                                      i <= n_args ==> { opt_level = "" + args[i] }
+                                                      _ ==> {}
+                                                }
+                                          }
+                                          arg == "--cpu-profile" ==> {
+                                                i = i + 1
+                                                route {
+                                                      i <= n_args ==> { cpu_profile = "" + args[i] }
+                                                      _ ==> {}
+                                                }
+                                          }
+                                          arg == "--march" ==> {
+                                                i = i + 1
+                                                route {
+                                                      i <= n_args ==> { march_override = "" + args[i] }
+                                                      _ ==> {}
+                                                }
+                                          }
+                                          arg == "--mtune" ==> {
+                                                i = i + 1
+                                                route {
+                                                      i <= n_args ==> { mtune_override = "" + args[i] }
+                                                      _ ==> {}
+                                                }
+                                          }
+                                          arg == "--arch" ==> {
+                                                i = i + 1
+                                                route {
+                                                      i <= n_args ==> { target_arch = "" + args[i] }
+                                                      _ ==> {}
+                                                }
+                                          }
+                                          arg == "--target-triple" ==> {
+                                                i = i + 1
+                                                route {
+                                                      i <= n_args ==> { target_triple = "" + args[i] }
+                                                      _ ==> {}
+                                                }
                                           }
                                           arg == "--explain" ==> {
                                                 i = i + 1
@@ -533,6 +601,48 @@ program (Main) {
                                                             _ ==> {}
                                                       }
 
+                                                      #L Configura target triple para LlvmBackend
+                                                      mut as string: eff_arch = target_arch
+                                                      route {
+                                                            eff_arch == "" ==> { eff_arch = stdOsArch() }
+                                                            _ ==> {}
+                                                      }
+                                                      route { eff_arch == "arm64" ==> { eff_arch = "aarch64" } _ ==> {} }
+
+                                                      mut as string: eff_triple = target_triple
+                                                      mut as string: host_plat = stdOsPlatform()
+                                                      route {
+                                                            eff_triple == "" ==> {
+                                                                  route {
+                                                                        target_arch != "" and eff_arch == "aarch64" ==> { eff_triple = "aarch64-unknown-linux-gnu" }
+                                                                        target_arch != "" and eff_arch == "riscv64" ==> { eff_triple = "riscv64-unknown-linux-gnu" }
+                                                                        target_arch != "" and eff_arch == "x86_64" and host_plat == "linux" ==> { eff_triple = "x86_64-unknown-linux-gnu" }
+                                                                        target_arch != "" and eff_arch == "x86_64" ==> { eff_triple = "x86_64-pc-windows-msvc" }
+                                                                        host_plat == "windows" and eff_arch == "aarch64" ==> { eff_triple = "aarch64-pc-windows-msvc" }
+                                                                        host_plat == "windows" ==> { eff_triple = "x86_64-pc-windows-msvc" }
+                                                                        host_plat == "linux" and eff_arch == "aarch64" ==> { eff_triple = "aarch64-unknown-linux-gnu" }
+                                                                        host_plat == "linux" and eff_arch == "riscv64" ==> { eff_triple = "riscv64-unknown-linux-gnu" }
+                                                                        host_plat == "linux" ==> { eff_triple = "x86_64-unknown-linux-gnu" }
+                                                                        host_plat == "darwin" and eff_arch == "aarch64" ==> { eff_triple = "arm64-apple-darwin" }
+                                                                        host_plat == "darwin" ==> { eff_triple = "x86_64-apple-darwin" }
+                                                                        _ ==> { eff_triple = "x86_64-pc-windows-msvc" }
+                                                                  }
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                      stdOsSetEnv("FLUX_TARGET_TRIPLE", eff_triple)
+
+                                                      #L Regra padrao: --target in executa sem gerar executavel; alvos compilados usam --no-run por padrao (a menos que --run seja passado)
+                                                      route {
+                                                            not flag_run_explicit and not flag_no_run_explicit ==> {
+                                                                  route {
+                                                                        target == "in" ==> { flag_no_run = false }
+                                                                        _ ==> { flag_no_run = true }
+                                                                  }
+                                                            }
+                                                            _ ==> {}
+                                                      }
+
                                                       #L 4. Compilacao / Execucao no Backend Solicitado
                                                       mut as map: options = map{}
                                                       options["output"] = output_path
@@ -543,6 +653,7 @@ program (Main) {
                                                       options["profile"] = was_profile
                                                       options["mvp_single_result"] = flag_mvp_single
                                                       options["emit_names"] = flag_emit_names
+                                                      options["emit_vm_json"] = flag_emit_vm_json
                                                       options["emit_wat"] = flag_emit_wat
                                                       options["inspect"] = flag_inspect
 
@@ -572,12 +683,63 @@ program (Main) {
                                                       #L Pos-processamento de execucao nativa por alvo
                                                       route {
                                                             target == "llvm" or target == "lv" ==> {
-                                                                  mut as string: clang_cmd = "clang -O2 -Wno-deprecated-declarations -Wno-override-module -o \"" + output_path + ".exe\" \"" + output_path + ".ll\" -Llib -lfluxrt -ladvapi32 -lws2_32 -lkernel32"
+                                                                  mut as string: eff_opt = "2"
+                                                                  route {
+                                                                        opt_level != "" ==> { eff_opt = opt_level }
+                                                                        cpu_profile == "native" or cpu_profile == "host" or cpu_profile == "max" ==> { eff_opt = "3" }
+                                                                        _ ==> {}
+                                                                  }
+                                                                  mut as string: cpu_flags = ""
+                                                                  route {
+                                                                        march_override != "" ==> { cpu_flags = cpu_flags + " -march=" + march_override }
+                                                                        cpu_profile == "native" or cpu_profile == "host" or cpu_profile == "max" ==> {
+                                                                              cpu_flags = cpu_flags + " -march=native -mtune=native"
+                                                                        }
+                                                                        _ ==> {}
+                                                                  }
+                                                                  route {
+                                                                        mtune_override != "" ==> { cpu_flags = cpu_flags + " -mtune=" + mtune_override }
+                                                                        _ ==> {}
+                                                                  }
+                                                                  mut as string: dist_arch = eff_arch
+                                                                  mut as string: arch_lib_dir = "distrib/" + dist_arch + "/lib"
+                                                                  route {
+                                                                        not stdIoDirExists(arch_lib_dir) and dist_arch == "x86_64" and host_plat == "linux" and stdIoDirExists("distrib/x86_64/linux/lib") ==> {
+                                                                              arch_lib_dir = "distrib/x86_64/linux/lib"
+                                                                        }
+                                                                        _ ==> {}
+                                                                  }
+                                                                  route {
+                                                                        not stdIoDirExists(arch_lib_dir) and stdIoDirExists("lib") ==> { arch_lib_dir = "lib" }
+                                                                        _ ==> {}
+                                                                  }
+                                                                  route {
+                                                                        not stdIoDirExists(arch_lib_dir) ==> {
+                                                                              mut as string: fh_lib = stdOsGetEnv("FLUX_HOME")
+                                                                              route {
+                                                                                    fh_lib != "" and stdIoDirExists(fh_lib + "/lib") ==> { arch_lib_dir = fh_lib + "/lib" }
+                                                                                    _ ==> {}
+                                                                              }
+                                                                        }
+                                                                        _ ==> {}
+                                                                  }
+                                                                  mut as bool: is_win_target = (eff_triple == "x86_64-pc-windows-msvc" or eff_triple == "aarch64-pc-windows-msvc")
+                                                                  mut as string: clang_cmd = ""
+                                                                  mut as string: out_bin = output_path
+                                                                  route {
+                                                                        is_win_target ==> {
+                                                                              out_bin = output_path + ".exe"
+                                                                              clang_cmd = "clang -O" + eff_opt + cpu_flags + " -Wno-deprecated-declarations -Wno-override-module -o \"" + out_bin + "\" \"" + output_path + ".ll\" -L\"" + arch_lib_dir + "\" -lfluxrt -ladvapi32 -lws2_32 -lkernel32 -lntdll -luserenv -ldbghelp -luser32 -lgdi32"
+                                                                        }
+                                                                        _ ==> {
+                                                                              clang_cmd = "clang --target=" + eff_triple + " -O" + eff_opt + cpu_flags + " -Wno-deprecated-declarations -Wno-override-module -o \"" + out_bin + "\" \"" + output_path + ".ll\" -L\"" + arch_lib_dir + "\" -lfluxrt -lm -lpthread -ldl"
+                                                                        }
+                                                                  }
                                                                   mut as int64: cl_rc = stdOsExec(clang_cmd)
                                                                   route {
                                                                         cl_rc != 0 ==> { stdOsExit(cl_rc) }
                                                                         not flag_no_run ==> {
-                                                                              mut as int64: r_rc = stdOsExec("\"" + output_path + ".exe\"" + arg_suffix)
+                                                                              mut as int64: r_rc = stdOsExec("\"" + out_bin + "\"" + arg_suffix)
                                                                               stdOsExit(r_rc)
                                                                         }
                                                                         _ ==> {}

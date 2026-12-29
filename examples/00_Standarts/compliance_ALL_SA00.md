@@ -1,6 +1,6 @@
 ﻿# 📊 Tabela Unificada de Conformidade Interna TheFlux (`compliance_all.py`)
 
-> **Status**: Concluído (1741/1741 arquivos) | **Atualizado em**: `2026-12-26 20:17:22` (início `2026-12-26 18:50:40`)
+> **Status**: Concluído (1741/1741 arquivos) | **Atualizado em**: `2026-12-28 14:06:35` (início `2026-12-28 13:30:38`)
 > **Suítes**: `examples/ScientificAlgorithms/` (13 categorias algorítmicas)
 > **Compilador**: `D:\Projetos\TheFlux\bin\fluxc.exe` | **Toolchain Wasm Interna**: `D:\Projetos\TheFlux\bin\fluxwas.exe`
 > **Colunas**: `in` (referência AST) | `vm+vmr` (1º bytecode `.fvmbc`, 2º execução VM) | `llvm` (nativo `.exe`) | `wat/was 1.0`, `2.0`, `3.0` (1º `flux->wat` + `fluxwas wat2was` == `flux->was` direto; 2º execução `fluxwas run` == `in`) | `result` (`✅` se 10/10 verdes)

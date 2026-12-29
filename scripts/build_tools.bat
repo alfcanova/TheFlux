@@ -35,7 +35,15 @@ for %%f in (src\tools\*.flux) do (
 :: 3. Compilacao de ferramentas organizadas em subpastas src\tools\<nome>\
 for /d %%d in (src\tools\*) do (
     set "TOOL_NAME=%%~nxd"
-    if exist "%%d\!TOOL_NAME!.flux" (
+    if /i "!TOOL_NAME!"=="fluxvm" (
+        echo     [*] Compilando FVM v2 Nativo Rust -^> bin\fluxvm.exe...
+        del /q /f "bin\fluxvm.exe" 2>nul
+        cargo build --manifest-path runtime\Cargo.toml --release -p fluxvm --target x86_64-pc-windows-msvc
+        if errorlevel 1 goto fail
+        copy /Y "runtime\target\x86_64-pc-windows-msvc\release\fluxvm.exe" "bin\fluxvm.exe" >nul
+        if errorlevel 1 goto fail
+        set /a TOTAL_TOOLS+=1
+    ) else if exist "%%d\!TOOL_NAME!.flux" (
         call :compile_tool "%%d\!TOOL_NAME!.flux" "!TOOL_NAME!"
         if errorlevel 1 goto fail
     ) else if exist "%%d\main.flux" (
@@ -72,7 +80,7 @@ if errorlevel 1 (
 )
 if exist "scripts\patch_tool_ll.py" (
     python scripts\patch_tool_ll.py "bin\%OUT_NAME%.ll"
-    clang -O2 -Wno-deprecated-declarations -Wno-override-module -o "bin\%OUT_NAME%.exe" "bin\%OUT_NAME%.ll" -Llib -lfluxrt -ladvapi32 -lws2_32 -lkernel32
+    clang -O2 -Wno-deprecated-declarations -Wno-override-module -o "bin\%OUT_NAME%.exe" "bin\%OUT_NAME%.ll" -Llib -lfluxrt -ladvapi32 -lws2_32 -lkernel32 -lntdll -luserenv -ldbghelp -luser32 -lgdi32
 )
 if not exist "bin\%OUT_NAME%.exe" (
     echo [ERRO] Binario bin\%OUT_NAME%.exe nao foi gerado.

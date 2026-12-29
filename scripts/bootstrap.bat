@@ -41,7 +41,7 @@ if not exist "lib" mkdir "lib"
 if not exist "bin\fluxc.exe" (
     if exist "build\intermediates\stage1.ll" (
         echo [+] [Boot-0.5] Linkando bin\fluxc.exe a partir de stage1.ll...
-        clang -O2 -Wno-deprecated-declarations -Wno-override-module -o bin\fluxc.exe build\intermediates\stage1.ll -Llib -lfluxrt -ladvapi32 -lws2_32 -lkernel32
+        clang -O2 -Wno-deprecated-declarations -Wno-override-module -o bin\fluxc.exe build\intermediates\stage1.ll -Llib -lfluxrt -ladvapi32 -lws2_32 -lkernel32 -lntdll -luserenv -ldbghelp -luser32 -lgdi32
         if errorlevel 1 goto fail
     ) else (
         echo [ERRO] bin\fluxc.exe ou build\intermediates\stage1.ll nao encontrados.
@@ -199,27 +199,16 @@ if errorlevel 1 goto boot3_fail
 del /q /f build\intermediates\boot3_selftest.flux build\intermediates\boot3_out.txt 2>nul
 echo [OK] Portao Boot-3 Aprovado: Recursao universal e Short Circuit verificados em Stage 2!
 
-:: 6. Compilacao do FluxVM Self-Hosted (src\tools\fluxvm\fluxvm.flux)
-echo [+] Compilando bin/fluxvm.exe Self-Hosted via bin/fluxc.exe...
-del /q /f bin\fluxvm.exe bin\fluxvm.ll 2>nul
-bin\fluxc.exe --no-run --target llvm -o bin\fluxvm src\tools\fluxvm\fluxvm.flux
-if errorlevel 1 (
-    echo [ERRO] Falha ao compilar bin/fluxvm.exe.
-    exit /b 1
-)
-del /q /f bin\fluxvm.ll 2>nul
-echo [OK] bin/fluxvm.exe Self-Hosted operacional.
-if exist "bin\fluxvm.exe" copy /y "bin\fluxvm.exe" "build\lkg\last-good\fluxvm.exe" >nul 2>&1
-
-:: 7. Compilacao de Ferramentas Nativas (src\tools\*)
+:: 6. Compilacao de Ferramentas Nativas (src\tools\*, incluindo bin\fluxvm.exe FVM v2)
 echo [+] [Boot-4] Compilando Ferramentas Nativas (scripts\build_tools.bat)...
 call scripts\build_tools.bat
 if errorlevel 1 (
     echo [ERRO] Falha ao compilar ferramentas nativas.
     exit /b 1
 )
+if exist "bin\fluxvm.exe" copy /y "bin\fluxvm.exe" "build\lkg\last-good\fluxvm.exe" >nul 2>&1
 
-:: 8. Compilacao de Drivers e Suites (scripts\build_drivers.bat)
+:: 7. Compilacao de Drivers e Suites (scripts\build_drivers.bat)
 echo [+] [Boot-5] Compilando Drivers e Suites (scripts\build_drivers.bat)...
 call scripts\build_drivers.bat
 if errorlevel 1 (
