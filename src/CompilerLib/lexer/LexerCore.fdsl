@@ -7,6 +7,7 @@ contract (LexerCoreContract) {
       op lexerTokenize (as string: source) as list of data
       op lexerEmitJson (as list of data: tokens) as string
       op lexerIsLineContinuationOp (as string: tok_type, as string: tok_val) as bool
+      op scanRawBraceBlock (as string: source, as int64: pos, as int64: len, as int64: start_line, as int64: start_col, as string: lang) as map
 }
 
 agent (CompilerLib) impl LexerCoreContract {
@@ -42,6 +43,10 @@ agent (CompilerLib) impl LexerCoreContract {
             mut as int64: pb_depth = 0
             mut as string: last_sig_type = ""
             mut as string: last_sig_val = ""
+            mut as int64: raw_block_state = 0
+            mut as string: raw_block_lang = ""
+            mut as int64: inline_pdepth = 0
+            mut as bool: inline_saw_paren = false
 
             infinite {
                   route {
@@ -100,6 +105,25 @@ agent (CompilerLib) impl LexerCoreContract {
                                           last_sig_type = "" + sres["type"]
                                           last_sig_val = "" + sres["val"]
                                           tokens = stdListPushBack(tokens, tokenNew(last_sig_type, last_sig_val, line, col))
+                                          route {
+                                                raw_block_state == 1 ==> {
+                                                      raw_block_lang = last_sig_val
+                                                      raw_block_state = 10
+                                                }
+                                                raw_block_state == 2 ==> {
+                                                      raw_block_lang = last_sig_val
+                                                      route {
+                                                            raw_block_lang == "asm" ==> { raw_block_state = 0 }
+                                                            _ ==> {
+                                                                  raw_block_state = 3
+                                                                  inline_pdepth = 0
+                                                                  inline_saw_paren = false
+                                                            }
+                                                      }
+                                                }
+                                                raw_block_state == 3 ==> {}
+                                                _ ==> { raw_block_state = 0 }
+                                          }
                                           col = col + (sres["pos"] - pos)
                                           pos = sres["pos"]
                                     }
@@ -167,8 +191,27 @@ agent (CompilerLib) impl LexerCoreContract {
                                           last_sig_type = "" + ires["type"]
                                           last_sig_val = "" + ires["val"]
                                           tokens = stdListPushBack(tokens, tokenNew(last_sig_type, last_sig_val, line, col))
+                                          route {
+                                                last_sig_val == "foreign" ==> { raw_block_state = 1 }
+                                                last_sig_val == "inline" ==> { raw_block_state = 2 }
+                                                raw_block_state == 3 ==> {}
+                                                _ ==> { raw_block_state = 0 }
+                                          }
                                           col = col + (ires["pos"] - pos)
                                           pos = ires["pos"]
+                                    }
+                                    ch == "{" and (raw_block_state == 10 or (raw_block_state == 3 and inline_saw_paren and inline_pdepth == 0)) ==> {
+                                          mut as map: rbres = scanRawBraceBlock(source, pos, len, line, col, raw_block_lang)
+                                          last_sig_type = "RAW_BLOCK"
+                                          last_sig_val = "" + rbres["val"]
+                                          tokens = stdListPushBack(tokens, tokenNew("RAW_BLOCK", last_sig_val, line, col))
+                                          pos = rbres["pos"]
+                                          line = rbres["line"]
+                                          col = rbres["col"]
+                                          raw_block_state = 0
+                                          raw_block_lang = ""
+                                          inline_pdepth = 0
+                                          inline_saw_paren = false
                                     }
                                     _ ==> {
                                           mut as map: ores = scanOperator(source, pos, len)
@@ -179,18 +222,43 @@ agent (CompilerLib) impl LexerCoreContract {
                                                             op_val == "(" or op_val == "[" ==> {
                                                                   pb_depth = pb_depth + 1
                                                                   tracker = indentBracketOpen(tracker)
+                                                                  route {
+                                                                        raw_block_state == 3 and op_val == "(" ==> {
+                                                                              inline_pdepth = inline_pdepth + 1
+                                                                              inline_saw_paren = true
+                                                                        }
+                                                                        _ ==> {}
+                                                                  }
                                                             }
                                                             op_val == ")" or op_val == "]" ==> {
                                                                   route { pb_depth > 0 ==> { pb_depth = pb_depth - 1 } _ ==> {} }
                                                                   tracker = indentBracketClose(tracker)
+                                                                  route {
+                                                                        raw_block_state == 3 and op_val == ")" and inline_pdepth > 0 ==> {
+                                                                              inline_pdepth = inline_pdepth - 1
+                                                                        }
+                                                                        _ ==> {}
+                                                                  }
                                                             }
                                                             op_val == "{" ==> {
                                                                   tracker = indentBracketOpen(tracker)
+                                                                  raw_block_state = 0
                                                             }
                                                             op_val == "}" ==> {
                                                                   tracker = indentBracketClose(tracker)
+                                                                  raw_block_state = 0
                                                             }
-                                                            _ ==> {}
+                                                            _ ==> {
+                                                                  route {
+                                                                        raw_block_state == 1 or raw_block_state == 2 or raw_block_state == 10 ==> {
+                                                                              raw_block_state = 0
+                                                                        }
+                                                                        raw_block_state == 3 and op_val == ";" and inline_pdepth == 0 ==> {
+                                                                              raw_block_state = 0
+                                                                        }
+                                                                        _ ==> {}
+                                                                  }
+                                                            }
                                                       }
                                                       last_sig_type = "OP"
                                                       last_sig_val = op_val
@@ -212,6 +280,186 @@ agent (CompilerLib) impl LexerCoreContract {
 
             tokens = stdListPushBack(tokens, tokenNew("EOF", "", line, col))
             emit(nice, tokens, "ok")
+      }
+
+      op scanRawBraceBlock (as string: source, as int64: pos, as int64: len, as int64: start_line, as int64: start_col, as string: lang) as map ==> {
+            mut as int64: start_p = pos + 1
+            mut as int64: p = start_p
+            mut as int64: depth = 1
+            mut as int64: l = start_line
+            mut as int64: c = start_col + 1
+            mut as bool: in_dq = false
+            mut as bool: in_sq = false
+            mut as bool: in_lc = false
+            mut as bool: in_bc = false
+            mut as int64: end_p = start_p - 1
+
+            infinite {
+                  route {
+                        p > len or depth <= 0 ==> { break }
+                        _ ==> {
+                              mut as string: ch = source[p]
+                              mut as string: nx = ""
+                              route {
+                                    p < len ==> { nx = source[p + 1] }
+                                    _ ==> {}
+                              }
+                              route {
+                                    ch == "\n" ==> {
+                                          in_lc = false
+                                          in_dq = false
+                                          in_sq = false
+                                          l = l + 1
+                                          c = 1
+                                          p = p + 1
+                                    }
+                                    in_lc ==> {
+                                          p = p + 1
+                                          c = c + 1
+                                    }
+                                    in_bc ==> {
+                                          route {
+                                                ch == "*" and nx == "/" ==> {
+                                                      in_bc = false
+                                                      p = p + 2
+                                                      c = c + 2
+                                                }
+                                                _ ==> {
+                                                      p = p + 1
+                                                      c = c + 1
+                                                }
+                                          }
+                                    }
+                                    in_dq ==> {
+                                          route {
+                                                ch == "\\" and p < len ==> {
+                                                      p = p + 2
+                                                      c = c + 2
+                                                }
+                                                ch == "\"" ==> {
+                                                      in_dq = false
+                                                      p = p + 1
+                                                      c = c + 1
+                                                }
+                                                _ ==> {
+                                                      p = p + 1
+                                                      c = c + 1
+                                                }
+                                          }
+                                    }
+                                    in_sq ==> {
+                                          route {
+                                                ch == "\\" and p < len ==> {
+                                                      p = p + 2
+                                                      c = c + 2
+                                                }
+                                                ch == "'" ==> {
+                                                      in_sq = false
+                                                      p = p + 1
+                                                      c = c + 1
+                                                }
+                                                _ ==> {
+                                                      p = p + 1
+                                                      c = c + 1
+                                                }
+                                          }
+                                    }
+                                    _ ==> {
+                                          route {
+                                                ch == "/" and nx == "/" ==> {
+                                                      in_lc = true
+                                                      p = p + 2
+                                                      c = c + 2
+                                                }
+                                                ch == "/" and nx == "*" ==> {
+                                                      in_bc = true
+                                                      p = p + 2
+                                                      c = c + 2
+                                                }
+                                                ch == ";" and lang == "asm" ==> {
+                                                      in_lc = true
+                                                      p = p + 1
+                                                      c = c + 1
+                                                }
+                                                ch == "\"" ==> {
+                                                      in_dq = true
+                                                      p = p + 1
+                                                      c = c + 1
+                                                }
+                                                ch == "'" ==> {
+                                                      mut as bool: is_char_q = true
+                                                      route {
+                                                            lang == "rust" ==> {
+                                                                  #L Evita confundir lifetime 'a em Rust com char literal
+                                                                  is_char_q = false
+                                                                  mut as int64: qp = p + 1
+                                                                  mut as int64: qlim = p + 12
+                                                                  route { qlim > len ==> { qlim = len } _ ==> {} }
+                                                                  infinite {
+                                                                        route {
+                                                                              qp > qlim ==> { break }
+                                                                              _ ==> {
+                                                                                    mut as string: qc = source[qp]
+                                                                                    route {
+                                                                                          qc == "\n" or qc == " " or qc == ";" or qc == "," or qc == ")" or qc == ">" ==> { break }
+                                                                                          qc == "'" ==> {
+                                                                                                is_char_q = true
+                                                                                                break
+                                                                                          }
+                                                                                          _ ==> {}
+                                                                                    }
+                                                                                    qp = qp + 1
+                                                                              }
+                                                                        }
+                                                                  }
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                      route {
+                                                            is_char_q ==> { in_sq = true }
+                                                            _ ==> {}
+                                                      }
+                                                      p = p + 1
+                                                      c = c + 1
+                                                }
+                                                ch == "{" ==> {
+                                                      depth = depth + 1
+                                                      p = p + 1
+                                                      c = c + 1
+                                                }
+                                                ch == "}" ==> {
+                                                      depth = depth - 1
+                                                      route {
+                                                            depth == 0 ==> {
+                                                                  end_p = p - 1
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                      p = p + 1
+                                                      c = c + 1
+                                                }
+                                                _ ==> {
+                                                      p = p + 1
+                                                      c = c + 1
+                                                }
+                                          }
+                                    }
+                              }
+                        }
+                  }
+            }
+
+            mut as string: body = ""
+            route {
+                  end_p >= start_p ==> { body = source[start_p..end_p] }
+                  _ ==> {}
+            }
+            mut as map: out = map{}
+            out["val"] = body
+            out["pos"] = p
+            out["line"] = l
+            out["col"] = c
+            emit(nice, out, "ok")
       }
 
       op lexerEmitJson (as list of data: tokens) as string ==> {

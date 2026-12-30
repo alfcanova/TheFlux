@@ -1,9 +1,9 @@
 ﻿# 📊 Tabela Unificada de Conformidade Interna TheFlux (`compliance_all.py`)
 
-> **Status**: Concluído (1741/1741 arquivos) | **Atualizado em**: `2026-12-28 21:56:37` (início `2026-12-28 20:17:55`)
+> **Status**: Concluído (1741/1741 arquivos) | **Atualizado em**: `2026-12-30 16:20:56` (início `2026-12-30 14:34:25`)
 > **Suítes**: `examples/ScientificAlgorithms/` (13 categorias algorítmicas)
 > **Compilador**: `D:\Projetos\TheFlux\bin\fluxc.exe` | **Toolchain Wasm Interna**: `D:\Projetos\TheFlux\bin\fluxwas.exe`
-> **Colunas**: `in` (referência AST) | `vm+vmr` (1º bytecode `.fvmbc`, 2º execução VM) | `llvm` (nativo `.exe`) | `wat/was 1.0`, `2.0`, `3.0` (1º `flux->wat` + `fluxwas wat2was` == `flux->was` direto; 2º execução `fluxwas run` == `in`) | `result` (`✅` se 10/10 verdes)
+> **Colunas**: `in` (referência AST) | `vm+vmr` (1º bytecode `.fvmbc`, 2º execução VM) | `llvm` (nativo `.exe`) | `wat/was 1.0`, `2.0`, `3.0` (1º `flux->wat` + `fluxwas wat2was` == `flux->was` direto; 2º execução `fluxwas run` == `in`) | `result` (`✅` se habilitados verdes, `🟦` se não habilitado)
 
 ## 📦 Suíte SA: Scientific Algorithms (1741/1741)
 
@@ -1817,17 +1817,17 @@
 
 #### Resumo por Coluna da Tabela
 
-| Coluna | Aprovados | Total | Taxa | Status |
-| :--- | ---: | ---: | ---: | :---: |
-| `in` | 1741 | 1741 | 100.00% | ✅ |
-| `vm+vmr` | 1741 | 1741 | 100.00% | ✅ |
-| `llvm` | 1741 | 1741 | 100.00% | ✅ |
-| `wat/was 1.0` | 1741 | 1741 | 100.00% | ✅ |
-| `wat/was 2.0` | 1741 | 1741 | 100.00% | ✅ |
-| `wat/was 3.0` | 1741 | 1741 | 100.00% | ✅ |
-| `result` | 1741 | 1741 | 100.00% | ✅ |
+| Coluna | Verdes (OK+🟦) | Aprovados | Reprovados | Não Hab. | Total | Taxa | Status |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
+| `in` | 1741 | 1741 |    0 |    0 | 1741 | 100.00% | ✅ |
+| `vm+vmr` | 1741 | 1741 |    0 |    0 | 1741 | 100.00% | ✅ |
+| `llvm` | 1741 | 1741 |    0 |    0 | 1741 | 100.00% | ✅ |
+| `wat/was 1.0` | 1741 | 1741 |    0 |    0 | 1741 | 100.00% | ✅ |
+| `wat/was 2.0` | 1741 | 1741 |    0 |    0 | 1741 | 100.00% | ✅ |
+| `wat/was 3.0` | 1741 | 1741 |    0 |    0 | 1741 | 100.00% | ✅ |
+| `result` | 1741 | 1741 |    0 |    0 | 1741 | 100.00% | ✅ |
 
-#### Distribuição das Colunas Duplas (`✅✅` / `✅❌` / `❌✅` / `❌❌`)
+#### Distribuição das Colunas Duplas
 
 | Coluna Dupla | `✅✅` | `✅❌` | `❌✅` | `❌❌` |
 | :--- | ---: | ---: | ---: | ---: |
@@ -1850,6 +1850,10 @@
 - **WAT/WAS 3.0 [2º ícone: execução VM 3.0 vs in]**: ✅ `1741/1741` (100.00%)
 - **TOTAL DE SUB-CHECKS**: ✅ `17410/17410` (100.00%)
 
+#### 🟦 Não Habilitados / Não Aplicáveis
+
+Nenhuma verificação marcada como não habilitada nesta execução.
+
 ## 📊 Relatório de Regressão vs Baseline Fixa
 
 - **Baseline de referência (fixa):** `examples/00_Standarts/compliance_ALL_SA00.md`
@@ -1865,7 +1869,7 @@
 | `wat/was 3.0` | 1741/1741 | 1741/1741 | = |
 | `result` | 1741/1741 | 1741/1741 | = |
 
-### ❌ Regressões Detectadas (✅ → ❌): 0
+### ❌ Regressões Detectadas (✅/🟦 → ❌): 0
 
 Nenhuma regressão detectada em relação à baseline `examples/00_Standarts/compliance_ALL_SA00.md`.
 

@@ -1,7 +1,7 @@
-# 📚 `GfxStdLib` — Primitivas Gráficas 2D/3D, Shaders, Câmeras e Transformações
+# 📚 `GfxStdLib` — Primitivas Gráficas 2D/3D, Câmeras, Transformações e Input Nativo
 
 > **Pilar Arquitetural**: Pilar 4 (Sistema, I/O & Rede)  
-> **Status**: ✅ Homologado com 100% de Paridade nos 6 Backends (`in`, `vm`, `vmr`, `llvm`, `wat`, `wasm`)  
+> **Status**: ✅ Homologado na v1.2.0 (`in`, FVM v2 `vm`/`vmr`, `llvm`, `wat`/`was` 1.0/2.0/3.0)  
 > **Arquivo Mestre**: `stdlib/GfxStdLib/GfxStdLib.fdsl`  
 > **Modo de Importação**: `use GfxStdLib` ou `use GfxStdLib::<Modulo>::<operacao>`
 
@@ -11,18 +11,18 @@
 
 A biblioteca padrão **`GfxStdLib`** integra o ecossistema oficial da linguagem TheFlux, fornecendo suporte de nível de sistema e algoritmos nativos certificados.
 
-Framework matemático e de renderização para computação gráfica: vetores e matrizes de projeção (Perspective/Orthographic), modelos de iluminação (Phong/Blinn), câmeras orbitais e FPS, malhas poligonais e detecção de colisões (AABB e esferas).
+Framework matemático e de renderização para computação gráfica: projeções (Perspective/Orthographic), iluminação (Phong/Blinn), câmeras orbitais e FPS, malhas poligonais, colisões (AABB e esferas) e vinculação de entrada nativa (`gfxBindNativeInput` / `gfxSyncNativeInput`) integrada ao SO.
 
 ### 1.1 Características e Princípios de Design
 - **Compilação e Fusão Estática**: Todos os módulos de domínio são fundidos no agente unificado `GfxStdLib` em tempo de compilação, sem sobrecarga (*overhead*) de despacho indireto.
 - **Isolamento e Segurança**: As operações verificam limites operacionais e utilizam despacho por contratos formais rigorosos.
-- **Compatibilidade Multi-Backend**: Execução bit-a-bit idêntica em interpretador (`in`), bytecode (`vm`, `vmr`), nativo AOT (`llvm`) e WebAssembly (`wat`, `wasm`).
+- **Compatibilidade Multi-Alvo**: Integração nativa no interpretador (`in`), FVM v2 (`vm`, `vmr` binário `FLXB`), nativo AOT (`llvm` sobre `libfluxrt` Rust) e alvos WebAssembly (`wat`/`was` 1.0, 2.0 e 3.0, exceto APIs de host ou hardware bloqueadas por `SEM018`/`SEM019`).
 
 ---
 
 ## 2. Estrutura Modular e Contratos
 
-A biblioteca é composta por **9 módulos de domínio** e declara **86 operações públicas**:
+A biblioteca é composta por **9 módulos de domínio** e declara **88 operações públicas**:
 
 | Arquivo de Domínio | Contrato Formal | Responsabilidade Principal | Qtd. Ops |
 |---|---|---|:---:|
@@ -30,7 +30,7 @@ A biblioteca é composta por **9 módulos de domínio** e declara **86 operaçõ
 | `GfxCollision.fdsl` | `GfxCollisionContract` | Domínio especializado de `GfxCollision` | 4 |
 | `GfxColor.fdsl` | `GfxColorContract` | Domínio especializado de `GfxColor` | 9 |
 | `GfxConstants.fdsl` | `GfxConstantsContract` | Domínio especializado de `GfxConstants` | 30 |
-| `GfxInput.fdsl` | `GfxInputContract` | Domínio especializado de `GfxInput` | 6 |
+| `GfxInput.fdsl` | `GfxInputContract` | Domínio especializado de `GfxInput` | 8 |
 | `GfxOpticsPhysics.fdsl` | `GfxOpticsPhysicsContract` | Domínio especializado de `GfxOpticsPhysics` | 4 |
 | `GfxPrimitives.fdsl` | `GfxPrimitivesContract` | Domínio especializado de `GfxPrimitives` | 8 |
 | `GfxState.fdsl` | `GfxStateContract` | Domínio especializado de `GfxState` | 16 |
@@ -713,6 +713,8 @@ op gfxKelvinCandle () as float64
 | Operação | Assinatura | Retorno |
 |---|---|---|
 | `gfxInputNew` | `op gfxInputNew () as map` | `map` |
+| `gfxBindNativeInput` | `op gfxBindNativeInput (as map: input_state, as int64: win_id) as map` | `map` |
+| `gfxSyncNativeInput` | `op gfxSyncNativeInput (as map: input_state) as map` | `map` |
 | `gfxSetInputState` | `op gfxSetInputState (as map: input_state, as string: key_name, as bool: is_down) as map` | `map` |
 | `gfxPollInput` | `op gfxPollInput (as map: input_state, as string: key_name) as bool` | `bool` |
 | `gfxSetMousePosition` | `op gfxSetMousePosition (as map: input_state, as int64: x, as int64: y) as map` | `map` |
@@ -732,6 +734,31 @@ op gfxInputNew () as map
   - ✅ Emite `nice` com status `"ok"`
 - **Descrição Funcional**:
   - Executa a funcionalidade canônica de `gfxInputNew` no domínio `GfxInputContract`.
+
+##### `op gfxBindNativeInput`
+```flux
+op gfxBindNativeInput (as map: input_state, as int64: win_id) as map
+```
+- **Parâmetros**:
+  - `input_state` (`map`): Parâmetro de entrada para processamento da operação.
+  - `win_id` (`int64`): Parâmetro de entrada para processamento da operação.
+- **Retorno e Emissão**:
+  - Tipo de dado: `map`
+  - ✅ Emite `nice` com status `"ok"`
+- **Descrição Funcional**:
+  - Executa a funcionalidade canônica de `gfxBindNativeInput` no domínio `GfxInputContract`.
+
+##### `op gfxSyncNativeInput`
+```flux
+op gfxSyncNativeInput (as map: input_state) as map
+```
+- **Parâmetros**:
+  - `input_state` (`map`): Parâmetro de entrada para processamento da operação.
+- **Retorno e Emissão**:
+  - Tipo de dado: `map`
+  - ✅ Emite `nice` com status `"ok"`
+- **Descrição Funcional**:
+  - Executa a funcionalidade canônica de `gfxSyncNativeInput` no domínio `GfxInputContract`.
 
 ##### `op gfxSetInputState`
 ```flux

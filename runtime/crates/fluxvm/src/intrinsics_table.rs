@@ -3,6 +3,99 @@ extern "C" {
     fn flux_collection_clear_all(a0: *mut c_void) -> *mut c_void;
     fn flux_collection_contains(a0: *mut c_void, a1: i64) -> i64;
     fn flux_collection_is_empty(a0: *mut c_void) -> i64;
+    fn flux_low_buf_cap(a0: i64) -> i64;
+    fn flux_low_buf_free(a0: i64) -> i64;
+    fn flux_low_buf_from_hex(a0: *mut c_void) -> i64;
+    fn flux_low_buf_len(a0: i64) -> i64;
+    fn flux_low_buf_new(a0: i64) -> i64;
+    fn flux_low_buf_read(a0: i64, a1: i64, a2: i64) -> i64;
+    fn flux_low_buf_to_hex(a0: i64) -> *mut c_void;
+    fn flux_low_buf_write(a0: i64, a1: i64, a2: i64) -> i64;
+    fn flux_low_dylib_close(a0: i64) -> i64;
+    fn flux_low_dylib_last_error() -> *mut c_void;
+    fn flux_low_dylib_open(a0: *mut c_void) -> i64;
+    fn flux_low_dylib_symbol(a0: i64, a1: *mut c_void) -> i64;
+    fn flux_low_is_little_endian() -> i64;
+    fn flux_low_mem_alloc(a0: i64) -> i64;
+    fn flux_low_mem_cmp(a0: i64, a1: i64, a2: i64, a3: i64, a4: i64) -> i64;
+    fn flux_low_mem_copy(a0: i64, a1: i64, a2: i64, a3: i64, a4: i64) -> i64;
+    fn flux_low_mem_dump(a0: i64, a1: i64, a2: i64) -> *mut c_void;
+    fn flux_low_mem_free(a0: i64) -> i64;
+    fn flux_low_mem_peek(a0: i64, a1: i64, a2: i64) -> i64;
+    fn flux_low_mem_poke(a0: i64, a1: i64, a2: i64, a3: i64) -> i64;
+    fn flux_low_mem_ptr(a0: i64) -> i64;
+    fn flux_low_mem_set(a0: i64, a1: i64, a2: i64, a3: i64) -> i64;
+    fn flux_low_raw_alloc(a0: i64) -> i64;
+    fn flux_low_raw_alloc_zeroed(a0: i64) -> i64;
+    fn flux_low_raw_alloc_aligned(a0: i64, a1: i64) -> i64;
+    fn flux_low_raw_realloc(a0: i64, a1: i64) -> i64;
+    fn flux_low_raw_free(a0: i64) -> i64;
+    fn flux_low_raw_load_u8(a0: i64) -> i64;
+    fn flux_low_raw_load_i8(a0: i64) -> i64;
+    fn flux_low_raw_load_u16(a0: i64) -> i64;
+    fn flux_low_raw_load_i16(a0: i64) -> i64;
+    fn flux_low_raw_load_u32(a0: i64) -> i64;
+    fn flux_low_raw_load_i32(a0: i64) -> i64;
+    fn flux_low_raw_load_u64(a0: i64) -> i64;
+    fn flux_low_raw_load_i64(a0: i64) -> i64;
+    fn flux_low_raw_load_f32(a0: i64) -> f64;
+    fn flux_low_raw_load_f64(a0: i64) -> f64;
+    fn flux_low_raw_store_u8(a0: i64, a1: i64) -> i64;
+    fn flux_low_raw_store_i8(a0: i64, a1: i64) -> i64;
+    fn flux_low_raw_store_u16(a0: i64, a1: i64) -> i64;
+    fn flux_low_raw_store_i16(a0: i64, a1: i64) -> i64;
+    fn flux_low_raw_store_u32(a0: i64, a1: i64) -> i64;
+    fn flux_low_raw_store_i32(a0: i64, a1: i64) -> i64;
+    fn flux_low_raw_store_u64(a0: i64, a1: i64) -> i64;
+    fn flux_low_raw_store_i64(a0: i64, a1: i64) -> i64;
+    fn flux_low_raw_store_f32(a0: i64, a1: f64) -> i64;
+    fn flux_low_raw_store_f64(a0: i64, a1: f64) -> i64;
+    fn flux_low_raw_memcpy(a0: i64, a1: i64, a2: i64) -> i64;
+    fn flux_low_raw_memmove(a0: i64, a1: i64, a2: i64) -> i64;
+    fn flux_low_raw_memset(a0: i64, a1: i64, a2: i64) -> i64;
+    fn flux_low_raw_memcmp(a0: i64, a1: i64, a2: i64) -> i64;
+    fn flux_low_raw_read_cstr(a0: i64) -> *mut c_void;
+    fn flux_low_raw_alloc_cstr(a0: *mut c_void) -> i64;
+    fn flux_low_raw_str_ptr(a0: *mut c_void) -> i64;
+    fn flux_low_raw_call0(a0: i64) -> i64;
+    fn flux_low_raw_call1(a0: i64, a1: i64) -> i64;
+    fn flux_low_raw_call2(a0: i64, a1: i64, a2: i64) -> i64;
+    fn flux_low_raw_call3(a0: i64, a1: i64, a2: i64, a3: i64) -> i64;
+    fn flux_low_raw_call4(a0: i64, a1: i64, a2: i64, a3: i64, a4: i64) -> i64;
+    fn flux_low_raw_call5(a0: i64, a1: i64, a2: i64, a3: i64, a4: i64, a5: i64) -> i64;
+    fn flux_low_raw_call6(a0: i64, a1: i64, a2: i64, a3: i64, a4: i64, a5: i64, a6: i64) -> i64;
+    fn flux_low_atomic_load_i32(a0: i64) -> i64;
+    fn flux_low_atomic_load_i64(a0: i64) -> i64;
+    fn flux_low_atomic_store_i32(a0: i64, a1: i64) -> i64;
+    fn flux_low_atomic_store_i64(a0: i64, a1: i64) -> i64;
+    fn flux_low_atomic_fetch_add_i32(a0: i64, a1: i64) -> i64;
+    fn flux_low_atomic_fetch_add_i64(a0: i64, a1: i64) -> i64;
+    fn flux_low_atomic_fetch_sub_i32(a0: i64, a1: i64) -> i64;
+    fn flux_low_atomic_fetch_sub_i64(a0: i64, a1: i64) -> i64;
+    fn flux_low_atomic_cas_i32(a0: i64, a1: i64, a2: i64) -> i64;
+    fn flux_low_atomic_cas_i64(a0: i64, a1: i64, a2: i64) -> i64;
+    fn flux_low_atomic_xchg_i32(a0: i64, a1: i64) -> i64;
+    fn flux_low_atomic_xchg_i64(a0: i64, a1: i64) -> i64;
+    fn flux_low_atomic_fence_seq_cst() -> i64;
+    fn flux_low_atomic_fence_acq_rel() -> i64;
+    fn flux_low_tls_buffer_ptr(a0: i64, a1: i64) -> i64;
+    fn flux_low_tls_get_i64(a0: i64) -> i64;
+    fn flux_low_tls_set_i64(a0: i64, a1: i64) -> i64;
+    fn flux_low_cpu_cpuid(a0: i64, a1: i64, a2: i64) -> i64;
+    fn flux_low_cpu_cpuid_reg(a0: i64, a1: i64, a2: i64) -> i64;
+    fn flux_low_cpu_xgetbv(a0: i64) -> i64;
+    fn flux_low_cpu_rdtsc() -> i64;
+    fn flux_low_cpu_pause() -> i64;
+    fn flux_low_cpu_arm64_midr() -> i64;
+    fn flux_low_cpu_arm64_cntfrq() -> i64;
+    fn flux_low_cpu_riscv_rdtime() -> i64;
+    fn flux_low_cpu_auxval(a0: i64) -> i64;
+    fn flux_low_cpu_fma_f64(a0: f64, a1: f64, a2: f64) -> f64;
+    fn flux_low_cpu_sqrt_f64(a0: f64) -> f64;
+    fn flux_low_cpu_target_os() -> *mut c_void;
+    fn flux_low_cpu_target_arch() -> *mut c_void;
+    fn flux_low_extern_resolve(a0: *mut c_void, a1: *mut c_void) -> i64;
+    fn flux_low_extern_invoke_tagged(a0: *mut c_void, a1: *mut c_void, a2: *mut c_void, a3: *mut c_void) -> *mut c_void;
     fn flux_set_difference(a0: *mut c_void, a1: *mut c_void) -> *mut c_void;
     fn flux_set_exclude(a0: *mut c_void, a1: i64) -> *mut c_void;
     fn flux_set_include(a0: *mut c_void, a1: i64) -> *mut c_void;
@@ -488,6 +581,99 @@ static TABLE_INTRINSICS: &[TableDesc] = &[
     TableDesc { name: "stdIoWriteBinaryFile", ptr: flux_std_io_write_binary_file as *const c_void, asig: "pp", ret_tag: FvmValTag::String, shape: Shape::PPp },
     TableDesc { name: "stdIoWriteLines", ptr: flux_std_io_write_lines as *const c_void, asig: "pp", ret_tag: FvmValTag::String, shape: Shape::PPp },
     TableDesc { name: "stdListToMap", ptr: flux_list_to_map as *const c_void, asig: "p", ret_tag: FvmValTag::Map, shape: Shape::PP },
+    TableDesc { name: "stdLowBufCap", ptr: flux_low_buf_cap as *const c_void, asig: "i", ret_tag: FvmValTag::Int, shape: Shape::II },
+    TableDesc { name: "stdLowBufFree", ptr: flux_low_buf_free as *const c_void, asig: "i", ret_tag: FvmValTag::Bool, shape: Shape::II },
+    TableDesc { name: "stdLowBufFromHex", ptr: flux_low_buf_from_hex as *const c_void, asig: "p", ret_tag: FvmValTag::Int, shape: Shape::IP },
+    TableDesc { name: "stdLowBufLen", ptr: flux_low_buf_len as *const c_void, asig: "i", ret_tag: FvmValTag::Int, shape: Shape::II },
+    TableDesc { name: "stdLowBufNew", ptr: flux_low_buf_new as *const c_void, asig: "i", ret_tag: FvmValTag::Int, shape: Shape::II },
+    TableDesc { name: "stdLowBufRead", ptr: flux_low_buf_read as *const c_void, asig: "iii", ret_tag: FvmValTag::Int, shape: Shape::IIii },
+    TableDesc { name: "stdLowBufToHex", ptr: flux_low_buf_to_hex as *const c_void, asig: "i", ret_tag: FvmValTag::String, shape: Shape::PI },
+    TableDesc { name: "stdLowBufWrite", ptr: flux_low_buf_write as *const c_void, asig: "iii", ret_tag: FvmValTag::Int, shape: Shape::IIii },
+    TableDesc { name: "stdLowDylibClose", ptr: flux_low_dylib_close as *const c_void, asig: "i", ret_tag: FvmValTag::Bool, shape: Shape::II },
+    TableDesc { name: "stdLowDylibLastError", ptr: flux_low_dylib_last_error as *const c_void, asig: "", ret_tag: FvmValTag::String, shape: Shape::PVoid },
+    TableDesc { name: "stdLowDylibOpen", ptr: flux_low_dylib_open as *const c_void, asig: "p", ret_tag: FvmValTag::Int, shape: Shape::IP },
+    TableDesc { name: "stdLowDylibSymbol", ptr: flux_low_dylib_symbol as *const c_void, asig: "ip", ret_tag: FvmValTag::Int, shape: Shape::IIp },
+    TableDesc { name: "stdLowIsLittleEndian", ptr: flux_low_is_little_endian as *const c_void, asig: "", ret_tag: FvmValTag::Bool, shape: Shape::IVoid },
+    TableDesc { name: "stdLowMemAlloc", ptr: flux_low_mem_alloc as *const c_void, asig: "i", ret_tag: FvmValTag::Int, shape: Shape::II },
+    TableDesc { name: "stdLowMemCmp", ptr: flux_low_mem_cmp as *const c_void, asig: "iiiii", ret_tag: FvmValTag::Int, shape: Shape::IIiiii },
+    TableDesc { name: "stdLowMemCopy", ptr: flux_low_mem_copy as *const c_void, asig: "iiiii", ret_tag: FvmValTag::Int, shape: Shape::IIiiii },
+    TableDesc { name: "stdLowMemDump", ptr: flux_low_mem_dump as *const c_void, asig: "iii", ret_tag: FvmValTag::String, shape: Shape::PIii },
+    TableDesc { name: "stdLowMemFree", ptr: flux_low_mem_free as *const c_void, asig: "i", ret_tag: FvmValTag::Bool, shape: Shape::II },
+    TableDesc { name: "stdLowMemPeek", ptr: flux_low_mem_peek as *const c_void, asig: "iii", ret_tag: FvmValTag::Int, shape: Shape::IIii },
+    TableDesc { name: "stdLowMemPoke", ptr: flux_low_mem_poke as *const c_void, asig: "iiii", ret_tag: FvmValTag::Int, shape: Shape::IIiii },
+    TableDesc { name: "stdLowMemPtr", ptr: flux_low_mem_ptr as *const c_void, asig: "i", ret_tag: FvmValTag::Int, shape: Shape::II },
+    TableDesc { name: "stdLowMemSet", ptr: flux_low_mem_set as *const c_void, asig: "iiii", ret_tag: FvmValTag::Int, shape: Shape::IIiii },
+    TableDesc { name: "stdLowRawAlloc", ptr: flux_low_raw_alloc as *const c_void, asig: "i", ret_tag: FvmValTag::Int, shape: Shape::II },
+    TableDesc { name: "stdLowRawAllocZeroed", ptr: flux_low_raw_alloc_zeroed as *const c_void, asig: "i", ret_tag: FvmValTag::Int, shape: Shape::II },
+    TableDesc { name: "stdLowRawAllocAligned", ptr: flux_low_raw_alloc_aligned as *const c_void, asig: "ii", ret_tag: FvmValTag::Int, shape: Shape::IIi },
+    TableDesc { name: "stdLowRawRealloc", ptr: flux_low_raw_realloc as *const c_void, asig: "ii", ret_tag: FvmValTag::Int, shape: Shape::IIi },
+    TableDesc { name: "stdLowRawFree", ptr: flux_low_raw_free as *const c_void, asig: "i", ret_tag: FvmValTag::Bool, shape: Shape::II },
+    TableDesc { name: "stdLowRawLoadU8", ptr: flux_low_raw_load_u8 as *const c_void, asig: "i", ret_tag: FvmValTag::Int, shape: Shape::II },
+    TableDesc { name: "stdLowRawLoadI8", ptr: flux_low_raw_load_i8 as *const c_void, asig: "i", ret_tag: FvmValTag::Int, shape: Shape::II },
+    TableDesc { name: "stdLowRawLoadU16", ptr: flux_low_raw_load_u16 as *const c_void, asig: "i", ret_tag: FvmValTag::Int, shape: Shape::II },
+    TableDesc { name: "stdLowRawLoadI16", ptr: flux_low_raw_load_i16 as *const c_void, asig: "i", ret_tag: FvmValTag::Int, shape: Shape::II },
+    TableDesc { name: "stdLowRawLoadU32", ptr: flux_low_raw_load_u32 as *const c_void, asig: "i", ret_tag: FvmValTag::Int, shape: Shape::II },
+    TableDesc { name: "stdLowRawLoadI32", ptr: flux_low_raw_load_i32 as *const c_void, asig: "i", ret_tag: FvmValTag::Int, shape: Shape::II },
+    TableDesc { name: "stdLowRawLoadU64", ptr: flux_low_raw_load_u64 as *const c_void, asig: "i", ret_tag: FvmValTag::Int, shape: Shape::II },
+    TableDesc { name: "stdLowRawLoadI64", ptr: flux_low_raw_load_i64 as *const c_void, asig: "i", ret_tag: FvmValTag::Int, shape: Shape::II },
+    TableDesc { name: "stdLowRawLoadF32", ptr: flux_low_raw_load_f32 as *const c_void, asig: "i", ret_tag: FvmValTag::Float, shape: Shape::DI },
+    TableDesc { name: "stdLowRawLoadF64", ptr: flux_low_raw_load_f64 as *const c_void, asig: "i", ret_tag: FvmValTag::Float, shape: Shape::DI },
+    TableDesc { name: "stdLowRawStoreU8", ptr: flux_low_raw_store_u8 as *const c_void, asig: "ii", ret_tag: FvmValTag::Bool, shape: Shape::IIi },
+    TableDesc { name: "stdLowRawStoreI8", ptr: flux_low_raw_store_i8 as *const c_void, asig: "ii", ret_tag: FvmValTag::Bool, shape: Shape::IIi },
+    TableDesc { name: "stdLowRawStoreU16", ptr: flux_low_raw_store_u16 as *const c_void, asig: "ii", ret_tag: FvmValTag::Bool, shape: Shape::IIi },
+    TableDesc { name: "stdLowRawStoreI16", ptr: flux_low_raw_store_i16 as *const c_void, asig: "ii", ret_tag: FvmValTag::Bool, shape: Shape::IIi },
+    TableDesc { name: "stdLowRawStoreU32", ptr: flux_low_raw_store_u32 as *const c_void, asig: "ii", ret_tag: FvmValTag::Bool, shape: Shape::IIi },
+    TableDesc { name: "stdLowRawStoreI32", ptr: flux_low_raw_store_i32 as *const c_void, asig: "ii", ret_tag: FvmValTag::Bool, shape: Shape::IIi },
+    TableDesc { name: "stdLowRawStoreU64", ptr: flux_low_raw_store_u64 as *const c_void, asig: "ii", ret_tag: FvmValTag::Bool, shape: Shape::IIi },
+    TableDesc { name: "stdLowRawStoreI64", ptr: flux_low_raw_store_i64 as *const c_void, asig: "ii", ret_tag: FvmValTag::Bool, shape: Shape::IIi },
+    TableDesc { name: "stdLowRawStoreF32", ptr: flux_low_raw_store_f32 as *const c_void, asig: "id", ret_tag: FvmValTag::Bool, shape: Shape::IId },
+    TableDesc { name: "stdLowRawStoreF64", ptr: flux_low_raw_store_f64 as *const c_void, asig: "id", ret_tag: FvmValTag::Bool, shape: Shape::IId },
+    TableDesc { name: "stdLowRawMemcpy", ptr: flux_low_raw_memcpy as *const c_void, asig: "iii", ret_tag: FvmValTag::Int, shape: Shape::IIii },
+    TableDesc { name: "stdLowRawMemmove", ptr: flux_low_raw_memmove as *const c_void, asig: "iii", ret_tag: FvmValTag::Int, shape: Shape::IIii },
+    TableDesc { name: "stdLowRawMemset", ptr: flux_low_raw_memset as *const c_void, asig: "iii", ret_tag: FvmValTag::Int, shape: Shape::IIii },
+    TableDesc { name: "stdLowRawMemcmp", ptr: flux_low_raw_memcmp as *const c_void, asig: "iii", ret_tag: FvmValTag::Int, shape: Shape::IIii },
+    TableDesc { name: "stdLowRawReadCstr", ptr: flux_low_raw_read_cstr as *const c_void, asig: "i", ret_tag: FvmValTag::String, shape: Shape::PI },
+    TableDesc { name: "stdLowRawAllocCstr", ptr: flux_low_raw_alloc_cstr as *const c_void, asig: "p", ret_tag: FvmValTag::Int, shape: Shape::IP },
+    TableDesc { name: "stdLowRawStrPtr", ptr: flux_low_raw_str_ptr as *const c_void, asig: "p", ret_tag: FvmValTag::Int, shape: Shape::IP },
+    TableDesc { name: "stdLowRawCall0", ptr: flux_low_raw_call0 as *const c_void, asig: "i", ret_tag: FvmValTag::Int, shape: Shape::II },
+    TableDesc { name: "stdLowRawCall1", ptr: flux_low_raw_call1 as *const c_void, asig: "ii", ret_tag: FvmValTag::Int, shape: Shape::IIi },
+    TableDesc { name: "stdLowRawCall2", ptr: flux_low_raw_call2 as *const c_void, asig: "iii", ret_tag: FvmValTag::Int, shape: Shape::IIii },
+    TableDesc { name: "stdLowRawCall3", ptr: flux_low_raw_call3 as *const c_void, asig: "iiii", ret_tag: FvmValTag::Int, shape: Shape::IIiii },
+    TableDesc { name: "stdLowRawCall4", ptr: flux_low_raw_call4 as *const c_void, asig: "iiiii", ret_tag: FvmValTag::Int, shape: Shape::IIiiii },
+    TableDesc { name: "stdLowRawCall5", ptr: flux_low_raw_call5 as *const c_void, asig: "iiiiii", ret_tag: FvmValTag::Int, shape: Shape::IIiiiii },
+    TableDesc { name: "stdLowRawCall6", ptr: flux_low_raw_call6 as *const c_void, asig: "iiiiiii", ret_tag: FvmValTag::Int, shape: Shape::IIiiiiii },
+    TableDesc { name: "stdLowAtomicLoadI32", ptr: flux_low_atomic_load_i32 as *const c_void, asig: "i", ret_tag: FvmValTag::Int, shape: Shape::II },
+    TableDesc { name: "stdLowAtomicLoadI64", ptr: flux_low_atomic_load_i64 as *const c_void, asig: "i", ret_tag: FvmValTag::Int, shape: Shape::II },
+    TableDesc { name: "stdLowAtomicStoreI32", ptr: flux_low_atomic_store_i32 as *const c_void, asig: "ii", ret_tag: FvmValTag::Bool, shape: Shape::IIi },
+    TableDesc { name: "stdLowAtomicStoreI64", ptr: flux_low_atomic_store_i64 as *const c_void, asig: "ii", ret_tag: FvmValTag::Bool, shape: Shape::IIi },
+    TableDesc { name: "stdLowAtomicFetchAddI32", ptr: flux_low_atomic_fetch_add_i32 as *const c_void, asig: "ii", ret_tag: FvmValTag::Int, shape: Shape::IIi },
+    TableDesc { name: "stdLowAtomicFetchAddI64", ptr: flux_low_atomic_fetch_add_i64 as *const c_void, asig: "ii", ret_tag: FvmValTag::Int, shape: Shape::IIi },
+    TableDesc { name: "stdLowAtomicFetchSubI32", ptr: flux_low_atomic_fetch_sub_i32 as *const c_void, asig: "ii", ret_tag: FvmValTag::Int, shape: Shape::IIi },
+    TableDesc { name: "stdLowAtomicFetchSubI64", ptr: flux_low_atomic_fetch_sub_i64 as *const c_void, asig: "ii", ret_tag: FvmValTag::Int, shape: Shape::IIi },
+    TableDesc { name: "stdLowAtomicCasI32", ptr: flux_low_atomic_cas_i32 as *const c_void, asig: "iii", ret_tag: FvmValTag::Bool, shape: Shape::IIii },
+    TableDesc { name: "stdLowAtomicCasI64", ptr: flux_low_atomic_cas_i64 as *const c_void, asig: "iii", ret_tag: FvmValTag::Bool, shape: Shape::IIii },
+    TableDesc { name: "stdLowAtomicXchgI32", ptr: flux_low_atomic_xchg_i32 as *const c_void, asig: "ii", ret_tag: FvmValTag::Int, shape: Shape::IIi },
+    TableDesc { name: "stdLowAtomicXchgI64", ptr: flux_low_atomic_xchg_i64 as *const c_void, asig: "ii", ret_tag: FvmValTag::Int, shape: Shape::IIi },
+    TableDesc { name: "stdLowAtomicFenceSeqCst", ptr: flux_low_atomic_fence_seq_cst as *const c_void, asig: "", ret_tag: FvmValTag::Bool, shape: Shape::IVoid },
+    TableDesc { name: "stdLowAtomicFenceAcqRel", ptr: flux_low_atomic_fence_acq_rel as *const c_void, asig: "", ret_tag: FvmValTag::Bool, shape: Shape::IVoid },
+    TableDesc { name: "stdLowTlsBufferPtr", ptr: flux_low_tls_buffer_ptr as *const c_void, asig: "ii", ret_tag: FvmValTag::Int, shape: Shape::IIi },
+    TableDesc { name: "stdLowTlsGetI64", ptr: flux_low_tls_get_i64 as *const c_void, asig: "i", ret_tag: FvmValTag::Int, shape: Shape::II },
+    TableDesc { name: "stdLowTlsSetI64", ptr: flux_low_tls_set_i64 as *const c_void, asig: "ii", ret_tag: FvmValTag::Int, shape: Shape::IIi },
+    TableDesc { name: "stdLowCpuCpuid", ptr: flux_low_cpu_cpuid as *const c_void, asig: "iii", ret_tag: FvmValTag::Bool, shape: Shape::IIii },
+    TableDesc { name: "stdLowCpuCpuidReg", ptr: flux_low_cpu_cpuid_reg as *const c_void, asig: "iii", ret_tag: FvmValTag::Int, shape: Shape::IIii },
+    TableDesc { name: "stdLowCpuXgetbv", ptr: flux_low_cpu_xgetbv as *const c_void, asig: "i", ret_tag: FvmValTag::Int, shape: Shape::II },
+    TableDesc { name: "stdLowCpuRdtsc", ptr: flux_low_cpu_rdtsc as *const c_void, asig: "", ret_tag: FvmValTag::Int, shape: Shape::IVoid },
+    TableDesc { name: "stdLowCpuPause", ptr: flux_low_cpu_pause as *const c_void, asig: "", ret_tag: FvmValTag::Bool, shape: Shape::IVoid },
+    TableDesc { name: "stdLowCpuArm64Midr", ptr: flux_low_cpu_arm64_midr as *const c_void, asig: "", ret_tag: FvmValTag::Int, shape: Shape::IVoid },
+    TableDesc { name: "stdLowCpuArm64Cntfrq", ptr: flux_low_cpu_arm64_cntfrq as *const c_void, asig: "", ret_tag: FvmValTag::Int, shape: Shape::IVoid },
+    TableDesc { name: "stdLowCpuRiscvRdtime", ptr: flux_low_cpu_riscv_rdtime as *const c_void, asig: "", ret_tag: FvmValTag::Int, shape: Shape::IVoid },
+    TableDesc { name: "stdLowCpuAuxval", ptr: flux_low_cpu_auxval as *const c_void, asig: "i", ret_tag: FvmValTag::Int, shape: Shape::II },
+    TableDesc { name: "stdLowCpuFmaF64", ptr: flux_low_cpu_fma_f64 as *const c_void, asig: "ddd", ret_tag: FvmValTag::Float, shape: Shape::DDdd },
+    TableDesc { name: "stdLowCpuSqrtF64", ptr: flux_low_cpu_sqrt_f64 as *const c_void, asig: "d", ret_tag: FvmValTag::Float, shape: Shape::DD },
+    TableDesc { name: "stdLowCpuTargetOs", ptr: flux_low_cpu_target_os as *const c_void, asig: "", ret_tag: FvmValTag::String, shape: Shape::PVoid },
+    TableDesc { name: "stdLowCpuTargetArch", ptr: flux_low_cpu_target_arch as *const c_void, asig: "", ret_tag: FvmValTag::String, shape: Shape::PVoid },
+    TableDesc { name: "stdLowExternResolve", ptr: flux_low_extern_resolve as *const c_void, asig: "pp", ret_tag: FvmValTag::Int, shape: Shape::IPp },
+    TableDesc { name: "stdLowExternInvokeTagged", ptr: flux_low_extern_invoke_tagged as *const c_void, asig: "pppp", ret_tag: FvmValTag::String, shape: Shape::PPppp },
     TableDesc { name: "stdNetHttpDelete", ptr: flux_std_net_http_delete as *const c_void, asig: "p", ret_tag: FvmValTag::Int, shape: Shape::IP },
     TableDesc { name: "stdNetHttpGet", ptr: flux_std_net_http_get as *const c_void, asig: "p", ret_tag: FvmValTag::String, shape: Shape::PP },
     TableDesc { name: "stdNetHttpGetStatus", ptr: flux_std_net_http_get_status as *const c_void, asig: "p", ret_tag: FvmValTag::Int, shape: Shape::IP },

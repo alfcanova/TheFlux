@@ -1,0 +1,65 @@
+#L ==============================================================================
+#L TheFlux Standard Library: LowLevelStdLib
+#L Dominio: LowLevelPolyglot (Suporte e Auxiliares para Interoperabilidade Poliglota)
+#L ==============================================================================
+
+contract (LowLevelPolyglotContract) {
+      op lowPolySupportedLanguages () as list of string
+      op lowPolyHasToolchain (as string: lang) as bool
+      op lowPolyOpenSharedLib (as string: path) as int64
+      op lowPolyResolveSymbol (as int64: lib_handle, as string: sym_name) as rawptr
+      op lowPolyCloseSharedLib (as int64: lib_handle) as bool
+      op lowPolyLastError () as string
+}
+
+agent (LowLevelStdLib) impl LowLevelPolyglotContract {
+      op lowPolySupportedLanguages () as list of string ==> {
+            emit(nice, ["c", "cpp", "rust", "zig", "pascal", "fortran", "asm", "nasm", "go", "cuda", "python"], "ok")
+      }
+
+      op lowPolyHasToolchain (as string: lang) as bool ==> {
+            mut as int64: rc = -1
+            mut as string: null_sink = ">/dev/null 2>&1"
+            mut as bool: is_win = stdLowCpuTargetOs() == "windows"
+            route {
+                  is_win ==> { null_sink = ">nul 2>&1" }
+                  _ ==> {}
+            }
+            route {
+                  lang == "c" ==> { rc = stdOsExec("clang --version " + null_sink + " || gcc --version " + null_sink) }
+                  lang == "cpp" or lang == "c++" ==> { rc = stdOsExec("clang++ --version " + null_sink + " || g++ --version " + null_sink) }
+                  lang == "rust" or lang == "rs" ==> { rc = stdOsExec("rustc --version " + null_sink) }
+                  lang == "zig" ==> { rc = stdOsExec("zig version " + null_sink) }
+                  lang == "pascal" or lang == "fpc" ==> { rc = stdOsExec("fpc -iV " + null_sink) }
+                  lang == "fortran" or lang == "f77" or lang == "f90" ==> { rc = stdOsExec("flang --version " + null_sink + " || gfortran --version " + null_sink) }
+                  lang == "asm" ==> { rc = stdOsExec("clang --version " + null_sink + " || nasm -v " + null_sink) }
+                  lang == "nasm" ==> { rc = stdOsExec("nasm -v " + null_sink) }
+                  lang == "go" or lang == "golang" ==> { rc = stdOsExec("go version " + null_sink) }
+                  lang == "cuda" or lang == "cu" or lang == "nvcc" ==> { rc = stdOsExec("nvcc --version " + null_sink) }
+                  lang == "python" or lang == "py" or lang == "python3" ==> {
+                        route {
+                              is_win ==> { rc = stdOsExec("python --version " + null_sink) }
+                              _ ==> { rc = stdOsExec("python3 --version " + null_sink + " || python --version " + null_sink) }
+                        }
+                  }
+                  _ ==> { rc = -1 }
+            }
+            emit(nice, rc == 0, "ok")
+      }
+
+      op lowPolyOpenSharedLib (as string: path) as int64 ==> {
+            emit(nice, stdLowDylibOpen(path), "ok")
+      }
+
+      op lowPolyResolveSymbol (as int64: lib_handle, as string: sym_name) as rawptr ==> {
+            emit(nice, stdLowDylibSymbol(lib_handle, sym_name) as rawptr, "ok")
+      }
+
+      op lowPolyCloseSharedLib (as int64: lib_handle) as bool ==> {
+            emit(nice, stdLowDylibClose(lib_handle), "ok")
+      }
+
+      op lowPolyLastError () as string ==> {
+            emit(nice, stdLowDylibLastError(), "ok")
+      }
+}

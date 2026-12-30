@@ -66,6 +66,7 @@ agent (CompilerLib) impl Wat30LinearLoweringContract {
             mut as list of data: param_names = []
             mut as list of data: locals_list = []
             mut as int64: next_loc = 0
+            mut as list of data: lowering_errors = []
 
             mut as int64: np = stdCollectionLength(params)
             mut as int64: pi = 1
@@ -970,6 +971,20 @@ agent (CompilerLib) impl Wat30LinearLoweringContract {
                                                             _ ==> {}
                                                       }
                                                 }
+                                                #L Folding de layout repr(C) (precedencia sobre fallback do runtime)
+                                                a1 == "lowSizeOfStruct" or a1 == "lowAlignOfStruct" or a1 == "lowOffsetOf" or a1 == "LowLevelStdLib::lowSizeOfStruct" or a1 == "LowLevelStdLib::lowAlignOfStruct" or a1 == "LowLevelStdLib::lowOffsetOf" or a1 == "Low::lowSizeOfStruct" or a1 == "Low::lowAlignOfStruct" or a1 == "Low::lowOffsetOf" ==> {
+                                                      mut as map: w_repr_s3l = map{}
+                                                      route { stdMapContainsKey(rt, "__repr_structs") ==> { w_repr_s3l = rt["__repr_structs"] } _ ==> {} }
+                                                      mut as map: sf3l = wasShFoldStructMeta(a1, cargs, w_repr_s3l, const_str_regs)
+                                                      route {
+                                                            sf3l["matched"] == true ==> {
+                                                                  handled = true
+                                                                  cur_b = wat30AppendAll(cur_b, [was3Instr("i64.const", sf3l["val"] as int64, 0, 0), was3Instr("call", fn_box_i64, 0, 0)])
+                                                                  route { r != "" ==> { cur_b = stdListPushBack(cur_b, was3Instr("local.set", loc_map[wat30SanitizeSym(r)] as int64, 0, 0)) } _ ==> { cur_b = stdListPushBack(cur_b, was3Instr("drop", 0, 0, 0)) } }
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                }
                                                 #L Chamada de funcao do usuario: Tail Call (`return_call`) ou Exception Guard (`try_table`)!
                                                 stdMapContainsKey(uf_idx_map, a1) ==> {
                                                       handled = true
@@ -1038,7 +1053,17 @@ agent (CompilerLib) impl Wat30LinearLoweringContract {
                                                             }
                                                       }
                                                 }
-                                                _ ==> {}
+                                                not handled ==> {
+                                                      route {
+                                                            a1 == "stdLowCpuCpuid" or a1 == "lowCpuCpuid" or a1 == "stdLowCpuCpuidReg" or a1 == "lowCpuCpuidReg" or a1 == "stdLowCpuXgetbv" or a1 == "lowCpuXgetbv" or a1 == "stdLowCpuRdtsc" or a1 == "lowCpuRdtsc" or a1 == "stdLowCpuPause" or a1 == "lowCpuPause" or a1 == "stdLowCpuArm64Midr" or a1 == "lowCpuArm64Midr" or a1 == "stdLowCpuArm64Cntfrq" or a1 == "lowCpuArm64Cntfrq" or a1 == "stdLowCpuRiscvRdtime" or a1 == "lowCpuRiscvRdtime" or a1 == "stdLowCpuAuxval" or a1 == "lowCpuAuxval" ==> {
+                                                                  lowering_errors = stdListPushBack(lowering_errors, "[SEM018 - WASM_UNSUPPORTED_HW_INTRINSIC]: Intrinsico de hardware '" + a1 + "' nao suportado em WebAssembly.")
+                                                            }
+                                                            a1 == "stdLowDylibOpen" or a1 == "stdLowDylibSymbol" or a1 == "stdLowDylibClose" or a1 == "stdLowDylibLastError" or a1 == "stdLowExternResolve" or a1 == "stdLowExternInvokeTagged" or a1 == "stdLowExternCall" or a1 == "stdLowRawCall0" or a1 == "stdLowRawCall1" or a1 == "stdLowRawCall2" or a1 == "stdLowRawCall3" or a1 == "stdLowRawCall4" or a1 == "stdLowRawCall5" or a1 == "stdLowRawCall6" ==> {
+                                                                  lowering_errors = stdListPushBack(lowering_errors, "[SEM019 - WASM_UNSUPPORTED_HOST_ABI]: '" + a1 + "' requer ABI/FFI nativa do host; nao suportado em WebAssembly.")
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                }
                                           }
                                           route {
                                                 not handled and r != "" ==> {
@@ -1050,6 +1075,15 @@ agent (CompilerLib) impl Wat30LinearLoweringContract {
                                                 }
                                                 _ ==> {}
                                           }
+                                    }
+                                    op_nm == "NOP" or op_nm == "UNSAFE_BEGIN" or op_nm == "UNSAFE_END" ==> {}
+                                    op_nm == "INLINE_ASM" ==> {
+                                          lowering_errors = stdListPushBack(lowering_errors, "[SEM018 - WASM_UNSUPPORTED_HW_INTRINSIC]: inline \"asm\" nao e suportado em WebAssembly (wat-*/was-*).")
+                                          cur_b = stdListPushBack(cur_b, was3Instr("unreachable", 0, 0, 0))
+                                    }
+                                    op_nm == "CALL_INLINE_POLY" ==> {
+                                          lowering_errors = stdListPushBack(lowering_errors, "[POLY003 - FOREIGN_UNSUPPORTED_TARGET]: Chamada inline poliglota '" + a1 + "' nao e suportada em WebAssembly.")
+                                          cur_b = stdListPushBack(cur_b, was3Instr("unreachable", 0, 0, 0))
                                     }
                                     op_nm == "EMIT" ==> {
                                           route {
@@ -1210,6 +1244,7 @@ agent (CompilerLib) impl Wat30LinearLoweringContract {
             out["param_names"] = param_names
             out["locals"] = locals_list
             out["instrs"] = body_instrs
+            out["lowering_errors"] = lowering_errors
             emit(nice, out, "ok")
       }
 

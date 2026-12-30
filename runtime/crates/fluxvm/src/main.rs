@@ -34,7 +34,7 @@ fn init_fluxrt_args(args: &[String]) {
 }
 
 fn print_usage() {
-    println!("TheFlux Fast Virtual Machine v2 (fluxvm) — v1.1.0");
+    println!("TheFlux Fast Virtual Machine v2 (fluxvm) — v1.2.0");
     println!("Format: FLXB v2 (Register-Based Binary Bytecode)\n");
     println!("Usage:");
     println!("  fluxvm <file.fvmbc> [args...]        Execute (auto-detects resident service; local fallback)");
@@ -149,7 +149,7 @@ fn main() {
                 return;
             }
             "--version" | "-v" => {
-                println!("TheFlux FVM v2 (fluxvm) 1.1.0 [FLXB v2]");
+                println!("TheFlux FVM v2 (fluxvm) 1.2.0 [FLXB v2]");
                 return;
             }
             "--local" => flag_local = true,

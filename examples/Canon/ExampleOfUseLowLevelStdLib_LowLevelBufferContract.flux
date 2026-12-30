@@ -7,7 +7,7 @@ program (ExampleOfUseLowLevelStdLib_LowLevelBufferContract) {
    println("==================================================")
 
    #L 1. Criacao e Escrita em Buffer Dinamico
-   mut as map: buf = lowBufferNew(32)
+   mut as int64: buf = lowBufferNew(32)
    println("1. Buffer inicial - len: " + lowBufferLength(buf) + ", cap: " + lowBufferCapacity(buf))
 
    buf = lowBufferWriteByte(buf, 255) #L 0xFF
@@ -24,10 +24,13 @@ program (ExampleOfUseLowLevelStdLib_LowLevelBufferContract) {
    println("   Offset 3 (Word): " + lowBufferReadWord(buf, 3))
 
    #L 5. Criacao de Buffer a partir de Hexadecimal
-   mut as map: hex_buf = lowBufferFromHex("DEADBEEF")
+   mut as int64: hex_buf = lowBufferFromHex("DEADBEEF")
    println("5. Buffer a partir de 'DEADBEEF':")
    println("   Tamanho: " + lowBufferLength(hex_buf))
    println("   lowBufferToHex: " + lowBufferToHex(hex_buf))
    println("   Byte 0: " + lowBufferReadByte(hex_buf, 0))
    println("   Byte 1: " + lowBufferReadByte(hex_buf, 1))
+
+   mut as bool: buf_freed = lowBufferFree(buf)
+   mut as bool: hex_freed = lowBufferFree(hex_buf)
 }

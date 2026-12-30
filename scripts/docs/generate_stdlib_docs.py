@@ -2,7 +2,7 @@
 """Gerador e Sincronizador de Documentação Técnica Bilíngue das 37 Standard Libraries do TheFlux.
 
 Lê as definições formais em stdlib/*StdLib/*.fdsl e gera documentação
-técnica completa e exaustiva em português (docs/pt_BR/stdlib/) e inglês (docs/en/stdlib/),
+técnica completa e exaustiva em português (docs/pt_BR/stdlibs/) e inglês (docs/en/stdlibs/),
 incluindo:
   - Metadados e pilar arquitetural
   - Visão geral e capacidades
@@ -25,8 +25,8 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 STDLIB_DIR = REPO_ROOT / "stdlib"
-DOCS_PT_DIR = REPO_ROOT / "docs" / "pt_BR" / ("stdlibs" if (REPO_ROOT / "docs" / "pt_BR" / "stdlibs").exists() else "stdlib")
-DOCS_EN_DIR = REPO_ROOT / "docs" / "en" / ("stdlibs" if (REPO_ROOT / "docs" / "en" / "stdlibs").exists() else "stdlib")
+DOCS_PT_DIR = REPO_ROOT / "docs" / "pt_BR" / "stdlibs"
+DOCS_EN_DIR = REPO_ROOT / "docs" / "en" / "stdlibs"
 
 # Mapeamento canônico dos 4 Pilares Arquiteturais
 PILLARS_DATA = {
@@ -127,10 +127,10 @@ LIB_METADATA = {
         "sample_call": 'DebugStdLib::debugInspect(42)',
     },
     "DslStdLib": {
-        "title_pt": "Compilação, Análise Léxica, Parsing e Execução de DSLs",
-        "title_en": "DSL Compilation, Lexing, AST Parsing, and Secure Execution",
-        "desc_pt": "Infraestrutura nativa para criação de linguagens de domínio específico (DSLs) acopladas ao TheFlux: tokenizadores configuráveis, construção e validação de árvores sintáticas abstratas (AST), montador de bytecode e máquina de execução isolada.",
-        "desc_en": "Domain-Specific Language (DSL) construction toolkit for TheFlux: configurable tokenizers, AST building and structural validation, intermediate bytecode assembler, and sandboxed bytecode execution engines.",
+        "title_pt": "Compilação, Análise Léxica, Parsing e Execução Real de DSLs",
+        "title_en": "DSL Compilation, Lexing, AST Parsing, and Native Runtime Execution",
+        "desc_pt": "Infraestrutura real no runtime Rust (`intrinsics/dsl.rs`) para criação e execução de linguagens de domínio específico (DSLs): analisadores léxicos com regras configuráveis, parser com diagnósticos estruturados, construção e execução de AST e ambiente inline/poliglota.",
+        "desc_en": "Real Rust runtime infrastructure (`intrinsics/dsl.rs`) for building and executing Domain-Specific Languages (DSLs): configurable lexers, structured diagnostic parsers, real AST construction/evaluation engines, and sandbox governance.",
         "sample_call": 'DslStdLib::dslLex("x = 1 + 2")',
     },
     "FileSignatureStdLib": {
@@ -162,10 +162,10 @@ LIB_METADATA = {
         "sample_call": 'FsmStdLib::fsmCreate("OrderFSM")',
     },
     "GfxStdLib": {
-        "title_pt": "Primitivas Gráficas 2D/3D, Shaders, Câmeras e Transformações",
-        "title_en": "2D/3D Graphics Primitives, Shaders, Cameras, and Transforms",
-        "desc_pt": "Framework matemático e de renderização para computação gráfica: vetores e matrizes de projeção (Perspective/Orthographic), modelos de iluminação (Phong/Blinn), câmeras orbitais e FPS, malhas poligonais e detecção de colisões (AABB e esferas).",
-        "desc_en": "Graphics computing toolkit: perspective and orthographic projection matrices, Phong/Blinn lighting equations, orbit/FPS camera controllers, 3D polygon meshes, color space math, and spatial collision primitives (AABB/sphere bounds).",
+        "title_pt": "Primitivas Gráficas 2D/3D, Câmeras, Transformações e Input Nativo",
+        "title_en": "2D/3D Graphics Primitives, Cameras, Transforms, and Native Input",
+        "desc_pt": "Framework matemático e de renderização para computação gráfica: projeções (Perspective/Orthographic), iluminação (Phong/Blinn), câmeras orbitais e FPS, malhas poligonais, colisões (AABB e esferas) e vinculação de entrada nativa (`gfxBindNativeInput` / `gfxSyncNativeInput`) integrada ao SO.",
+        "desc_en": "Graphics computing toolkit: perspective and orthographic projection matrices, Phong/Blinn lighting, orbit/FPS cameras, polygon meshes, collision primitives (AABB/sphere bounds), and OS-bound native keyboard/mouse input (`gfxBindNativeInput` / `gfxSyncNativeInput`).",
         "sample_call": "GfxStdLib::gfxColorRgb(255, 128, 0)",
     },
     "GraphPlotStdLib": {
@@ -178,15 +178,15 @@ LIB_METADATA = {
     "GuiStdLib": {
         "title_pt": "Interfaces Gráficas com o Usuário, Componentes e Despacho de Eventos",
         "title_en": "Graphical User Interfaces, Component Hierarchies, and Event Dispatch",
-        "desc_pt": "Conjunto de abstrações para construção de interfaces gráficas nativas: gerenciadores de layout (Box, Grid, Flex), hierarquia de widgets (botões, rótulos, campos de texto, tabelas, árvores), estilização via temas e loop de eventos responsivo.",
-        "desc_en": "User interface abstractions for native desktop and embedded environments: layout engines (Box, Grid, Flex), widget trees (buttons, labels, text inputs, data grids, tree views), theme management, and responsive event dispatch loops.",
+        "desc_pt": "Conjunto de abstrações para construção de interfaces gráficas nativas conectadas a eventos reais de teclado e mouse: gerenciadores de layout (Box, Grid, Flex), widgets interativos (botões, rótulos, inputs, sliders, tabelas, árvores), temas e gerenciamento de estado.",
+        "desc_en": "User interface abstractions connected to real native keyboard/mouse events: layout engines (Box, Grid, Flex), interactive widgets (buttons, labels, inputs, sliders, data grids, trees), theme styling, and UI state dispatch loops.",
         "sample_call": 'GuiStdLib::guiCreateTheme("Dark")',
     },
     "HashStdLib": {
-        "title_pt": "Funções Hash Criptográficas, Rápidas e Verificação de Integridade",
-        "title_en": "Cryptographic, Fast Hash Functions, and Integrity Verification",
-        "desc_pt": "Algoritmos de dispersão criptográfica segura (SHA-256, SHA-512, SHA-1, MD5), checksums de integridade de dados (CRC32, Adler32) e funções hash não-criptográficas ultrarrápidas para tabelas de espalhamento (MurmurHash3, FNV-1a, CityHash).",
-        "desc_en": "Standard cryptographic hashes (SHA-256, SHA-512, SHA-1, MD5), transmission checksums (CRC32, Adler32), and zero-overhead non-cryptographic hashers for in-memory lookup tables (MurmurHash3, FNV-1a, CityHash).",
+        "title_pt": "Funções Hash Criptográficas Reais, Checksums e Segurança",
+        "title_en": "Real Cryptographic Hash Functions, Checksums, and Security",
+        "desc_pt": "Implementação criptográfica real em FDSL: família SHA-2 (`SHA-256`/`512`), família SHA-3/Keccak, BLAKE2s/BLAKE2b/BLAKE3, Ascon, MD2/MD4/MD5, SHA-1, RIPEMD (`HashCryptoSha.fdsl` e `HashCryptoModern.fdsl`), além de HMAC, PBKDF2, CRC32, Adler32, MurmurHash3, FNV-1a e CityHash.",
+        "desc_en": "Real pure-FDSL cryptographic hash implementations: SHA-2 (`SHA-256`/`512`), SHA-3/Keccak, BLAKE2s/BLAKE2b/BLAKE3, Ascon, MD2/MD4/MD5, SHA-1, RIPEMD (`HashCryptoSha.fdsl` and `HashCryptoModern.fdsl`), plus HMAC, PBKDF2, CRC32, Adler32, MurmurHash3, FNV-1a, and CityHash.",
         "sample_call": 'HashStdLib::sha256("TheFlux")',
     },
     "IoStdLib": {
@@ -211,11 +211,11 @@ LIB_METADATA = {
         "sample_call": "ListStdLib::listLength([])",
     },
     "LowLevelStdLib": {
-        "title_pt": "Operações de Baixo Nível, Ponteiros Brutos e Manipulação de Memória",
-        "title_en": "Low-Level Memory Management, Raw Pointers, and Binary Buffers",
-        "desc_pt": "Acesso direto a primitivas de hardware e memória: aritmética de ponteiros brutos, alinhamento de bytes, inspeção e manipulação bit a bit (popcount, clz, ctz), transposição de endianness (Big/Little Endian) e cópia direta de blocos de memória.",
-        "desc_en": "Direct hardware and memory primitives: raw pointer arithmetic, byte boundary alignment, bit-level manipulations (popcount, leading/trailing zero counts), byte-order flipping, and block-level memory copy operations.",
-        "sample_call": "LowLevelStdLib::lowLevelSwapBytes32(0x12345678)",
+        "title_pt": "Memória Real em RAM, Ponteiros Brutos (`rawptr`), Atômicos, CPU e FFI Poliglota",
+        "title_en": "Real RAM Memory, Raw Pointers (`rawptr`), Atomics, CPU Intrinsics & Polyglot FFI",
+        "desc_pt": "Camada de sistemas 100% real (zero simulação): alocação e acesso não-gerenciado em RAM (`LowLevelRawMem`, `LowLevelMemoryAccess`, `LowLevelBlockMemory`, `LowLevelBuffer` com `rawptr`), atômicos de hardware (`LowLevelAtomics`), armazenamento por thread (`LowLevelTls`), intrínsecos de CPU (`CPUID`/`XGETBV`/`RDTSC`), carga dinâmica e utilitários poliglotas (`LowLevelPolyglot`), alinhamento/endianness/bits e bindings diretos do sistema operacional (`LowLevelSysLibc`, `LowLevelSysPosix`, `LowLevelSysWin32`). Operações brutas exigem bloco explícito `unsafe { ... }` (`SEM017`); intrínsecos físicos de CPU e FFI do host são bloqueados em WebAssembly (`SEM018`/`SEM019`).",
+        "desc_en": "100% real systems programming layer (zero map simulation): unmanaged RAM allocation and typed loads/stores (`LowLevelRawMem`, `LowLevelMemoryAccess`, `LowLevelBlockMemory`, `LowLevelBuffer` via `rawptr`), hardware atomics (`LowLevelAtomics`), thread-local storage (`LowLevelTls`), CPU intrinsics (`CPUID`/`XGETBV`/`RDTSC`), dynamic shared libraries and polyglot probing (`LowLevelPolyglot`), alignment/endianness/bit ops, and direct OS FFI contracts (`LowLevelSysLibc`, `LowLevelSysPosix`, `LowLevelSysWin32`). Raw operations require `unsafe { ... }` (`SEM017`); physical CPU instructions and host FFI are blocked on WebAssembly targets (`SEM018`/`SEM019`).",
+        "sample_call": "LowLevelStdLib::lowSwapBytes32(0x12345678)",
     },
     "MapStdLib": {
         "title_pt": "Mapas Associativos (Dicionários), Agregação e Consultas Rápidas",
@@ -232,17 +232,17 @@ LIB_METADATA = {
         "sample_call": "MathStdLib::sin64(0.0)",
     },
     "NativeGfxStdLib": {
-        "title_pt": "Aceleração Gráfica Nativa de Baixo Nível e Gerenciamento de Janelas",
-        "title_en": "Low-Level Native Graphics Acceleration and Window Management",
-        "desc_pt": "Interface direta com o subsistema de apresentação e renderização do sistema operacional: criação e ciclo de vida de janelas nativas, polling de eventos de entrada (teclado e mouse) e desenho rasterizado imediato.",
-        "desc_en": "Direct interface to the host operating system display subsystem: creation and event management of native desktop windows, mouse/keyboard input capture, and low-latency raster drawing primitives.",
+        "title_pt": "Aceleração Gráfica Nativa (Win32 GDI, X11, SoftCanvas) e Janelas",
+        "title_en": "Native Graphics Backends (Win32 GDI, X11, SoftCanvas) & Windowing",
+        "desc_pt": "Interface direta no runtime Rust (`intrinsics/gfx.rs`) para apresentação gráfica e janelas do SO: Win32 GDI + SoftCanvas no Windows, servidor X11 (`dlopen(\"libX11.so.6\")`) + fallback headless framebuffer SoftCanvas em Linux/POSIX, polling real de teclado/mouse e renderização rasterizada.",
+        "desc_en": "Direct Rust runtime graphics backend (`intrinsics/gfx.rs`) for host OS windowing and rendering: Win32 GDI + SoftCanvas on Windows, X11 via `dlopen(\"libX11.so.6\")` + headless SoftCanvas framebuffer fallback on Linux/POSIX, real keyboard/mouse event polling, and raster primitives.",
         "sample_call": 'NativeGfxStdLib::nativeCreateWindow("TheFlux Window", 800, 600)',
     },
     "NetStdLib": {
-        "title_pt": "Redes de Computadores, Sockets TCP/UDP, Requisições HTTP e URLs",
-        "title_en": "Network Programming, TCP/UDP Sockets, HTTP Client, and URLs",
-        "desc_pt": "Comunicação em rede para sistemas distribuídos: cliente HTTP/HTTPS com suporte a métodos GET, POST, PUT e DELETE, resolução e validação de endereços IPv4/IPv6, manipulação semântica de URLs e sockets de rede TCP/UDP.",
-        "desc_en": "Network communications for distributed applications: HTTP/HTTPS client for RESTful verbs (GET, POST, PUT, DELETE), IPv4/IPv6 address parsing and validation, RFC 3986 URL manipulation, and low-level TCP/UDP socket connections.",
+        "title_pt": "Redes Reais, Sockets TCP/UDP, DNS, HTTP e URLs",
+        "title_en": "Real Networking, TCP/UDP Sockets, DNS, HTTP Client, and URLs",
+        "desc_pt": "Comunicação real em rede implementada no runtime Rust (`intrinsics/net.rs`) sobre `ws2_32`/POSIX sockets: resolução DNS real, cliente HTTP/HTTPS (`GET`, `POST`, `PUT`, `DELETE`), parsing/validação IPv4/IPv6 e RFC 3986 URLs, e conexões TCP/UDP nativas.",
+        "desc_en": "Real host networking implemented in the Rust runtime (`intrinsics/net.rs`) over `ws2_32`/POSIX sockets: live DNS resolution, HTTP client (`GET`, `POST`, `PUT`, `DELETE`), IPv4/IPv6 parsing and validation, RFC 3986 URL utilities, and native TCP/UDP sockets.",
         "sample_call": 'NetStdLib::netHttpGet("https://httpbin.org/get")',
     },
     "OoStdLib": {
@@ -253,11 +253,11 @@ LIB_METADATA = {
         "sample_call": 'OoStdLib::ooTypeOf("object")',
     },
     "OsStdLib": {
-        "title_pt": "Interação com o Sistema Operacional, Processos, Ambiente e Sinais",
-        "title_en": "Operating System Interoperability, Processes, Environment, and Signals",
-        "desc_pt": "Serviços do sistema operacional hospedeiro: consulta e definição de variáveis de ambiente, identificação de arquitetura de CPU e SO, inicialização e término de subprocessos, captura de códigos de saída e sinais.",
-        "desc_en": "Host operating system runtime interaction: reading and setting environment variables, querying CPU architecture and OS platform metadata, spawning child processes, capturing exit codes, and process termination.",
-        "sample_call": 'OsStdLib::osGetEnv("PATH")',
+        "title_pt": "Sistema Operacional, Processos, Ambiente e Sondagem Nativa de Hardware",
+        "title_en": "Operating System, Processes, Environment, and Native Hardware Probing",
+        "desc_pt": "Serviços do sistema operacional hospedeiro e inventário físico (`OsHardware.fdsl` + `sys/hw_probe.rs`): variáveis de ambiente, arquitetura, subprocessos, e detecção real em runtime de SO, CPU, extensões ISA (AVX/NEON/RVV), memória RAM, discos, dispositivos USB, interfaces de rede, GPU/VRAM e flags recomendadas de otimização.",
+        "desc_en": "Host operating system interaction and live physical hardware inventory (`OsHardware.fdsl` + `sys/hw_probe.rs`): environment variables, subprocess spawning, OS/CPU detection, ISA extensions (AVX/NEON/RVV), RAM, storage disks, USB devices, network adapters, GPU/VRAM info, and compiler optimization flags.",
+        "sample_call": 'OsStdLib::hwCpuInfo()',
     },
     "PhysStdLib": {
         "title_pt": "Física Computacional, Constantes Físicas, Mecânica e Termodinâmica",
@@ -281,11 +281,11 @@ LIB_METADATA = {
         "sample_call": 'RegexStdLib::regexMatch("^[0-9]+$", "12345")',
     },
     "RuntimeStdLib": {
-        "title_pt": "Controle da Máquina Virtual TheFlux, Memória e Telemetria de Execução",
-        "title_en": "TheFlux Virtual Machine Control, Memory Management, and Telemetry",
-        "desc_pt": "Inspeção e controle de baixo nível da VM e ambiente de execução: métricas de alocação de memória no heap, estatísticas de coleta de lixo, telemetria de chamadas e informações de versão do compilador e do host.",
-        "desc_en": "Low-level inspection and governance of the TheFlux runtime virtual machine: heap memory metrics, garbage collector controls, execution telemetry, and compiler/host platform version metadata.",
-        "sample_call": "RuntimeStdLib::runtimeVersion()",
+        "title_pt": "Telemetria de Memória Real, Versão do Compilador e Controle de Runtime",
+        "title_en": "Real Process Memory Telemetry, Compiler Version, and Runtime Control",
+        "desc_pt": "Inspeção real em tempo de execução (`intrinsics/runtime.rs`): leitura efetiva de memória alocada e heap do processo em runtime (substituindo métricas estáticas legadas), versão do compilador (`1.2.0`), identificador do backend ativo, caminho do executável e captura de argumentos CLI.",
+        "desc_en": "Live process inspection (`intrinsics/runtime.rs`): real heap and allocated process memory metrics, compiler version metadata (`1.2.0`), active backend identifier, executable path introspection, and CLI argument retrieval.",
+        "sample_call": "RuntimeStdLib::runtimeCompilerVersion()",
     },
     "SetStdLib": {
         "title_pt": "Álgebra de Conjuntos, Operações Matemáticas e Pertinência",
@@ -316,10 +316,10 @@ LIB_METADATA = {
         "sample_call": 'StringStdLib::stringLength("Hello World")',
     },
     "StructStdLib": {
-        "title_pt": "Introspecção, Validação de Esquema e Clonagem Profunda de Estruturas",
-        "title_en": "Struct Introspection, Schema Validation, and Deep Cloning",
-        "desc_pt": "Utilitários para manipulação reflexiva de estruturas (`struct`): introspecção de nomes de campos e tipos associados, verificação de conformidade estrutural, cópia profunda (deep clone) e serialização em memória.",
-        "desc_en": "Reflection and schema utilities for user-defined structs: inspecting field names and associated type signatures, structural conformity validation, deep cloning, and byte-level memory serialization.",
+        "title_pt": "Introspecção, Layout Real (`repr(C)`) e Clonagem de Estruturas",
+        "title_en": "Struct Introspection, Real Layout (`repr(C)`), and Deep Cloning",
+        "desc_pt": "Introspecção e métricas reais de memória para `struct` (`StructMemory.fdsl` com metadados `stdStructMetaPacked` emitidos pelo compilador): tamanho real (`structSizeOf`), alinhamento (`structAlignOf`), offset exato de cada campo (`structFieldOffset`), validação de esquema e cópia profunda.",
+        "desc_en": "Compiler-backed struct layout reflection (`StructMemory.fdsl` via `stdStructMetaPacked`): exact byte size (`structSizeOf`), alignment (`structAlignOf`), field byte offsets (`structFieldOffset`), schema validation, and deep cloning.",
         "sample_call": 'StructStdLib::structFieldCount("MyStruct")',
     },
     "SymbolicStdLib": {
@@ -338,8 +338,11 @@ LIB_METADATA = {
     },
 }
 
+CONTRACT_HEADER_PATTERN = re.compile(
+    r'^(?:extern\s+"([^"]+)"(?:\s+(?:from|file)\s+"([^"]+)")?\s+)?contract\s*\(([^)]+)\)\s*\{'
+)
 OP_PATTERN = re.compile(
-    r"^\s*op\s+([A-Za-z0-9_]+)\s*\((.*?)\)\s*as\s+([A-Za-z0-9_\[\]\s]+?)(?:\s*==>|\s*$)"
+    r'^\s*op\s+([A-Za-z0-9_]+)(?:\s*=\s*"([^"]+)")?\s*\((.*?)\)\s*as\s+([A-Za-z0-9_\[\]\s]+?)(?:\s*==>|\s*$)'
 )
 
 
@@ -404,42 +407,53 @@ class StdLibParser:
         text = file_path.read_text(encoding="utf-8", errors="ignore")
         lines = text.splitlines()
 
-        # Busca contract (...) { ... }
         in_contract = False
         contract_name = ""
         contract_ops = []
+        extern_abi = ""
+        extern_from = ""
 
         for line in lines:
             sline = line.strip()
-            if sline.startswith("contract (") and ")" in sline:
+            m_hdr = CONTRACT_HEADER_PATTERN.match(sline)
+            if m_hdr:
                 in_contract = True
-                contract_name = sline.split("(")[1].split(")")[0].strip()
+                extern_abi = (m_hdr.group(1) or "").strip()
+                extern_from = (m_hdr.group(2) or "").strip()
+                contract_name = m_hdr.group(3).strip()
+                contract_ops = []
             elif in_contract and sline.startswith("}"):
                 in_contract = False
+                if contract_name:
+                    op_emits = self._extract_emits(text)
+                    for op in contract_ops:
+                        if op.get("is_extern"):
+                            op["emits"] = [{"kind": "ffi", "abi": extern_abi, "from": extern_from, "symbol": op.get("ext_symbol") or op["name"]}]
+                        else:
+                            op["emits"] = op_emits.get(op["name"], [{"kind": "nice", "msg": "ok"}])
+                    self.contracts.append({
+                        "name": contract_name,
+                        "file": file_path.name,
+                        "ops": contract_ops,
+                        "extern_abi": extern_abi,
+                        "extern_from": extern_from,
+                    })
+                    contract_name = ""
             elif in_contract and sline.startswith("op ") and not sline.startswith("op _"):
                 m = OP_PATTERN.match(sline)
                 if m:
-                    op_name, raw_params, ret_type = m.groups()
+                    op_name, ext_sym, raw_params, ret_type = m.groups()
                     params = self._parse_params(raw_params)
+                    sig = f'op {op_name} = "{ext_sym}" ({raw_params}) as {ret_type}' if ext_sym else f"op {op_name} ({raw_params}) as {ret_type}"
                     contract_ops.append({
                         "name": op_name,
-                        "raw_signature": f"op {op_name} ({raw_params}) as {ret_type}",
+                        "raw_signature": sig,
                         "params": params,
                         "return_type": ret_type.strip(),
+                        "is_extern": bool(extern_abi),
+                        "ext_symbol": ext_sym or op_name,
                     })
                     self.all_ops_count += 1
-
-        # Busca implementações no agent para identificar emits e possíveis erros
-        op_emits = self._extract_emits(text)
-        for op in contract_ops:
-            op["emits"] = op_emits.get(op["name"], [{"kind": "nice", "msg": "ok"}])
-
-        if contract_name:
-            self.contracts.append({
-                "name": contract_name,
-                "file": file_path.name,
-                "ops": contract_ops,
-            })
 
     def _parse_params(self, raw_params: str) -> list[dict]:
         params = []
@@ -447,7 +461,9 @@ class StdLibParser:
             return params
         parts = [p.strip() for p in raw_params.split(",") if p.strip()]
         for p in parts:
-            if ":" in p:
+            if p == "...":
+                params.append({"name": "...", "type": "varargs"})
+            elif ":" in p:
                 type_part, name_part = p.split(":", 1)
                 type_name = type_part.replace("as ", "").strip()
                 p_name = name_part.strip()
@@ -500,7 +516,7 @@ def generate_doc_pt(parser: StdLibParser, meta: dict, pillar_info: tuple) -> str
         f"# 📚 `{lib}` — {title}",
         "",
         f"> **Pilar Arquitetural**: Pilar {pillar_num} ({pillar_pt})  ",
-        f"> **Status**: ✅ Homologado com 100% de Paridade nos 6 Backends (`in`, `vm`, `vmr`, `llvm`, `wat`, `wasm`)  ",
+        f"> **Status**: ✅ Homologado na v1.2.0 (`in`, FVM v2 `vm`/`vmr`, `llvm`, `wat`/`was` 1.0/2.0/3.0)  ",
         f"> **Arquivo Mestre**: `stdlib/{lib}/{lib}.fdsl`  ",
         f"> **Modo de Importação**: `use {lib}` ou `use {lib}::<Modulo>::<operacao>`",
         "",
@@ -515,7 +531,7 @@ def generate_doc_pt(parser: StdLibParser, meta: dict, pillar_info: tuple) -> str
         "### 1.1 Características e Princípios de Design",
         f"- **Compilação e Fusão Estática**: Todos os módulos de domínio são fundidos no agente unificado `{lib}` em tempo de compilação, sem sobrecarga (*overhead*) de despacho indireto.",
         "- **Isolamento e Segurança**: As operações verificam limites operacionais e utilizam despacho por contratos formais rigorosos.",
-        "- **Compatibilidade Multi-Backend**: Execução bit-a-bit idêntica em interpretador (`in`), bytecode (`vm`, `vmr`), nativo AOT (`llvm`) e WebAssembly (`wat`, `wasm`).",
+        "- **Compatibilidade Multi-Alvo**: Integração nativa no interpretador (`in`), FVM v2 (`vm`, `vmr` binário `FLXB`), nativo AOT (`llvm` sobre `libfluxrt` Rust) e alvos WebAssembly (`wat`/`was` 1.0, 2.0 e 3.0, exceto APIs de host ou hardware bloqueadas por `SEM018`/`SEM019`).",
         "",
         "---",
         "",
@@ -577,7 +593,8 @@ def generate_doc_pt(parser: StdLibParser, meta: dict, pillar_info: tuple) -> str
     ])
 
     for c in parser.contracts:
-        lines.append(f"### 4.{parser.contracts.index(c) + 1} Contrato `{c['name']}` (`{c['file']}`)")
+        abi_badge = f" [`extern \"{c['extern_abi']}\" from \"{c['extern_from']}\"`]" if c.get("extern_abi") else ""
+        lines.append(f"### 4.{parser.contracts.index(c) + 1} Contrato `{c['name']}`{abi_badge} (`{c['file']}`)")
         lines.append("")
         lines.append("| Operação | Assinatura | Retorno |")
         lines.append("|---|---|---|")
@@ -601,8 +618,12 @@ def generate_doc_pt(parser: StdLibParser, meta: dict, pillar_info: tuple) -> str
             lines.append("- **Retorno e Emissão**:")
             lines.append(f"  - Tipo de dado: `{op['return_type']}`")
             for em in op["emits"]:
-                status_icon = "✅" if em["kind"] == "nice" else "⚠️"
-                lines.append(f"  - {status_icon} Emite `{em['kind']}` com status `\"{em['msg']}\"`")
+                if em.get("kind") == "ffi":
+                    src_lbl = f"`{em['from']}`" if em.get("from") else "biblioteca do sistema"
+                    lines.append(f"  - 🔗 FFI Direta (`extern \"{em['abi']}\"`): chama símbolo `{em['symbol']}` em {src_lbl}")
+                else:
+                    status_icon = "✅" if em["kind"] == "nice" else "⚠️"
+                    lines.append(f"  - {status_icon} Emite `{em['kind']}` com status `\"{em['msg']}\"`")
             lines.append("- **Descrição Funcional**:")
             lines.append(f"  - Executa a funcionalidade canônica de `{op['name']}` no domínio `{c['name']}`.")
             lines.append("")
@@ -654,7 +675,7 @@ def generate_doc_en(parser: StdLibParser, meta: dict, pillar_info: tuple) -> str
         f"# 📚 `{lib}` — {title}",
         "",
         f"> **Architectural Pillar**: Pillar {pillar_num} ({pillar_en})  ",
-        f"> **Status**: ✅ Certified with 100% Parity across 6 Backends (`in`, `vm`, `vmr`, `llvm`, `wat`, `wasm`)  ",
+        f"> **Status**: ✅ Certified on v1.2.0 (`in`, FVM v2 `vm`/`vmr`, `llvm`, `wat`/`was` 1.0/2.0/3.0)  ",
         f"> **Master File**: `stdlib/{lib}/{lib}.fdsl`  ",
         f"> **Import Mode**: `use {lib}` or `use {lib}::<Module>::<operation>`",
         "",
@@ -669,7 +690,7 @@ def generate_doc_en(parser: StdLibParser, meta: dict, pillar_info: tuple) -> str
         "### 1.1 Key Architectural Principles and Design",
         f"- **Static Fusion and Zero-Overhead**: All domain modules are transparently fused into the `{lib}` unified agent at compile time, avoiding virtual dispatch penalties.",
         "- **Safety and Isolation**: Operations strictly validate parameter bounds and guarantee predictable error semantics via contract definitions.",
-        "- **Universal Multi-Backend Parity**: Bit-for-bit identical execution guarantees across interpreter (`in`), bytecode VM (`vm`, `vmr`), native AOT LLVM (`llvm`), and WebAssembly (`wat`, `wasm`).",
+        "- **Multi-Target Compatibility**: Supported across the interpreter (`in`), FVM v2 (`vm`, `vmr` binary `FLXB`), native AOT LLVM (`llvm` backed by Rust `libfluxrt`), and WebAssembly (`wat`/`was` 1.0, 2.0, and 3.0, excluding host ABI / physical CPU ops guarded by `SEM018`/`SEM019`).",
         "",
         "---",
         "",
@@ -731,7 +752,8 @@ def generate_doc_en(parser: StdLibParser, meta: dict, pillar_info: tuple) -> str
     ])
 
     for c in parser.contracts:
-        lines.append(f"### 4.{parser.contracts.index(c) + 1} Contract `{c['name']}` (`{c['file']}`)")
+        abi_badge = f" [`extern \"{c['extern_abi']}\" from \"{c['extern_from']}\"`]" if c.get("extern_abi") else ""
+        lines.append(f"### 4.{parser.contracts.index(c) + 1} Contract `{c['name']}`{abi_badge} (`{c['file']}`)")
         lines.append("")
         lines.append("| Operation | Formal Signature | Return Type |")
         lines.append("|---|---|---|")
@@ -755,8 +777,12 @@ def generate_doc_en(parser: StdLibParser, meta: dict, pillar_info: tuple) -> str
             lines.append("- **Return and Emission**:")
             lines.append(f"  - Return data type: `{op['return_type']}`")
             for em in op["emits"]:
-                status_icon = "✅" if em["kind"] == "nice" else "⚠️"
-                lines.append(f"  - {status_icon} Emits `{em['kind']}` with status message `\"{em['msg']}\"`")
+                if em.get("kind") == "ffi":
+                    src_lbl = f"`{em['from']}`" if em.get("from") else "host system library"
+                    lines.append(f"  - 🔗 Direct FFI (`extern \"{em['abi']}\"`): calls native symbol `{em['symbol']}` in {src_lbl}")
+                else:
+                    status_icon = "✅" if em["kind"] == "nice" else "⚠️"
+                    lines.append(f"  - {status_icon} Emits `{em['kind']}` with status message `\"{em['msg']}\"`")
             lines.append("- **Functional Description**:")
             lines.append(f"  - Executes canonical `{op['name']}` functionality within the `{c['name']}` domain.")
             lines.append("")

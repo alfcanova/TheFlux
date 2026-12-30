@@ -1,105 +1,77 @@
 # 📋 Catálogo Oficial e Arquitetura de Diagnósticos e Erros — TheFlux
 
-> **Status**: ✅ Implementado e Homologado (100% Concluído)  
-> **Objetivo**: Documentação autoritativa e unificada da arquitetura de diagnósticos, convenções de erro, diretrizes de design, catálogo completo dos 82 erros oficiais com dicas prescritivas (`hint:`) e checklist de implementação da linguagem TheFlux.
+> **Status**: ✅ Sincronizado em `v1.2.0` (89 diagnósticos em YAML + 10 códigos legados em `CompilerLib`)
+> **Fonte da Verdade**: [`docs/pt_BR/keywords/KW_*.yaml`](keywords/) & [`DiagnosticCatalog.fdsl`](../../src/CompilerLib/semantic/DiagnosticCatalog.fdsl)
+> **Objetivo**: Documentação autoritativa da arquitetura de diagnósticos do compilador self-hosted TheFlux, convenções de erro, catálogo completo dos **89 códigos oficiais** com dicas prescritivas (`hint:`) e mapeamento EBNF.
 
 ---
 
 ## 🎯 1. Escopo e Diretrizes de Design do Sistema de Erros
 
-### 1.1 Cobertura Universal das 8 Famílias de Erro
-A linguagem TheFlux categoriza todos os possíveis problemas de compilação e execução em 8 famílias canônicas com faixas numéricas de três dígitos estritamente delimitadas:
+### 1.1 Cobertura Universal das 9 Famílias de Erro
+A linguagem TheFlux categoriza todos os problemas léxicos, sintáticos, semânticos, de tipos, posse, concorrência, runtime e interoperabilidade poliglota em **9 famílias canônicas**:
 
 | Classe | Família | Faixa | Descrição | Principais Responsabilidades |
 | :---: | :--- | :---: | :--- | :--- |
-| **0xx** | **`LEX`** | `001–099` | Léxico e Tokenização | Delimitadores de string/comentários não terminados, caracteres inválidos fora da faixa ASCII, tabulações proibidas (`\t`), formatação numérica literal e casing booleano. |
-| **1xx** | **`SYN`** | `100–199` | Sintático e Estrutura Gramatical | Tokens inesperados, delimitadores não balanceados, formas canônicas de coleções (`tensor`, `list`, `set`), ausência do conector `==>` e declarações com sintaxe obsoleta. |
-| **2xx** | **`IMP`** | `200–299` | Módulos e Resolução de Importações | Arquivo `.fdsl` não encontrado, dependências cíclicas entre módulos, violação de acesso a operações privadas (`_op`) e colisão de aliases. |
-| **3xx** | **`SEM`** | `300–399` | Análise Semântica e Escopos | Convenções de nomenclatura (*PascalCase*, *camelCase*, *snake_case*, *SCREAMING_SNAKE*), inicializadores obrigatórios em imutáveis, agentes incompletos perante seus contratos (`impl`) e regras de canal em `emit`. |
-| **4xx** | **`TYP`** | `400–499` | Sistema de Tipos e Tipagem Estática | Matriz completa de incompatibilidades direcionais (ex.: `int` recebendo `float` vs `float` recebendo `complex`), tipos de retorno de `emit` e coerções inválidas. |
-| **5xx** | **`OWN`** | `500–599` | Posse de Memória (*Ownership*) e Mutabilidade | Reatribuição a variáveis ou campos imutáveis (`imut`), leitura após movimentação (`use-after-move`), conflitos de empréstimo mutável (`borrow_mut`) e proibição de coleções imutáveis. |
-| **6xx** | **`CON`** | `600–699` | Concorrência, Atores e Máquinas de Estado (*FSM*) | Transições de estado inválidas na FSM, envio em canais fechados e estouro de mailbox de agentes. |
-| **7xx** | **`RT`**  | `700–799` | Tempo de Execução Nativa (*Runtime*) | Divisão por zero, acessos fora dos limites em coleções 1-based (*out-of-bounds*), estouro de cotas de descompressão (`DecompressQuota`), estouro de pilha (*stack overflow*) e exaustão de memória. |
+| **0xx** | **`LEX`** | `001–099` | Léxico e Tokenização | Delimitadores não terminados, caracteres inválidos fora da faixa ASCII, tabulações proibidas (`\t`), formatação numérica literal e capitalização booleana (`LEX010`). |
+| **1xx** | **`SYN`** | `100–199` | Sintático e Estrutura Gramatical | Tokens inesperados, delimitadores não balanceados, formas canônicas de coleções (`tensor`, `list`, `set`), ausência do conector `==>` e declarações inválidas. |
+| **2xx** | **`IMP`** | `200–299` | Módulos e Resolução de Importações | Arquivo `.fdsl` não encontrado, dependências cíclicas entre módulos, violação de operações privadas (`_op`) e colisão de aliases. |
+| **3xx / 0xx** | **`SEM`** | `016–019, 300–399` | Análise Semântica, FFI e Segurança | Convenções de nomenclatura (*PascalCase*, *camelCase*, *snake_case*, *SCREAMING_SNAKE*), inicializadores obrigatórios, contratos (`impl`), guardas `unsafe` (`SEM017`), restrições WebAssembly de CPU/SO (`SEM018`, `SEM019`) e modo freestanding (`SEM016`). |
+| **4xx** | **`TYP`** | `400–499` | Sistema de Tipos e Tipagem Estática | Matriz de incompatibilidades direcionais (ex.: `int` recebendo `float` vs `float` recebendo `complex`), retorno de `emit` e coerções inválidas. |
+| **5xx** | **`OWN`** | `500–599` | Posse de Memória (*Ownership*) e Mutabilidade | Reatribuição a variáveis ou campos imutáveis (`imut`), leitura pós-movimentação (`use-after-move`), conflitos de empréstimo mutável (`borrow`) e coleções imutáveis. |
+| **6xx** | **`CON`** | `600–699` | Concorrência, Atores e Máquinas de Estado (*FSM*) | Transições inválidas em FSM, envio em canais fechados e estouro de caixa de mensagens de agentes. |
+| **7xx** | **`RT`** | `700–799` | Tempo de Execução Nativa (*Runtime*) | Divisão por zero, acessos fora de faixa em coleções 1-based, cota de descompressão (`DecompressQuota`), estouro de pilha, memória insuficiente e domínio matemático. |
+| **8xx / POLY** | **`POLY`** | `001–003` | Unidades Estrangeiras e Interoperabilidade Poliglota | Detecção de toolchains nativas ausentes no PATH (`POLY001`), erros de compilação/ABI de código estrangeiro (`POLY002`) e bloqueio explícito em alvos WebAssembly (`POLY003`). |
 
 ### 1.2 Princípio da Expectativa Violada
-A organização das mensagens de erro e códigos segue rigorosamente o **Princípio da Expectativa Violada**: o código e a mensagem residem na palavra-chave ou entidade que **estabeleceu a regra esperada**, e não no valor que a violou.
-* Exemplo: Se uma variável declarada como `mut as int64: x` recebe o valor decimal `3.14`, a regra violada foi a expectativa do tipo `int64`. Logo, o erro é catalogado em `KW_TYPE_int.yaml` sob o código `TYP401` (`EXPECT_INT_GOT_FLOAT`).
-* Exemplo oposto: Se uma variável declarada como `mut as complex128: c` recebe `10`, a regra violada foi a do tipo `complex128`. Logo, o erro reside em `KW_TYPE_complex.yaml` sob o código `TYP411` (`EXPECT_COMPLEX_GOT_INT`).
+A organização das mensagens de erro e códigos segue o **Princípio da Expectativa Violada**: o código e a documentação residem na palavra-chave ou entidade que **estabeleceu a regra esperada** (`unsafe` para `SEM017`, `extern` para `SEM019`, `inline` para `SEM018`, `foreign` para `POLY001..003`, `program` para `SEM016`).
 
-### 1.3 Formato Canônico e Padronizado dos Diagnósticos
-Todas as ferramentas (compilador, interpretador, backends e CLI) emitem mensagens no formato canônico universal:
+### 1.3 Formato Canônico dos Diagnósticos
+Todas as ferramentas e estágios do compilador nativo [`bin/fluxc`](../../src/main.flux) emitem diagnósticos estruturados no formato padrão:
 
 ```text
-<arquivo>:<linha>,<coluna> -> [<CÓDIGO> - <MNEMÔNICO>]: <MENSAGEM> (linha X, coluna Y)
+<arquivo>:<linha>,<coluna> -> [<CÓDIGO> - <MNEMÔNICO>]: <MENSAGEM>
   💡 Dica: <texto acionável orientando a correção>
 ```
 
 ---
 
-## ⚡ 2. Arquitetura AOT e Zero Overhead de I/O em Runtime
+## ⚡ 2. Arquitetura Self-Hosted em FDSL e Validação em CI
 
-Para garantir que diagnósticos ricos não introduzam lentidão ou I/O de disco durante compilações e execuções críticas, TheFlux adota um pipeline **Ahead-of-Time (AOT)**:
+Na versão **1.2.0**, o antigo protótipo Python (`flux_proto`) foi substituído integralmente pelo compilador self-hosted em TheFlux ([`src/CompilerLib/`](../../src/CompilerLib/)) e pelo runtime nativo 100% Rust ([`runtime/crates/fluxrt/`](../../runtime/crates/fluxrt/)):
 
-1. **Fonte Única da Verdade (`Single Source of Truth`)**: Todas as definições canônicas de erro são declaradas diretamente nas seções `errors:` dos arquivos YAML em `docs/pt/keywords/KW_*.yaml`.
-2. **Validador e Compilador de Catálogo (`scripts/sync_errors_catalog.py`)**: Em tempo de build / CI, o compilador varre todos os YAMLs, valida regras de integridade e compila os dados diretamente para estruturas em código-fonte:
-   - **Python** ([`src/flux_proto/diagnostics/catalog_data.py`](../src/flux_proto/diagnostics/catalog_data.py)): Dicionários estáticos em memória (`ERRORS_BY_CODE`, `ERRORS_BY_MNEMONIC`, `TYPE_MISMATCH_MATRIX`) com complexidade de busca $O(1)$ sem tocar no sistema de arquivos.
-   - **C Runtime** ([`src/flux_proto/llvm/runtime/flux_errors.h`](../src/flux_proto/llvm/runtime/flux_errors.h)): Enum `FluxErrorCode` e tabelas de resolução de strings C com busca estática rápida via `switch-case` para LLVM IR e WebAssembly.
-   - **Autoajuda CLI**: `flux --explain <CÓDIGO_OU_MNEMÔNICO>` resolve instantaneamente a explicação completa do erro.
+1. **Catálogo Declarativo Bilíngue**: Todas as especificações de erro (com `trigger`, `message`, `hint`, `example_bad` e `example_good`) residem em [`docs/pt_BR/keywords/KW_*.yaml`](keywords/) e [`docs/en/keywords/KW_*.yaml`](keywords/).
+2. **Compilador Self-Hosted (`CompilerLib`)**: [`DiagnosticCatalog.fdsl`](../../src/CompilerLib/semantic/DiagnosticCatalog.fdsl) provê as operações nativas `diagnosticCreate`, `diagnosticFormat`, `diagnosticExplain`, `diagnosticGetHeader`, `diagnosticGetHint`, `diagnosticGetMnemonic` e `diagnosticGetMessage` consumidas por [`src/main.flux`](../../src/main.flux), além dos módulos de análise (`SemanticCore.fdsl`, `PolyglotToolchain.fdsl`, `ForeignUnitExtractor.fdsl`, `Was*Lowering.fdsl`, `VmCompiler.fdsl`, `InterpBackend.fdsl`).
+3. **Validador Automatizado ([`scripts/docs/sync_errors_catalog.py`](../../scripts/docs/sync_errors_catalog.py))**: Em tempo de build de documentação (`build_docs.py`), verifica paridade 1:1 PT↔EN, obrigatoriedade de `hint:` em 100% dos códigos, unicidade global e consistência com `DiagnosticCatalog.fdsl`, regerando `docs/pt_BR/Errors.md` e `docs/en/Errors.md`.
+4. **Autoajuda CLI (`fluxc --explain`)**: `bin\fluxc.exe --explain SEM017` exibe instantaneamente a explicação oficial e dica prescritiva no terminal.
 
 ---
 
 ## 📐 3. Estrutura Padrão da Seção `errors:` nos Arquivos YAML
 
-Cada palavra-chave, tipo ou operador em `keywords/` deve conter sua seção `errors:` com os campos obrigatórios:
-* `code`: Código alfanumérico padrão de 3 letras da família + 3 dígitos (ex: `TYP401`, `OWN501`).
-* `mnemonic`: Nome mnemônico em SCREAMING_SNAKE_CASE (ex: `EXPECT_INT_GOT_FLOAT`).
-* `severity`: Nível do diagnóstico (`Error`, `Warning` ou `Suggestion`).
-* `trigger`: Descrição técnica da condição exata que dispara o erro.
-* `message`: Mensagem canônica emitida pelo compilador.
-* `hint`: **Campo obrigatório**. Ação prescritiva de correção orientando o usuário como corrigir o código.
-* `example_bad`: Trecho em TheFlux ilustrando o código inválido.
-* `example_good`: Trecho em TheFlux ilustrando a forma canônica corrigida.
-
-### 3.1 Exemplo Canônico em Português (`docs/pt/keywords/KW_op.yaml`)
-```yaml
-restrictions:
-  - 'O nome da operação deve estar em camelCase: `op nomeDaOperacao`.'
-  - 'Parâmetros seguem a convenção `[mut | imut | as] <tipo>: <identificador>`.'
-  - 'O corpo deve terminar obrigatoriamente com um comando `emit` terminal quando possuir retorno.'
-
-errors:
-  - code: "SYN130"
-    mnemonic: "CONTRACT_OP_CANNOT_HAVE_BODY"
-    severity: "Error"
-    trigger: "Operação dentro de 'contract' declarando corpo de execução com '==> { ... }'"
-    message: "Operações dentro de 'contract' definem apenas assinaturas e não podem possuir corpo de execução"
-    hint: "Remova o corpo da operação ('==> { ... }'); implementações pertencem exclusivamente ao 'agent'"
-    example_bad: |
-      contract (CalculadoraContract) {
-        op somar (as int64: a, as int64: b) as int64 ==> {
-          emit(nice, a + b, "ok")
-        }
-      }
-    example_good: |
-      contract (CalculadoraContract) {
-        op somar (as int64: a, as int64: b) as int64
-      }
-```
+Cada arquivo `KW_*.yaml` que define erros utiliza os seguintes campos obrigatórios:
+- `code`: Código no padrão `<FAMÍLIA><3 dígitos>` (ex: `LEX003`, `SEM017`, `POLY001`, `TYP401`).
+- `mnemonic`: Nome canônico em `SCREAMING_SNAKE_CASE`.
+- `severity`: `Error`, `Warning` ou `Suggestion`.
+- `trigger`: Condição exata de disparo no compilador/runtime.
+- `message`: Mensagem canônica emitida pelo compilador.
+- `hint`: **Campo obrigatório**. Ação corretiva objetiva para o desenvolvedor.
+- `example_bad` / `example_good`: Exemplos mínimos reproduzindo falha e correção.
 
 ---
 
-## 📊 4. Matriz Resumida dos 82 Erros Catalogados (Ordem por Classe: 0xx a 7xx)
+## 📊 4. Matriz Resumida dos 89 Erros Catalogados (Por Família)
 
 | Código | Mnemônico | Severidade | Mensagem Padrão | Arquivo Fonte |
 | :--- | :--- | :---: | :--- | :--- |
 | `LEX001` | `INVALID_HASH_COMMENT` | Error | Caractere '#' inválido: esperado '#L' para comentário de linha, '#B...B#' para bloco ou '#D...D#' para docstring | [`KW_comments.yaml`](keywords/KW_comments.yaml) |
 | `LEX002` | `UNTERMINATED_STRING` | Error | String literal não terminada antes do fim da linha | [`KW_LITERAL_string.yaml`](keywords/KW_LITERAL_string.yaml) |
-| `LEX003` | `TABULATION_ERROR` | Error | Tabulação '\t' é proibida no código-fonte TheFlux; utilize múltiplos de 6 espaços | [`KW_comments.yaml`](keywords/KW_comments.yaml) |
+| `LEX003` | `TABULATION_ERROR` | Error | Tabulação '\t' é proibida no código-fonte TheFlux; utilize múltiplos de 3 espaços | [`KW_comments.yaml`](keywords/KW_comments.yaml) |
 | `LEX004` | `NON_ASCII_CHARACTER` | Error | Caractere não-ASCII inválido no código-fonte fora de literais de texto | [`KW_LITERAL_string.yaml`](keywords/KW_LITERAL_string.yaml) |
 | `LEX005` | `UNTERMINATED_DOCSTRING` | Error | Docstring não terminada: esperado delimitador de fechamento 'D#' | [`KW_comments.yaml`](keywords/KW_comments.yaml) |
 | `LEX006` | `UNTERMINATED_BLOCK_COMMENT` | Error | Comentário em bloco não terminado: esperado delimitador de fechamento 'B#' | [`KW_comments.yaml`](keywords/KW_comments.yaml) |
 | `LEX007` | `INVALID_NUMBER_FORMAT` | Error | Formato de número decimal literal inválido | [`KW_LITERAL_float.yaml`](keywords/KW_LITERAL_float.yaml) |
-| `LEX010` | `BOOL_INVALID_LITERAL_CASING` | Error | Literais booleanos no TheFlux devem usar PascalCase ('True' ou 'False') | [`KW_LITERAL_bool.yaml`](keywords/KW_LITERAL_bool.yaml) |
+| `LEX010` | `BOOL_INVALID_LITERAL_CASING` | Error | Literais booleanos no TheFlux devem ser escritos estritamente em minúsculas ('true' ou 'false') | [`KW_LITERAL_bool.yaml`](keywords/KW_LITERAL_bool.yaml) |
 | `SYN100` | `UNEXPECTED_TOKEN` | Error | Símbolo ou estrutura sintática inesperada encontrada no código | [`KW_program.yaml`](keywords/KW_program.yaml) |
 | `SYN105` | `MUT_MISSING_AS_KEYWORD` | Error | Sintaxe inválida de declaração: esperado 'as' após 'mut' | [`KW_mut.yaml`](keywords/KW_mut.yaml) |
 | `SYN120` | `ROUTE_EXPECTED_DOUBLE_ARROW` | Error | Sintaxe inválida de braço no bloco 'route': esperado operador '==>' | [`KW_route.yaml`](keywords/KW_route.yaml) |
@@ -113,6 +85,10 @@ errors:
 | `IMP202` | `CIRCULAR_IMPORT` | Error | Dependência cíclica de importação detectada entre módulos .fdsl | [`KW_use.yaml`](keywords/KW_use.yaml) |
 | `IMP203` | `PRIVATE_OP_ACCESS` | Error | Operações iniciadas com '_' são privadas e não podem ser importadas externamente | [`KW_use.yaml`](keywords/KW_use.yaml) |
 | `IMP204` | `DUPLICATE_IMPORT_ALIAS` | Error | Colisão de identificador: o alias já foi utilizado em outra cláusula de importação | [`KW_use.yaml`](keywords/KW_use.yaml) |
+| `SEM016` | `FREESTANDING_FORBIDDEN_FEATURE` | Error | Recurso não permitido em modo freestanding / biblioteca estática sem runtime padrão | [`KW_program.yaml`](keywords/KW_program.yaml) |
+| `SEM017` | `UNSAFE_REQUIRED` | Error | Operação de baixo nível, memória bruta, atômica ou FFI/ASM exige bloco explícito 'unsafe { ... }' | [`KW_unsafe.yaml`](keywords/KW_unsafe.yaml) |
+| `SEM018` | `WASM_UNSUPPORTED_HW_OP` | Error | Instruções físicas de CPU ou `inline "asm"` não são suportadas neste alvo de compilação (ex: WebAssembly Sandbox) | [`KW_inline.yaml`](keywords/KW_inline.yaml) |
+| `SEM019` | `WASM_UNSUPPORTED_HOST_ABI` | Error | APIs nativas e contratos ABI do sistema host não são suportados no alvo WebAssembly (wat-*/was-*) | [`KW_extern.yaml`](keywords/KW_extern.yaml) |
 | `SEM301` | `INT_LITERAL_OUT_OF_RANGE` | Error | Valor literal excede os limites suportados pelo tipo inteiro | [`KW_TYPE_int.yaml`](keywords/KW_TYPE_int.yaml) |
 | `SEM303` | `UNDEFINED_IDENTIFIER` | Error | Identificador não declarado: a variável precisa ser declarada com 'mut' ou 'imut' | [`KW_mut.yaml`](keywords/KW_mut.yaml) |
 | `SEM304` | `DUPLICATE_IDENTIFIER` | Error | Identificador duplicado: a variável já foi declarada anteriormente neste mesmo escopo | [`KW_mut.yaml`](keywords/KW_mut.yaml) |
@@ -174,14 +150,17 @@ errors:
 | `RT707` | `MATH_DOMAIN_SQRT` | Error | Radicando negativo em raiz par: esperado x >= 0 para números reais | [`KW_OP_arithmetic.yaml`](keywords/KW_OP_arithmetic.yaml) |
 | `RT708` | `MATH_DOMAIN_TRIG` | Error | Argumento fora do domínio trigonométrico inverso: esperado -1.0 <= x <= 1.0 | [`KW_OP_arithmetic.yaml`](keywords/KW_OP_arithmetic.yaml) |
 | `RT709` | `MATH_POWER_UNDEFINED` | Error | Potência indefinida para base zero e expoente não-positivo | [`KW_OP_arithmetic.yaml`](keywords/KW_OP_arithmetic.yaml) |
+| `POLY001` | `POLYGLOT_TOOLCHAIN_MISSING` | Error | Compilador ou toolchain estrangeiro exigido para a linguagem solicitada não foi encontrado no sistema | [`KW_foreign.yaml`](keywords/KW_foreign.yaml) |
+| `POLY002` | `POLYGLOT_COMPILE_ERROR` | Error | Falha ao compilar código estrangeiro poliglota ou incompatibilidade na assinatura C-ABI | [`KW_foreign.yaml`](keywords/KW_foreign.yaml) |
+| `POLY003` | `FOREIGN_UNSUPPORTED_TARGET` | Error | Unidade estrangeira poliglota incompatível com o alvo de compilação selecionado (wat-*/was-*) | [`KW_foreign.yaml`](keywords/KW_foreign.yaml) |
 
 ---
 
 ## 🔬 5. Detalhamento Analítico Completo dos Diagnósticos
 
-### 5.0 Classe 0xx — Léxico e Tokenização (`LEX` 001–099)
+### 5.0 Família `LEX` (001–099) — Léxico e Tokenização
 
-*Erros relacionados a literais, delimitadores e caracteres inválidos. Total de diagnósticos catalogados: 8.*
+*Erros relacionados a literais, delimitadores, indentação e tokens léxicos. Total de diagnósticos catalogados: 8.*
 
 #### `LEX001` — `INVALID_HASH_COMMENT`
 * **Severidade**: `Error`
@@ -224,9 +203,9 @@ mut as string: s = "texto fechado"
 #### `LEX003` — `TABULATION_ERROR`
 * **Severidade**: `Error`
 * **Arquivo Fonte**: [`KW_comments.yaml`](keywords/KW_comments.yaml)
-* **Gatilho**: Uso de caractere de tabulação (	) no código-fonte
-* **Mensagem Padrão**: *"Tabulação '\t' é proibida no código-fonte TheFlux; utilize múltiplos de 6 espaços"*
-* **Dica de Correção**: 💡 Substitua caracteres de tabulação '\t' por múltiplos de 6 espaços
+* **Gatilho**: Uso de caractere de tabulação (\t) no código-fonte
+* **Mensagem Padrão**: *"Tabulação '\t' é proibida no código-fonte TheFlux; utilize múltiplos de 3 espaços"*
+* **Dica de Correção**: 💡 Substitua caracteres de tabulação '\t' por múltiplos de 3 espaços
 
 **Exemplo Incorreto:**
 ```theflux
@@ -238,7 +217,7 @@ program (Main) {
 **Exemplo Corrigido:**
 ```theflux
 program (Main) {
-      print("ola")
+   print("ola")
 }
 ```
 
@@ -331,25 +310,25 @@ mut as float64: f = 3.1415
 #### `LEX010` — `BOOL_INVALID_LITERAL_CASING`
 * **Severidade**: `Error`
 * **Arquivo Fonte**: [`KW_LITERAL_bool.yaml`](keywords/KW_LITERAL_bool.yaml)
-* **Gatilho**: Uso de literal booleano em minúsculo ou caixa alta (true, false, TRUE, FALSE)
-* **Mensagem Padrão**: *"Literais booleanos no TheFlux devem usar PascalCase ('True' ou 'False')"*
-* **Dica de Correção**: 💡 Utilize 'True' ou 'False' com a primeira letra maiúscula
+* **Gatilho**: Uso de literal booleano com capitalização inválida (True, False, TRUE, FALSE)
+* **Mensagem Padrão**: *"Literais booleanos no TheFlux devem ser escritos estritamente em minúsculas ('true' ou 'false')"*
+* **Dica de Correção**: 💡 Utilize 'true' ou 'false' totalmente em letras minúsculas
 
 **Exemplo Incorreto:**
-```theflux
-mut as bool: ativo = true
-```
-
-**Exemplo Corrigido:**
 ```theflux
 mut as bool: ativo = True
 ```
 
+**Exemplo Corrigido:**
+```theflux
+mut as bool: ativo = true
+```
+
 ---
 
-### 5.1 Classe 1xx — Sintaxe e Estrutura Gramatical (`SYN` 100–199)
+### 5.1 Família `SYN` (100–199) — Sintático e Estrutura Gramatical
 
-*Erros de estrutura gramatical, conectores `==>` e declarações canônicas de tipos e coleções. Total de diagnósticos catalogados: 9.*
+*Erros estruturais de análise sintática e formas gramaticais. Total de diagnósticos catalogados: 9.*
 
 #### `SYN100` — `UNEXPECTED_TOKEN`
 * **Severidade**: `Error`
@@ -538,9 +517,9 @@ mut as set of string: s = {"a", "b"}
 
 ---
 
-### 5.2 Classe 2xx — Módulos e Resolução de Importações (`IMP` 200–299)
+### 5.2 Família `IMP` (200–299) — Módulos e Resolução de Importações
 
-*Erros de resolução de módulos `.fdsl`, ciclos de dependência e controle de acesso privado. Total de diagnósticos catalogados: 4.*
+*Erros de resolução de módulos `use` e visibilidade entre `.fdsl`. Total de diagnósticos catalogados: 4.*
 
 #### `IMP201` — `MODULE_NOT_FOUND`
 * **Severidade**: `Error`
@@ -621,9 +600,127 @@ use ModuloB as MB
 
 ---
 
-### 5.3 Classe 3xx — Análise Semântica e Escopos (`SEM` 300–399)
+### 5.3 Família `SEM` (016–019, 300–399) — Análise Semântica, FFI e Segurança
 
-*Erros de regras da linguagem, convenções de nomenclatura, escopos e contratos. Total de diagnósticos catalogados: 24.*
+*Regras semânticas de escopo, convenções, segurança `unsafe` e alvos. Total de diagnósticos catalogados: 28.*
+
+#### `SEM016` — `FREESTANDING_FORBIDDEN_FEATURE`
+* **Severidade**: `Error`
+* **Arquivo Fonte**: [`KW_program.yaml`](keywords/KW_program.yaml)
+* **Gatilho**: Uso de construção dependente de runtime padrão em unidade ou modo freestanding reservado (TheFlux.ebnf v1.2+)
+* **Mensagem Padrão**: *"Recurso não permitido em modo freestanding / biblioteca estática sem runtime padrão"*
+* **Dica de Correção**: 💡 Restrinja o código em modo freestanding a tipos escalares, rawptr e chamadas FFI/OS diretas ou recompile com runtime padrão
+
+**Exemplo Incorreto:**
+```theflux
+# Em modo freestanding planejado (sem libfluxrt):
+program (Main) {
+   mut as list of int64: xs = [1, 2, 3]
+}
+```
+
+**Exemplo Corrigido:**
+```theflux
+export "C" op somaFreestanding (as int64: a, as int64: b) as int64 ==> {
+   mut as int64: r = a + b
+   emit(nice, r, "ok")
+}
+```
+
+---
+
+#### `SEM017` — `UNSAFE_REQUIRED`
+* **Severidade**: `Error`
+* **Arquivo Fonte**: [`KW_unsafe.yaml`](keywords/KW_unsafe.yaml)
+* **Gatilho**: Invocação de operação rawptr, atômica, TLS, intrínseco de CPU, dylib, símbolo extern, `inline "asm"` ou `inline "<lang>"` fora de um bloco `unsafe { ... }`
+* **Mensagem Padrão**: *"Operação de baixo nível, memória bruta, atômica ou FFI/ASM exige bloco explícito 'unsafe { ... }'"*
+* **Dica de Correção**: 💡 Envolva a chamada ou expressão sensível dentro de um bloco 'unsafe { ... }' e garanta ponteiros e limites válidos
+
+**Exemplo Incorreto:**
+```theflux
+use LowLevelStdLib as Low
+
+program (Main) {
+   mut as rawptr: ptr = lowRawAlloc(16)
+}
+```
+
+**Exemplo Corrigido:**
+```theflux
+use LowLevelStdLib as Low
+
+program (Main) {
+   unsafe {
+      mut as rawptr: ptr = lowRawAlloc(16)
+      lowRawFree(ptr)
+   }
+}
+```
+
+---
+
+#### `SEM018` — `WASM_UNSUPPORTED_HW_OP`
+* **Severidade**: `Error`
+* **Arquivo Fonte**: [`KW_inline.yaml`](keywords/KW_inline.yaml)
+* **Gatilho**: Uso de instruções físicas de CPU (`inline "asm"`, `lowCpuCpuid`, `lowCpuXgetbv`, `lowCpuRdtsc`, `lowCpuArm64*`, `lowCpuRiscv*`) em alvo que não emite código de máquina nativo (`wat-*`/`was-*` ou, para `inline "asm"`, `in`/`vm`/`vmr`)
+* **Mensagem Padrão**: *"Instruções físicas de CPU ou `inline "asm"` não são suportadas neste alvo de compilação (ex: WebAssembly Sandbox)"*
+* **Dica de Correção**: 💡 Compile com '--target llvm' para `inline "asm"` ou use '--target llvm'/'in'/'vm'/'vmr' para intrínsecos de hardware compatíveis
+
+**Exemplo Incorreto:**
+```theflux
+program (Main) {
+   unsafe {
+      mut as int64: x = inline "asm" ( "rdtsc" : "=A" ) as int64
+   }
+}
+# Compilado com --target was-1.0 -> [SEM018 - WASM_UNSUPPORTED_HW_OP]
+```
+
+**Exemplo Corrigido:**
+```theflux
+# Compile com '--target llvm' em host x86_64:
+program (Main) {
+   unsafe {
+      mut as int64: a = 10
+      mut as int64: b = 32
+      mut as int64: s = inline "asm" ( "lea ($1, $2), $0" : "=r" : "r"(a), "r"(b) : "memory" ) as int64
+      print(s)
+   }
+}
+```
+
+---
+
+#### `SEM019` — `WASM_UNSUPPORTED_HOST_ABI`
+* **Severidade**: `Error`
+* **Arquivo Fonte**: [`KW_extern.yaml`](keywords/KW_extern.yaml)
+* **Gatilho**: Uso de contrato `extern` nativo do host, bibliotecas dinâmicas (`lowDylib*`) ou FFI do sistema operacional (`win32`/`posix`/`libc`) ao compilar para WebAssembly (`wat-*`/`was-*`)
+* **Mensagem Padrão**: *"APIs nativas e contratos ABI do sistema host não são suportados no alvo WebAssembly (wat-*/was-*)"*
+* **Dica de Correção**: 💡 Compile para '--target llvm', '--target in' ou '--target vm'/'vmr' ao usar extern nativo, dylibs ou APIs do SO host
+
+**Exemplo Incorreto:**
+```theflux
+extern "C" from "libc" contract (HostC) {
+   op hostPid = "getpid" () as int32
+}
+# Compilado com --target was-1.0 -> [SEM019 - WASM_UNSUPPORTED_HOST_ABI]
+```
+
+**Exemplo Corrigido:**
+```theflux
+# Execute em alvos nativos/host (--target llvm / in / vmr):
+extern "C" from "libc" contract (HostC) {
+   op hostPid = "getpid" () as int32
+}
+program (Main) {
+   unsafe {
+      mut as int32: pid = hostPid()
+      print(pid)
+   }
+}
+```
+
+---
 
 #### `SEM301` — `INT_LITERAL_OUT_OF_RANGE`
 * **Severidade**: `Error`
@@ -1130,9 +1227,9 @@ enum (Status) {
 
 ---
 
-### 5.4 Classe 4xx — Sistema de Tipos e Tipagem Estática (`TYP` 400–499)
+### 5.4 Família `TYP` (400–499) — Sistema de Tipos e Tipagem Estática
 
-*Erros de incompatibilidade direcional de tipos estáticos, coerções e retornos. Total de diagnósticos catalogados: 20.*
+*Incompatibilidades estáticas entre tipos primitivos, compostos e retornos. Total de diagnósticos catalogados: 20.*
 
 #### `TYP401` — `EXPECT_INT_GOT_FLOAT`
 * **Severidade**: `Error`
@@ -1443,16 +1540,16 @@ mut as bool: b = (1 != 0)
 * **Arquivo Fonte**: [`KW_LITERAL_bool.yaml`](keywords/KW_LITERAL_bool.yaml)
 * **Gatilho**: Uma variável ou expressão condicional booleana recebe uma string
 * **Mensagem Padrão**: *"A expressão esperava um booleano (bool) e recebeu texto (string)"*
-* **Dica de Correção**: 💡 Compare o texto explicitamente (ex: 's == "True"')
+* **Dica de Correção**: 💡 Compare o texto explicitamente (ex: 's == "true"')
 
 **Exemplo Incorreto:**
 ```theflux
-mut as bool: b = "True"
+mut as bool: b = "true"
 ```
 
 **Exemplo Corrigido:**
 ```theflux
-mut as bool: b = ("True" == "True")
+mut as bool: b = ("true" == "true")
 ```
 
 ---
@@ -1520,9 +1617,9 @@ mut as int64: x = 1
 
 ---
 
-### 5.5 Classe 5xx — Posse de Memória (Ownership) e Mutabilidade (`OWN` 500–599)
+### 5.5 Família `OWN` (500–599) — Posse de Memória (*Ownership*) e Mutabilidade
 
-*Erros de ciclo de vida de memória, reatribuição imutável, uso pós-movimentação e coleções. Total de diagnósticos catalogados: 5.*
+*Violações de posse de memória, empréstimos e imutabilidade. Total de diagnósticos catalogados: 5.*
 
 #### `OWN501` — `CANNOT_MUTATE_IMMUTABLE`
 * **Severidade**: `Error`
@@ -1629,9 +1726,9 @@ mut as list of int64: xs = [1, 2, 3]
 
 ---
 
-### 5.6 Classe 6xx — Concorrência, Atores e Máquinas de Estado (FSM) (`CON` 600–699)
+### 5.6 Família `CON` (600–699) — Concorrência, Atores e Máquinas de Estado (*FSM*)
 
-*Erros de concorrência, transições de estado na FSM e mailboxes de atores. Total de diagnósticos catalogados: 3.*
+*Erros de concorrência, canais e máquinas de estado. Total de diagnósticos catalogados: 3.*
 
 #### `CON601` — `FSM_INVALID_STATE_TRANSITION`
 * **Severidade**: `Error`
@@ -1692,9 +1789,9 @@ channelClose(ch)
 
 ---
 
-### 5.7 Classe 7xx — Tempo de Execução Nativa (Runtime) (`RT` 700–799)
+### 5.7 Família `RT` (700–799) — Tempo de Execução Nativa (*Runtime*)
 
-*Erros e exceções geradas pelo motor nativo de execução em tempo de runtime. Total de diagnósticos catalogados: 9.*
+*Falhas detectadas em tempo de execução nos alvos nativos e VMs. Total de diagnósticos catalogados: 9.*
 
 #### `RT701` — `DIVISION_BY_ZERO`
 * **Severidade**: `Error`
@@ -1898,66 +1995,162 @@ route {
 
 ---
 
+### 5.8 Família `POLY` (001–003) — Unidades Estrangeiras e Interoperabilidade Poliglota
 
-## 🛠️ 6. Ferramentas de Automação e Validação do Catálogo
+*Diagnósticos do subsistema poliglota real (`foreign`, `inline`, `extern file`). Total de diagnósticos catalogados: 3.*
 
-### 6.1 `scripts/sync_errors_catalog.py`
-Script principal do pipeline AOT com os modos de operação:
-1. **Validação Estrita (`--validate-only`)**: Inspeciona todos os YAMLs e valida se:
-   - Todos os códigos seguem o padrão `[A-Z]{2,4}\d{3}` e respeitam os limites numéricos de sua família.
-   - Não existem códigos ou mnemônicos duplicados.
-   - **100% dos erros possuem o campo `hint:` preenchido e não vazio** (falha impeditiva no build).
-2. **Geração de Código Python**: Produz [`src/flux_proto/diagnostics/catalog_data.py`](../src/flux_proto/diagnostics/catalog_data.py).
-3. **Geração de Runtime C**: Produz [`src/flux_proto/llvm/runtime/flux_errors.h`](../src/flux_proto/llvm/runtime/flux_errors.h).
-4. **Geração de Documentação**: Produz este catálogo oficial unificado [`docs/pt/Errors.md`](Errors.md).
+#### `POLY001` — `POLYGLOT_TOOLCHAIN_MISSING`
+* **Severidade**: `Error`
+* **Arquivo Fonte**: [`KW_foreign.yaml`](keywords/KW_foreign.yaml)
+* **Gatilho**: Compilador/toolchain nativo exigido para unidade `foreign` ou `inline "<lang>"` não encontrado no PATH nem configurado via `--foreign-cc` ou `polyglot.toml`
+* **Mensagem Padrão**: *"Compilador ou toolchain estrangeiro exigido para a linguagem solicitada não foi encontrado no sistema"*
+* **Dica de Correção**: 💡 Instale a toolchain correspondente (ex: clang, rustc, zig, fpc, flang, nasm, go, nvcc, python) ou configure '--foreign-cc <lang>=<cmd>' / polyglot.toml; use 'fluxbuilder --polyglot-probe'
 
-### 6.2 Comando CLI `flux --explain <CÓDIGO>`
-Permite que o desenvolvedor consulte diretamente no terminal qualquer diagnóstico oficial:
-```powershell
-python -m flux_proto.cli --explain TYP401
-python -m flux_proto.cli --explain OWN501
-python -m flux_proto.cli --explain RT701
+**Exemplo Incorreto:**
+```theflux
+foreign "fortran" {
+   ! Executado sem flang/gfortran instalado -> [POLY001 - POLYGLOT_TOOLCHAIN_MISSING]
+}
+program (Main) { }
+```
+
+**Exemplo Corrigido:**
+```theflux
+# Verifique toolchains com 'fluxbuilder --polyglot-probe' antes de compilar:
+foreign "c" {
+   #include <stdint.h>
+   int64_t ok_fn(int64_t x) { return x + 1; }
+}
+extern "c" contract (OkC) { op okFn = "ok_fn" (as int64: x) as int64 }
+program (Main) {
+   unsafe { print(okFn(41)) }
+}
 ```
 
 ---
 
-## 📋 7. Checklist de Implementação e Rastreamento de Execução
+#### `POLY002` — `POLYGLOT_COMPILE_ERROR`
+* **Severidade**: `Error`
+* **Arquivo Fonte**: [`KW_foreign.yaml`](keywords/KW_foreign.yaml)
+* **Gatilho**: Erro de compilação na unidade estrangeira ou falha de invocação FFI/ABI em runtime poliglota
+* **Mensagem Padrão**: *"Falha ao compilar código estrangeiro poliglota ou incompatibilidade na assinatura C-ABI"*
+* **Dica de Correção**: 💡 Verifique a sintaxe na linguagem de origem, símbolos exportados (ex: extern "C" / //export) e os tipos do contrato TheFlux
 
-- [x] **Fase 1: Infraestrutura de Scripts e Validação Estrita**
-  - [x] Criar `scripts/sync_errors_catalog.py` com geradores AOT (Python, C e Markdown).
-  - [x] Implementar validação mandatória de `hint:` para 100% dos diagnósticos.
-  - [x] Implementar motor de consulta em memória `src/flux_proto/diagnostics/catalog.py` e matriz de coerção $O(1)$.
-- [x] **Fase 2: Enriquecimento dos Arquivos YAML (Grupo 1: Declarações e Tipos Básicos)**
-  - [x] `KW_program.yaml` (`SYN100`, `SYN140`, `SEM310`, `SEM311`, `SEM312`, `TYP499`).
-  - [x] `KW_mut.yaml` (`SYN105`, `SEM303`, `SEM304`, `SEM306`).
-  - [x] `KW_imut.yaml` (`SEM305`, `SEM307`, `OWN501`, `OWN502`).
-  - [x] `KW_TYPE_int.yaml` (`TYP401`..`TYP404`, `SEM301`).
-  - [x] `KW_TYPE_float.yaml` (`TYP421`..`TYP423`).
-  - [x] `KW_TYPE_complex.yaml` (`TYP411`..`TYP414`).
-  - [x] `KW_TYPE_string.yaml` (`TYP431`..`TYP434`).
-  - [x] `KW_LITERAL_bool.yaml` (`TYP441`..`TYP443`, `LEX010`).
-- [x] **Fase 3: Enriquecimento dos Arquivos YAML (Grupo 2: Módulos, Contratos e Agentes)**
-  - [x] `KW_use.yaml` (`IMP201`, `IMP202`, `IMP203`, `IMP204`).
-  - [x] `KW_contract.yaml` (`SEM330`, `SEM331`, `SYN130`).
-  - [x] `KW_agent.yaml` (`SEM340`, `SEM341`, `SEM342`, `CON603`).
-  - [x] `KW_emit.yaml` (`SEM350`, `SEM351`, `TYP450`).
-  - [x] `KW_route.yaml` (`SEM320`, `SYN120`).
-  - [x] `KW_struct.yaml` (`SEM360`..`SEM363`).
-  - [x] `KW_enum.yaml` (`SEM370`..`SEM372`).
-- [x] **Fase 4: Enriquecimento dos Arquivos YAML (Grupo 3: Coleções, Concorrência e Runtime)**
-  - [x] `KW_comments.yaml` (`LEX001`, `LEX003`, `LEX005`, `LEX006`).
-  - [x] `KW_LITERAL_string.yaml` (`LEX002`, `LEX004`).
-  - [x] `KW_LITERAL_float.yaml` (`LEX007`).
-  - [x] `KW_TYPE_tensor.yaml` (`SYN150`, `SYN151`, `RT705`).
-  - [x] `KW_TYPE_list.yaml` (`SYN160`, `OWN505`, `RT702`).
-  - [x] `KW_TYPE_set.yaml` (`SYN161`).
-  - [x] `KW_borrow.yaml` (`OWN503`, `OWN504`).
-  - [x] `KW_spawn.yaml` (`CON601`, `CON602`).
-  - [x] `KW_OP_arithmetic.yaml` (`RT701`).
-  - [x] `KW_keep.yaml` (`RT703`).
-  - [x] `KW_infinite.yaml` (`RT704`).
-- [x] **Fase 5: Integração no Compilador e Homologação Multi-Backend**
-  - [x] Atualizar `src/flux_proto/semantic/diagnostic.py` para emitir `💡 Dica: <hint>` de forma padronizada.
-  - [x] Atualizar `src/flux_proto/cli.py` para emitir formato canônico e dicas em erros léxicos, sintáticos e importações.
-  - [x] Criar suite de testes em `scratch/` e homologar a tríade e dicas para todas as famílias.
-  - [x] Executar `python backend_compliance.py` garantindo 360/360 testes passando nos 6 backends.
+**Exemplo Incorreto:**
+```theflux
+foreign "c" {
+   int64_t broken( { return 1; }
+}
+program (Main) { }
+```
+
+**Exemplo Corrigido:**
+```theflux
+foreign "c" {
+   #include <stdint.h>
+   int64_t valid_fn(int64_t a) { return a * 2; }
+}
+program (Main) { }
+```
+
+---
+
+#### `POLY003` — `FOREIGN_UNSUPPORTED_TARGET`
+* **Severidade**: `Error`
+* **Arquivo Fonte**: [`KW_foreign.yaml`](keywords/KW_foreign.yaml)
+* **Gatilho**: Uso de bloco `foreign`, expressão `inline "<lang>"` ou `extern ... file` em alvo incompatível como WebAssembly (`wat-*`/`was-*`)
+* **Mensagem Padrão**: *"Unidade estrangeira poliglota incompatível com o alvo de compilação selecionado (wat-*/was-*)"*
+* **Dica de Correção**: 💡 Blocos foreign e inline poliglotas nativos exigem execução no host/nativo; compile com '--target llvm', '--target in', '--target vm' ou '--target vmr'
+
+**Exemplo Incorreto:**
+```theflux
+foreign "c" {
+   int64_t host_only(int64_t x) { return x; }
+}
+# Compilado com --target was-1.0 -> [POLY003 - FOREIGN_UNSUPPORTED_TARGET]
+```
+
+**Exemplo Corrigido:**
+```theflux
+# Execute com '--target llvm', '--target in' ou '--target vmr':
+foreign "c" {
+   #include <stdint.h>
+   int64_t host_ok(int64_t x) { return x; }
+}
+program (Main) { }
+```
+
+---
+
+## 🧩 6. Códigos Legados `E0001–E0010`, Referência EBNF e Ferramentas CLI
+
+### 6.1 Códigos Semânticos Internos (`E0001–E0010` — `CompilerLib`)
+Além das 9 famílias padronizadas em YAML, os verificadores internos (`MutabilityChecker.fdsl`, `OwnershipChecker.fdsl`, `TypeChecker.fdsl`, `ContractChecker.fdsl`, `EmitChecker.fdsl`) e [`DiagnosticCatalog.fdsl`](../../src/CompilerLib/semantic/DiagnosticCatalog.fdsl) também mantêm suporte aos códigos históricos `E0001`–`E0010`:
+
+| Código | Descrição (`DiagnosticCatalog::diagnosticExplain`) | Equivalente Canônico |
+| :---: | :--- | :--- |
+| `E0001` | Symbol not found. Check if variable or function is declared. | `SEM303` |
+| `E0002` | Reassignment to immutable variable. Declare with 'mut' if modification is needed. | `OWN501` |
+| `E0003` | Type mismatch. The expression type does not match target type. | `TYP499` |
+| `E0004` | Invalid capitalization convention. Agents/contracts must be PascalCase, vars/ops camelCase. | `SEM330` / `SEM331` / `SEM341` |
+| `E0005` | Use after move. The value has already been transferred. | `OWN503` |
+| `E0006` | Contract implementation incomplete. Agent must implement all contract operations. | `SEM340` |
+| `E0007` | Missing emit in operation body. All branches must produce an emit. | `SEM350` / `SEM351` |
+| `E0008` | Duplicate declaration of identifier in the same scope. | `SEM304` |
+| `E0009` | Invalid argument count in call. | `SEM` (aridade) |
+| `E0010` | Module import not found. | `IMP201` |
+
+### 6.2 Produção `diagnostic_code` em `TheFlux.ebnf`
+A gramática formal [`TheFlux.ebnf`](TheFlux.ebnf) declara a produção `diagnostic_code` contemplando: `LEX001`, `LEX002`, `LEX003`, `LEX004`, `LEX005`, `LEX006`, `LEX007`, `PAR001`, `PAR002`, `PAR003`, `PAR004`, `PAR005`, `PAR006`, `PAR007`, `PAR008`, `SEM001`, `SEM002`, `SEM003`, `SEM004`, `SEM005`, `SEM006`, `SEM007`, `SEM008`, `SEM009`, `SEM010`, `SEM011`, `SEM012`, `SEM013`, `SEM014`, `SEM015`, `SEM016`, `SEM017`, `SEM018`, `SEM019`, `POLY001`, `POLY002`, `POLY003`, `SUG001`. *(Observação: `PAR001..PAR008` mapeiam para `SYN100..SYN161`, `SEM001..SEM015` para `SEM301..SEM372`/`OWN`/`TYP`, `SEM016` é reservado para modo `--freestanding` e `SUG001` identifica sugestões de estilo.)*
+
+### 6.3 Comando CLI `fluxc --explain` e Auditoria
+```powershell
+# Consultar explicação e dica oficial diretamente via compilador nativo:
+.\bin\fluxc.exe --explain SEM017
+.\bin\fluxc.exe --explain POLY001
+.\bin\fluxc.exe --explain RT701
+
+# Validar catálogo e paridade documental (0 erros, 100% hints):
+python scripts/docs/sync_errors_catalog.py --validate-only
+python scripts/docs/check_i18n_parity.py
+
+# Rodar suítes de conformidade (exemplos canônicos e EXPECT_ERROR):
+python examples/00_compliance_wast.py --jobs 6
+python examples/01_compliance_all.py --ca --jobs 6
+python examples/02_compliance_wasmer.py --ca --jobs 6
+```
+
+---
+
+## ✅ 7. Cobertura por Arquivo Fonte (30 arquivos `KW_*.yaml`, 89 códigos)
+
+- [`KW_LITERAL_bool.yaml`](keywords/KW_LITERAL_bool.yaml): `LEX010`, `TYP441`, `TYP442`, `TYP443`
+- [`KW_LITERAL_float.yaml`](keywords/KW_LITERAL_float.yaml): `LEX007`
+- [`KW_LITERAL_string.yaml`](keywords/KW_LITERAL_string.yaml): `LEX002`, `LEX004`
+- [`KW_OP_arithmetic.yaml`](keywords/KW_OP_arithmetic.yaml): `RT701`, `RT706`, `RT707`, `RT708`, `RT709`
+- [`KW_TYPE_complex.yaml`](keywords/KW_TYPE_complex.yaml): `TYP411`, `TYP412`, `TYP413`, `TYP414`
+- [`KW_TYPE_float.yaml`](keywords/KW_TYPE_float.yaml): `TYP421`, `TYP422`, `TYP423`
+- [`KW_TYPE_int.yaml`](keywords/KW_TYPE_int.yaml): `SEM301`, `TYP401`, `TYP402`, `TYP403`, `TYP404`
+- [`KW_TYPE_list.yaml`](keywords/KW_TYPE_list.yaml): `SYN160`, `OWN505`, `RT702`
+- [`KW_TYPE_set.yaml`](keywords/KW_TYPE_set.yaml): `SYN161`
+- [`KW_TYPE_string.yaml`](keywords/KW_TYPE_string.yaml): `TYP431`, `TYP432`, `TYP433`, `TYP434`
+- [`KW_TYPE_tensor.yaml`](keywords/KW_TYPE_tensor.yaml): `SYN150`, `SYN151`, `RT705`
+- [`KW_agent.yaml`](keywords/KW_agent.yaml): `SEM340`, `SEM341`, `SEM342`, `CON603`
+- [`KW_borrow.yaml`](keywords/KW_borrow.yaml): `OWN503`, `OWN504`
+- [`KW_comments.yaml`](keywords/KW_comments.yaml): `LEX001`, `LEX003`, `LEX005`, `LEX006`
+- [`KW_contract.yaml`](keywords/KW_contract.yaml): `SYN130`, `SEM330`, `SEM331`
+- [`KW_emit.yaml`](keywords/KW_emit.yaml): `SEM350`, `SEM351`, `TYP450`
+- [`KW_enum.yaml`](keywords/KW_enum.yaml): `SEM370`, `SEM371`, `SEM372`
+- [`KW_extern.yaml`](keywords/KW_extern.yaml): `SEM019`
+- [`KW_foreign.yaml`](keywords/KW_foreign.yaml): `POLY001`, `POLY002`, `POLY003`
+- [`KW_imut.yaml`](keywords/KW_imut.yaml): `SEM305`, `SEM307`, `OWN501`, `OWN502`
+- [`KW_infinite.yaml`](keywords/KW_infinite.yaml): `RT704`
+- [`KW_inline.yaml`](keywords/KW_inline.yaml): `SEM018`
+- [`KW_keep.yaml`](keywords/KW_keep.yaml): `RT703`
+- [`KW_mut.yaml`](keywords/KW_mut.yaml): `SYN105`, `SEM303`, `SEM304`, `SEM306`
+- [`KW_program.yaml`](keywords/KW_program.yaml): `SYN100`, `SYN140`, `SEM016`, `SEM310`, `SEM311`, `SEM312`, `TYP499`
+- [`KW_route.yaml`](keywords/KW_route.yaml): `SYN120`, `SEM320`
+- [`KW_spawn.yaml`](keywords/KW_spawn.yaml): `CON601`, `CON602`
+- [`KW_struct.yaml`](keywords/KW_struct.yaml): `SEM360`, `SEM361`, `SEM362`, `SEM363`
+- [`KW_unsafe.yaml`](keywords/KW_unsafe.yaml): `SEM017`
+- [`KW_use.yaml`](keywords/KW_use.yaml): `IMP201`, `IMP202`, `IMP203`, `IMP204`

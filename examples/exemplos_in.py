@@ -21,7 +21,13 @@ if hasattr(sys.stderr, "reconfigure"):
 
 RAIZ = Path(__file__).resolve().parent.parent
 EXAMPLES_DIR = RAIZ / "examples"
-FLUXC = RAIZ / "bin" / "fluxc.exe"
+BIN_DIR = RAIZ / "bin"
+FLUXC = BIN_DIR / "fluxc.exe"
+
+if str(EXAMPLES_DIR) not in sys.path:
+    sys.path.insert(0, str(EXAMPLES_DIR))
+
+import compliance_common as cc
 
 SUITES: dict[str, Path] = {
     "ca": EXAMPLES_DIR / "Canon",
@@ -36,26 +42,29 @@ STDIN_MAP: dict[str, str] = {
 
 
 def stdin_para(path: Path) -> str:
-    yaml_path = path.with_suffix(".yaml")
-    if yaml_path.is_file():
-        lines = yaml_path.read_text(encoding="utf-8", errors="replace").splitlines()
-        vals: list[str] = []
-        in_inputs = False
-        for ln in lines:
-            s = ln.strip()
-            if not in_inputs:
-                in_inputs = s == "inputs:" or s.startswith("inputs:")
-                continue
-            if s.startswith("- "):
-                item = s[2:].strip()
-                if len(item) >= 2 and item[0] == '"' and item[-1] == '"':
-                    item = item[1:-1]
-                vals.append(item)
-            elif s and not s.startswith("#"):
-                break
-        if vals:
-            return "\n".join(vals) + "\n"
+    meta = cc.load_example_meta(path)
+    inputs = cc.extract_inputs_from_meta(meta)
+    if inputs is not None:
+        return "\n".join(inputs) + "\n"
     return STDIN_MAP.get(path.name, "")
+
+
+def check_disabled(flux_path: Path | None, target_key: str) -> tuple[str, str] | None:
+    if flux_path is None:
+        return None
+    meta = cc.load_example_meta(flux_path)
+    return cc.check_target_disabled(meta, target_key, extra_bin_dirs=(BIN_DIR,))
+
+
+def print_summary(acertos: int, erros: int, nao_hab: list[tuple[str, str, str]]) -> int:
+    if nao_hab:
+        print(f"\nNão habilitados ({cc.MD_DISABLED} {len(nao_hab)}):")
+        for nome, cat, reason in nao_hab:
+            print(f"  {cc.MD_DISABLED} {nome} [{cat}]: {reason}")
+        print(f"\n{acertos} sucesso, {erros} falha(s), {len(nao_hab)} nao habilitado(s)")
+    else:
+        print(f"\n{acertos} sucesso, {erros} falha(s)")
+    return 0 if erros == 0 else 1
 
 
 def coletar_flux(args: argparse.Namespace) -> list[Path]:
@@ -93,9 +102,15 @@ def main() -> int:
     env = dict(os.environ, FLUX_CI="1", PYTHONIOENCODING="utf-8")
     acertos = 0
     erros = 0
+    nao_hab: list[tuple[str, str, str]] = []
 
     for path in flux_files:
         nome = path.name
+        dis = check_disabled(path, "in")
+        if dis is not None:
+            nao_hab.append((nome, dis[0], dis[1]))
+            print(f"  {cc.MD_DISABLED} DESAB {nome}: [{dis[0]}] {dis[1]}")
+            continue
         try:
             r = subprocess.run(
                 [str(FLUXC), "--target", "in", str(path)],
@@ -122,8 +137,7 @@ def main() -> int:
             erros += 1
             print(f"FALHA  {nome}: TIMEOUT ({args.timeout}s)")
 
-    print(f"\n{acertos} sucesso, {erros} falha(s)")
-    return 0 if erros == 0 else 1
+    return print_summary(acertos, erros, nao_hab)
 
 
 if __name__ == "__main__":

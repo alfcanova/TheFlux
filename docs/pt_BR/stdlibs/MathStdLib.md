@@ -1,7 +1,7 @@
 # 📚 `MathStdLib` — Biblioteca Matemática Fundamental, Trigonometria e Funções Especiais
 
 > **Pilar Arquitetural**: Pilar 3 (Matemática & Gráficos)  
-> **Status**: ✅ Homologado com 100% de Paridade nos 6 Backends (`in`, `vm`, `vmr`, `llvm`, `wat`, `wasm`)  
+> **Status**: ✅ Homologado na v1.2.0 (`in`, FVM v2 `vm`/`vmr`, `llvm`, `wat`/`was` 1.0/2.0/3.0)  
 > **Arquivo Mestre**: `stdlib/MathStdLib/MathStdLib.fdsl`  
 > **Modo de Importação**: `use MathStdLib` ou `use MathStdLib::<Modulo>::<operacao>`
 
@@ -16,7 +16,7 @@ Modelo de referência formal da linguagem TheFlux: 756 operações matemáticas 
 ### 1.1 Características e Princípios de Design
 - **Compilação e Fusão Estática**: Todos os módulos de domínio são fundidos no agente unificado `MathStdLib` em tempo de compilação, sem sobrecarga (*overhead*) de despacho indireto.
 - **Isolamento e Segurança**: As operações verificam limites operacionais e utilizam despacho por contratos formais rigorosos.
-- **Compatibilidade Multi-Backend**: Execução bit-a-bit idêntica em interpretador (`in`), bytecode (`vm`, `vmr`), nativo AOT (`llvm`) e WebAssembly (`wat`, `wasm`).
+- **Compatibilidade Multi-Alvo**: Integração nativa no interpretador (`in`), FVM v2 (`vm`, `vmr` binário `FLXB`), nativo AOT (`llvm` sobre `libfluxrt` Rust) e alvos WebAssembly (`wat`/`was` 1.0, 2.0 e 3.0, exceto APIs de host ou hardware bloqueadas por `SEM018`/`SEM019`).
 
 ---
 

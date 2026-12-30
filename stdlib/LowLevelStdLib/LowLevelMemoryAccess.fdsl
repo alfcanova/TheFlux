@@ -1,18 +1,20 @@
 #L ==============================================================================
 #L TheFlux Standard Library: LowLevelStdLib
-#L Dominio: LowLevelMemoryAccess
+#L Dominio: LowLevelMemoryAccess (Alocacao Real em RAM / Memoria Linear)
 #L ==============================================================================
 
 contract (LowLevelMemoryAccessContract) {
-      op lowMemoryInit (as int64: size_bytes) as map
-      op lowMemoryPeekByte (as map: mem, as int64: address) as int64
-      op lowMemoryPokeByte (as map: mem, as int64: address, as int64: value) as map
-      op lowMemoryPeekHWord (as map: mem, as int64: address) as int64
-      op lowMemoryPokeHWord (as map: mem, as int64: address, as int64: value) as map
-      op lowMemoryPeekWord (as map: mem, as int64: address) as int64
-      op lowMemoryPokeWord (as map: mem, as int64: address, as int64: value) as map
-      op lowMemoryPeekDWord (as map: mem, as int64: address) as int64
-      op lowMemoryPokeDWord (as map: mem, as int64: address, as int64: value) as map
+      op lowMemoryInit (as int64: size_bytes) as int64
+      op lowMemoryFree (as int64: mem) as bool
+      op lowMemoryPtr (as int64: mem) as int64
+      op lowMemoryPeekByte (as int64: mem, as int64: address) as int64
+      op lowMemoryPokeByte (as int64: mem, as int64: address, as int64: value) as int64
+      op lowMemoryPeekHWord (as int64: mem, as int64: address) as int64
+      op lowMemoryPokeHWord (as int64: mem, as int64: address, as int64: value) as int64
+      op lowMemoryPeekWord (as int64: mem, as int64: address) as int64
+      op lowMemoryPokeWord (as int64: mem, as int64: address, as int64: value) as int64
+      op lowMemoryPeekDWord (as int64: mem, as int64: address) as int64
+      op lowMemoryPokeDWord (as int64: mem, as int64: address, as int64: value) as int64
       op lowByteGet (as int64: value, as int64: byte_index) as int64
       op lowByteSet (as int64: value, as int64: byte_index, as int64: byte_val) as int64
       op lowHWordGet (as int64: value, as int64: hword_index) as int64
@@ -23,83 +25,51 @@ contract (LowLevelMemoryAccessContract) {
 }
 
 agent (LowLevelStdLib) impl LowLevelMemoryAccessContract {
-      #L LowLevelMemoryAccessContract (Memoria Virtual e MMIO)
+      #L LowLevelMemoryAccessContract (Memoria Real Contigua)
       #L =====================================================================
 
-      op lowMemoryInit (as int64: size_bytes) as map ==> {
-            mut as map: m = map{}
-            m["size"] = size_bytes
-            emit(nice, m, "ok")
+      op lowMemoryInit (as int64: size_bytes) as int64 ==> {
+            emit(nice, stdLowMemAlloc(size_bytes), "ok")
       }
 
-      op lowMemoryPeekByte (as map: mem, as int64: address) as int64 ==> {
-            mut as string: k = "" + address
-            mut as int64: val = 0
-            route {
-                  _memHasKey(mem, k) ==> {
-                        val = mem[k] as int64
-                  }
-            }
-            emit(nice, val & 255, "ok")
+      op lowMemoryFree (as int64: mem) as bool ==> {
+            emit(nice, stdLowMemFree(mem), "ok")
       }
 
-      op lowMemoryPokeByte (as map: mem, as int64: address, as int64: value) as map ==> {
-            mut as string: k = "" + address
-            mem[k] = value & 255
-            emit(nice, mem, "ok")
+      op lowMemoryPtr (as int64: mem) as int64 ==> {
+            emit(nice, stdLowMemPtr(mem), "ok")
       }
 
-      op lowMemoryPokeHWord (as map: mem, as int64: address, as int64: value) as map ==> {
-            mut as int64: b0 = value & 255
-            mut as int64: b1 = (value >>> 8) & 255
-            mem["" + address] = b0
-            mem["" + (address + 1)] = b1
-            emit(nice, mem, "ok")
+      op lowMemoryPeekByte (as int64: mem, as int64: address) as int64 ==> {
+            emit(nice, stdLowMemPeek(mem, address, 1), "ok")
       }
 
-      op lowMemoryPeekHWord (as map: mem, as int64: address) as int64 ==> {
-            mut as int64: b0 = lowMemoryPeekByte(mem, address)
-            mut as int64: b1 = lowMemoryPeekByte(mem, address + 1)
-            mut as int64: res = b0 | (b1 << 8)
-            emit(nice, res, "ok")
+      op lowMemoryPokeByte (as int64: mem, as int64: address, as int64: value) as int64 ==> {
+            emit(nice, stdLowMemPoke(mem, address, 1, value), "ok")
       }
 
-      op lowMemoryPokeWord (as map: mem, as int64: address, as int64: value) as map ==> {
-            mut as int64: b0 = value & 255
-            mut as int64: b1 = (value >>> 8) & 255
-            mut as int64: b2 = (value >>> 16) & 255
-            mut as int64: b3 = (value >>> 24) & 255
-            mem["" + address] = b0
-            mem["" + (address + 1)] = b1
-            mem["" + (address + 2)] = b2
-            mem["" + (address + 3)] = b3
-            emit(nice, mem, "ok")
+      op lowMemoryPeekHWord (as int64: mem, as int64: address) as int64 ==> {
+            emit(nice, stdLowMemPeek(mem, address, 2), "ok")
       }
 
-      op lowMemoryPeekWord (as map: mem, as int64: address) as int64 ==> {
-            mut as int64: b0 = lowMemoryPeekByte(mem, address)
-            mut as int64: b1 = lowMemoryPeekByte(mem, address + 1)
-            mut as int64: b2 = lowMemoryPeekByte(mem, address + 2)
-            mut as int64: b3 = lowMemoryPeekByte(mem, address + 3)
-            mut as int64: res = b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)
-            emit(nice, res, "ok")
+      op lowMemoryPokeHWord (as int64: mem, as int64: address, as int64: value) as int64 ==> {
+            emit(nice, stdLowMemPoke(mem, address, 2, value), "ok")
       }
 
-      op lowMemoryPokeDWord (as map: mem, as int64: address, as int64: value) as map ==> {
-            infinite (i in 0 .. 7) {
-                  mut as int64: b = (value >>> (i * 8)) & 255
-                  mem["" + (address + i)] = b
-            }
-            emit(nice, mem, "ok")
+      op lowMemoryPeekWord (as int64: mem, as int64: address) as int64 ==> {
+            emit(nice, stdLowMemPeek(mem, address, 4), "ok")
       }
 
-      op lowMemoryPeekDWord (as map: mem, as int64: address) as int64 ==> {
-            mut as int64: res = 0
-            infinite (i in 0 .. 7) {
-                  mut as int64: b = lowMemoryPeekByte(mem, address + i)
-                  res = res | (b << (i * 8))
-            }
-            emit(nice, res, "ok")
+      op lowMemoryPokeWord (as int64: mem, as int64: address, as int64: value) as int64 ==> {
+            emit(nice, stdLowMemPoke(mem, address, 4, value), "ok")
+      }
+
+      op lowMemoryPeekDWord (as int64: mem, as int64: address) as int64 ==> {
+            emit(nice, stdLowMemPeek(mem, address, 8), "ok")
+      }
+
+      op lowMemoryPokeDWord (as int64: mem, as int64: address, as int64: value) as int64 ==> {
+            emit(nice, stdLowMemPoke(mem, address, 8, value), "ok")
       }
 
       op lowByteGet (as int64: value, as int64: byte_index) as int64 ==> {

@@ -1,0 +1,112 @@
+keyword: foreign
+category: Interoperabilidade e FFI
+description: 'Declara um bloco de código nativo em linguagem estrangeira (`foreign "<lang>" { ... }`) incorporado diretamente ao fonte TheFlux.
+  Em tempo de compilação/execução (`PolyglotToolchain.fdsl` e `ForeignUnitExtractor.fdsl`), o bloco é extraído e compilado realmente pela
+  toolchain nativa instalada no sistema (`c`, `cpp`, `rust`, `zig`, `pascal`, `fortran`, `nasm`, `asm`, `go`, `cuda` ou `python`), gerando
+  unidades estáticas/compartilhadas vinculadas aos contratos `extern "<lang>"`.'
+syntax: |-
+  foreign "<linguagem>" {
+     <código-fonte bruto na linguagem estrangeira exportando símbolos C-ABI>
+  }
+pseudocode: |-
+  BLOCO_ESTRANGEIRO lang="c":
+     # código nativo compilado pelo compilador real do sistema (clang/rustc/zig/go/nvcc/nasm/flang/fpc/python)
+usages:
+- name: Bloco foreign em C ou Rust vinculado por extern
+  description: Define uma função nativa em C ou Rust e a expõe via `extern "<lang>" contract`.
+  examples:
+  - code: |-
+      foreign "c" {
+         #include <stdint.h>
+         int64_t poly_c_mul_add(int64_t a, int64_t b, int64_t c) {
+            return (a * b) + c;
+         }
+      }
+
+      extern "c" contract (PolyCContract) {
+         op polyCMulAdd = "poly_c_mul_add" (as int64: a, as int64: b, as int64: c) as int64
+      }
+- name: Bloco foreign em Go (CGO)
+  description: Incorpora código Go com `//export` compilado via toolchain `go`.
+  examples:
+  - code: |-
+      foreign "go" {
+         package main
+         import "C"
+         //export poly_go_mul_add
+         func poly_go_mul_add(a int64, b int64, c int64) int64 {
+            return (a * b) + c
+         }
+         func main() {}
+      }
+- name: Bloco foreign em NASM ou CUDA
+  description: Incorpora assembly NASM (`nasm`) ou kernels GPU CUDA (`nvcc`) compilados nativamente.
+  examples:
+  - code: |-
+      foreign "cuda" {
+         #include <stdint.h>
+         extern "C" int64_t cuda_ping(int64_t x) { return x + 1; }
+      }
+restrictions:
+- 'Linguagens suportadas por `PolyglotToolchain.fdsl`: `"c"`, `"cpp"`, `"rust"`, `"zig"`, `"pascal"`, `"fortran"`, `"nasm"`, `"asm"`, `"go"`, `"cuda"` e `"python"`.'
+- 'Não há simulação: se o compilador/toolchain correspondente não estiver instalado (ou configurado via `--foreign-cc` / `polyglot.toml`), a compilação falha explicitamente com `POLY001` (`POLYGLOT_TOOLCHAIN_MISSING`).'
+- 'Erros de sintaxe, tipo ou linkagem dentro do bloco estrangeiro disparam `POLY002` (`POLYGLOT_COMPILE_ERROR`).'
+- 'Blocos `foreign` nativos do host são suportados nos alvos `--target llvm`, `--target in`, `--target vm` e `--target vmr`, mas são rejeitados em WebAssembly (`wat-*`/`was-*`) com `POLY003` (`FOREIGN_UNSUPPORTED_TARGET`).'
+- 'O conteúdo dentro de `{ ... }` é capturado literalmente (`RAW_BLOCK`) preservando delimitadores balanceados da linguagem estrangeira.'
+errors:
+- code: "POLY001"
+  mnemonic: "POLYGLOT_TOOLCHAIN_MISSING"
+  severity: "Error"
+  trigger: "Compilador/toolchain nativo exigido para unidade `foreign` ou `inline \"<lang>\"` não encontrado no PATH nem configurado via `--foreign-cc` ou `polyglot.toml`"
+  message: "Compilador ou toolchain estrangeiro exigido para a linguagem solicitada não foi encontrado no sistema"
+  hint: "Instale a toolchain correspondente (ex: clang, rustc, zig, fpc, flang, nasm, go, nvcc, python) ou configure '--foreign-cc <lang>=<cmd>' / polyglot.toml; use 'fluxbuilder --polyglot-probe'"
+  example_bad: |
+    foreign "fortran" {
+       ! Executado sem flang/gfortran instalado -> [POLY001 - POLYGLOT_TOOLCHAIN_MISSING]
+    }
+    program (Main) { }
+  example_good: |
+    # Verifique toolchains com 'fluxbuilder --polyglot-probe' antes de compilar:
+    foreign "c" {
+       #include <stdint.h>
+       int64_t ok_fn(int64_t x) { return x + 1; }
+    }
+    extern "c" contract (OkC) { op okFn = "ok_fn" (as int64: x) as int64 }
+    program (Main) {
+       unsafe { print(okFn(41)) }
+    }
+- code: "POLY002"
+  mnemonic: "POLYGLOT_COMPILE_ERROR"
+  severity: "Error"
+  trigger: "Erro de compilação na unidade estrangeira ou falha de invocação FFI/ABI em runtime poliglota"
+  message: "Falha ao compilar código estrangeiro poliglota ou incompatibilidade na assinatura C-ABI"
+  hint: "Verifique a sintaxe na linguagem de origem, símbolos exportados (ex: extern \"C\" / //export) e os tipos do contrato TheFlux"
+  example_bad: |
+    foreign "c" {
+       int64_t broken( { return 1; }
+    }
+    program (Main) { }
+  example_good: |
+    foreign "c" {
+       #include <stdint.h>
+       int64_t valid_fn(int64_t a) { return a * 2; }
+    }
+    program (Main) { }
+- code: "POLY003"
+  mnemonic: "FOREIGN_UNSUPPORTED_TARGET"
+  severity: "Error"
+  trigger: "Uso de bloco `foreign`, expressão `inline \"<lang>\"` ou `extern ... file` em alvo incompatível como WebAssembly (`wat-*`/`was-*`)"
+  message: "Unidade estrangeira poliglota incompatível com o alvo de compilação selecionado (wat-*/was-*)"
+  hint: "Blocos foreign e inline poliglotas nativos exigem execução no host/nativo; compile com '--target llvm', '--target in', '--target vm' ou '--target vmr'"
+  example_bad: |
+    foreign "c" {
+       int64_t host_only(int64_t x) { return x; }
+    }
+    # Compilado com --target was-1.0 -> [POLY003 - FOREIGN_UNSUPPORTED_TARGET]
+  example_good: |
+    # Execute com '--target llvm', '--target in' ou '--target vmr':
+    foreign "c" {
+       #include <stdint.h>
+       int64_t host_ok(int64_t x) { return x; }
+    }
+    program (Main) { }

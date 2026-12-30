@@ -1,5 +1,10 @@
-#L Exemplo de Uso: LowLevelAlignmentContract (Alinhamento e Aritmetica de Enderecos)
+#L Exemplo de Uso: LowLevelAlignmentContract (Alinhamento, Aritmetica de Enderecos e Layout repr(C))
 use LowLevelStdLib as Low
+
+repr(C) struct (AlignPairC) {
+   imut: .tag: int8
+   imut: .value: int64
+}
 
 program (ExampleOfUseLowLevelStdLib_LowLevelAlignmentContract) {
    println("==================================================")
@@ -26,4 +31,10 @@ program (ExampleOfUseLowLevelStdLib_LowLevelAlignmentContract) {
    mut as int64: new_addr = lowAddressOffset(base_addr, 128)
    println("   lowAddressOffset(65536, 128): " + new_addr)
    println("   lowAddressDifference(new_addr, base_addr): " + lowAddressDifference(new_addr, base_addr))
+
+   #L 4. Introspeccao de Layout repr(C) (sizeof / alignof / offsetof)
+   println("4. Layout repr(C) (AlignPairC):")
+   println("   lowSizeOfStruct(AlignPairC): " + lowSizeOfStruct("AlignPairC"))
+   println("   lowAlignOfStruct(AlignPairC): " + lowAlignOfStruct("AlignPairC"))
+   println("   lowOffsetOf(AlignPairC, tag/value): " + lowOffsetOf("AlignPairC", "tag") + "/" + lowOffsetOf("AlignPairC", "value"))
 }

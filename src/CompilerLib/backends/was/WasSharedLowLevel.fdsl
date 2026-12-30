@@ -1,0 +1,1278 @@
+#L ============================================================================
+#L WasSharedLowLevel.fdsl — LowLevelStdLib em Memoria Linear Real WebAssembly 1.0
+#L Compartilhado entre was-1.0, was-2.0 e was-3.0 (tambem wat-1.0..3.0).
+#L 100% opcodes Wasm 1.0 estritos (sem bulk-memory/SIMD), zero simulacao.
+#L ============================================================================
+
+contract (WasSharedLowLevelContract) {
+      op wasShEmitLowFuncs (as map: st, as map: pool) as map
+      op wasShFoldStructMeta (as string: a1, as list of data: cargs, as map: repr_structs, as map: const_str_regs) as map
+}
+
+agent (CompilerLib) impl WasSharedLowLevelContract {
+      op wasShEmitLowFuncs (as map: st, as map: pool) as map ==> {
+            mut as map: cur = st
+            mut as map: rt0 = cur["rt"]
+            mut as int64: fn_alloc = rt0["fn_alloc"] as int64
+            mut as int64: fn_memzero = rt0["fn_memzero"] as int64
+            mut as int64: fn_memcpy = rt0["fn_memcpy"] as int64
+            mut as int64: fn_box_i64 = rt0["fn_box_i64"] as int64
+            mut as int64: fn_unbox_i64 = rt0["fn_unbox_i64"] as int64
+            mut as int64: fn_box_f64 = rt0["fn_box_f64"] as int64
+            mut as int64: fn_unbox_f64 = rt0["fn_unbox_f64"] as int64
+            mut as int64: fn_box_bool = rt0["fn_box_bool"] as int64
+            mut as int64: fn_str_from_mem = rt0["fn_str_from_mem"] as int64
+            mut as int64: addr_empty_str = rt0["s_empty"] as int64
+
+            #L ------------------------------------------------------------------
+            #L Helper 1: $flux_low_w_unbox_mem (h_b: i32) -> payload_ptr: i32 (0 se invalido)
+            #L Layout: [payload-16] = magic(0x464C4D42 = 1179405634), [payload-12] = cap(i32)
+            #L locals: 1=$h(i64), 2=$p(i32), 3=$mem_end(i32)
+            #L ------------------------------------------------------------------
+            cur = wasShAddFn(cur, "fn_lowWUnboxMem", "flux_low_w_unbox_mem", ["i32"], ["$hb"], ["i32"], [
+                  wasShLoc("$h", "i64"), wasShLoc("$p", "i32"), wasShLoc("$mem_end", "i32")
+            ], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("local.set", 1, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("i64.const", 65536, 0, 0), wasShI("i64.lt_s", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i32.const", 0, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 1, 0, 0), wasShI("i64.const", 2147483647, 0, 0), wasShI("i64.gt_s", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i32.const", 0, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 1, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0), wasShI("local.set", 2, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("i32.const", 7, 0, 0), wasShI("i32.and", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i32.const", 0, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("memory.size", 0, 0, 0), wasShI("i32.const", 65536, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("local.set", 3, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("local.get", 3, 0, 0), wasShI("i32.gt_u", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i32.const", 0, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 2, 0, 0), wasShI("i32.const", 16, 0, 0), wasShI("i32.sub", 0, 0, 0), wasShI("i32.load", 0, 0, 2),
+                  wasShI("i32.const", 1179405634, 0, 0), wasShI("i32.eq", 0, 0, 0),
+                  wasShI("if", "i32", [wasShI("local.get", 2, 0, 0)], [wasShI("i32.const", 0, 0, 0)])
+            ])
+            mut as int64: fn_unbox_mem = cur["rt"]["fn_lowWUnboxMem"] as int64
+
+            #L ------------------------------------------------------------------
+            #L Helper 2: $flux_low_w_unbox_buf (b_b: i32) -> hdr_ptr: i32 (0 se invalido)
+            #L Layout: [hdr+0]=magic(0x464C4246 = 1179402822), [hdr+4]=cap, [hdr+8]=len, [hdr+12]=data_ptr
+            #L locals: 1=$h(i64), 2=$p(i32), 3=$mem_end(i32)
+            #L ------------------------------------------------------------------
+            cur = wasShAddFn(cur, "fn_lowWUnboxBuf", "flux_low_w_unbox_buf", ["i32"], ["$bb"], ["i32"], [
+                  wasShLoc("$h", "i64"), wasShLoc("$p", "i32"), wasShLoc("$mem_end", "i32")
+            ], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("local.set", 1, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("i64.const", 65536, 0, 0), wasShI("i64.lt_s", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i32.const", 0, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 1, 0, 0), wasShI("i64.const", 2147483631, 0, 0), wasShI("i64.gt_s", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i32.const", 0, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 1, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0), wasShI("local.set", 2, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("i32.const", 7, 0, 0), wasShI("i32.and", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i32.const", 0, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("memory.size", 0, 0, 0), wasShI("i32.const", 65536, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("local.set", 3, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("i32.const", 16, 0, 0), wasShI("i32.add", 0, 0, 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("i32.gt_u", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i32.const", 0, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 2, 0, 0), wasShI("i32.load", 0, 0, 2),
+                  wasShI("i32.const", 1179402822, 0, 0), wasShI("i32.eq", 0, 0, 0),
+                  wasShI("if", "i32", [wasShI("local.get", 2, 0, 0)], [wasShI("i32.const", 0, 0, 0)])
+            ])
+            mut as int64: fn_unbox_buf = cur["rt"]["fn_lowWUnboxBuf"] as int64
+
+            #L ------------------------------------------------------------------
+            #L Helper 3: $flux_low_w_read_le (ptr: i32, width: i32) -> i64
+            #L locals: 2=$i(i32), 3=$acc(i64)
+            #L ------------------------------------------------------------------
+            cur = wasShAddFn(cur, "fn_lowWReadLe", "flux_low_w_read_le", ["i32", "i32"], ["$ptr", "$w"], ["i64"], [
+                  wasShLoc("$i", "i32"), wasShLoc("$acc", "i64")
+            ], [
+                  wasShI("i32.const", 0, 0, 0), wasShI("local.set", 2, 0, 0),
+                  wasShI("i64.const", 0, 0, 0), wasShI("local.set", 3, 0, 0),
+                  wasShI("block", "empty", [
+                        wasShI("loop", "empty", [
+                              wasShI("local.get", 2, 0, 0), wasShI("local.get", 1, 0, 0), wasShI("i32.ge_s", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                              wasShI("local.get", 3, 0, 0),
+                              wasShI("local.get", 0, 0, 0), wasShI("local.get", 2, 0, 0), wasShI("i32.add", 0, 0, 0),
+                              wasShI("i32.load8_u", 0, 0, 0), wasShI("i64.extend_i32_u", 0, 0, 0),
+                              wasShI("local.get", 2, 0, 0), wasShI("i32.const", 8, 0, 0), wasShI("i32.mul", 0, 0, 0),
+                              wasShI("i64.extend_i32_u", 0, 0, 0), wasShI("i64.shl", 0, 0, 0),
+                              wasShI("i64.or", 0, 0, 0), wasShI("local.set", 3, 0, 0),
+                              wasShI("local.get", 2, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 2, 0, 0),
+                              wasShI("br", 0, 0, 0)
+                        ], 0)
+                  ], 0),
+                  wasShI("local.get", 3, 0, 0)
+            ])
+            mut as int64: fn_read_le = cur["rt"]["fn_lowWReadLe"] as int64
+
+            #L ------------------------------------------------------------------
+            #L Helper 4: $flux_low_w_write_le (ptr: i32, width: i32, val: i64) -> void
+            #L locals: 3=$i(i32)
+            #L ------------------------------------------------------------------
+            cur = wasShAddFn(cur, "fn_lowWWriteLe", "flux_low_w_write_le", ["i32", "i32", "i64"], ["$ptr", "$w", "$val"], [], [
+                  wasShLoc("$i", "i32")
+            ], [
+                  wasShI("i32.const", 0, 0, 0), wasShI("local.set", 3, 0, 0),
+                  wasShI("block", "empty", [
+                        wasShI("loop", "empty", [
+                              wasShI("local.get", 3, 0, 0), wasShI("local.get", 1, 0, 0), wasShI("i32.ge_s", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                              wasShI("local.get", 0, 0, 0), wasShI("local.get", 3, 0, 0), wasShI("i32.add", 0, 0, 0),
+                              wasShI("local.get", 2, 0, 0),
+                              wasShI("local.get", 3, 0, 0), wasShI("i32.const", 8, 0, 0), wasShI("i32.mul", 0, 0, 0),
+                              wasShI("i64.extend_i32_u", 0, 0, 0), wasShI("i64.shr_u", 0, 0, 0),
+                              wasShI("i32.wrap_i64", 0, 0, 0), wasShI("i32.const", 255, 0, 0), wasShI("i32.and", 0, 0, 0),
+                              wasShI("i32.store8", 0, 0, 0),
+                              wasShI("local.get", 3, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 3, 0, 0),
+                              wasShI("br", 0, 0, 0)
+                        ], 0)
+                  ], 0)
+            ])
+            mut as int64: fn_write_le = cur["rt"]["fn_lowWWriteLe"] as int64
+
+            #L ------------------------------------------------------------------
+            #L Helper 5: $flux_low_w_hex_char (nib: i32) -> ascii: i32
+            #L ------------------------------------------------------------------
+            cur = wasShAddFn(cur, "fn_lowWHexChar", "flux_low_w_hex_char", ["i32"], ["$nib"], ["i32"], [], [
+                  wasShI("local.get", 0, 0, 0), wasShI("i32.const", 10, 0, 0), wasShI("i32.lt_s", 0, 0, 0),
+                  wasShI("if", "i32", [
+                        wasShI("local.get", 0, 0, 0), wasShI("i32.const", 48, 0, 0), wasShI("i32.add", 0, 0, 0)
+                  ], [
+                        wasShI("local.get", 0, 0, 0), wasShI("i32.const", 55, 0, 0), wasShI("i32.add", 0, 0, 0)
+                  ])
+            ])
+            mut as int64: fn_hex_char = cur["rt"]["fn_lowWHexChar"] as int64
+
+            #L ==================================================================
+            #L 1. Blocos Reais em Memoria Linear (stdLowMem*)
+            #L ==================================================================
+
+            #L stdLowMemAlloc(sz_b) -> boxed handle
+            #L locals: 1=$sz(i64), 2=$cap(i32), 3=$asz(i32), 4=$hdr(i32), 5=$pay(i32)
+            cur = wasShAddFn(cur, "fn_stdLowMemAlloc", "flux_low_mem_alloc", ["i32"], ["$szb"], ["i32"], [
+                  wasShLoc("$sz", "i64"), wasShLoc("$cap", "i32"), wasShLoc("$asz", "i32"),
+                  wasShLoc("$hdr", "i32"), wasShLoc("$pay", "i32")
+            ], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("local.set", 1, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("i64.const", 0, 0, 0), wasShI("i64.lt_s", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i64.const", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 1, 0, 0), wasShI("i64.const", 536870912, 0, 0), wasShI("i64.gt_s", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i64.const", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 1, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0), wasShI("local.set", 2, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.lt_s", 0, 0, 0),
+                  wasShI("if", "i32", [wasShI("i32.const", 17, 0, 0)], [wasShI("local.get", 2, 0, 0), wasShI("i32.const", 16, 0, 0), wasShI("i32.add", 0, 0, 0)]),
+                  wasShI("local.set", 3, 0, 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("call", fn_alloc, 0, 0), wasShI("local.set", 4, 0, 0),
+                  wasShI("local.get", 4, 0, 0), wasShI("local.get", 3, 0, 0), wasShI("call", fn_memzero, 0, 0),
+                  wasShI("local.get", 4, 0, 0), wasShI("i32.const", 1179405634, 0, 0), wasShI("i32.store", 0, 0, 2),
+                  wasShI("local.get", 4, 0, 0), wasShI("local.get", 2, 0, 0), wasShI("i32.store", 0, 4, 2),
+                  wasShI("local.get", 4, 0, 0), wasShI("i32.const", 16, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 5, 0, 0),
+                  wasShI("local.get", 5, 0, 0), wasShI("i64.extend_i32_u", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0)
+            ])
+
+            #L stdLowMemFree(h_b) -> boxed bool
+            cur = wasShAddFn(cur, "fn_stdLowMemFree", "flux_low_mem_free", ["i32"], ["$hb"], ["i32"], [wasShLoc("$p", "i32")], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_mem, 0, 0), wasShI("local.set", 1, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i32.const", 0, 0, 0), wasShI("call", fn_box_bool, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 1, 0, 0), wasShI("i32.const", 16, 0, 0), wasShI("i32.sub", 0, 0, 0),
+                  wasShI("i32.const", 0, 0, 0), wasShI("i32.store", 0, 0, 2),
+                  wasShI("i32.const", 1, 0, 0), wasShI("call", fn_box_bool, 0, 0)
+            ])
+
+            #L stdLowMemPtr(h_b) -> boxed i64
+            cur = wasShAddFn(cur, "fn_stdLowMemPtr", "flux_low_mem_ptr", ["i32"], ["$hb"], ["i32"], [wasShLoc("$p", "i32")], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_mem, 0, 0),
+                  wasShI("i64.extend_i32_u", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0)
+            ])
+
+            #L stdLowMemPeek(h_b, off_b, w_b) -> boxed i64
+            #L params: 0=$hb, 1=$offb, 2=$wb; locals: 3=$p, 4=$cap64(i64), 5=$off(i64), 6=$w(i64)
+            cur = wasShAddFn(cur, "fn_stdLowMemPeek", "flux_low_mem_peek", ["i32", "i32", "i32"], ["$hb", "$ob", "$wb"], ["i32"], [
+                  wasShLoc("$p", "i32"), wasShLoc("$cap64", "i64"), wasShLoc("$off", "i64"), wasShLoc("$w", "i64")
+            ], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_mem, 0, 0), wasShI("local.set", 3, 0, 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i64.const", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 3, 0, 0), wasShI("i32.const", 12, 0, 0), wasShI("i32.sub", 0, 0, 0), wasShI("i32.load", 0, 0, 2),
+                  wasShI("i64.extend_i32_u", 0, 0, 0), wasShI("local.set", 4, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("local.set", 5, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("local.set", 6, 0, 0),
+                  wasShI("local.get", 5, 0, 0), wasShI("i64.const", 0, 0, 0), wasShI("i64.lt_s", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i64.const", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 6, 0, 0), wasShI("i64.const", 1, 0, 0), wasShI("i64.ne", 0, 0, 0),
+                  wasShI("local.get", 6, 0, 0), wasShI("i64.const", 2, 0, 0), wasShI("i64.ne", 0, 0, 0), wasShI("i32.and", 0, 0, 0),
+                  wasShI("local.get", 6, 0, 0), wasShI("i64.const", 4, 0, 0), wasShI("i64.ne", 0, 0, 0), wasShI("i32.and", 0, 0, 0),
+                  wasShI("local.get", 6, 0, 0), wasShI("i64.const", 8, 0, 0), wasShI("i64.ne", 0, 0, 0), wasShI("i32.and", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i64.const", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 5, 0, 0), wasShI("local.get", 4, 0, 0), wasShI("i64.gt_s", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i64.const", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 5, 0, 0), wasShI("local.get", 6, 0, 0), wasShI("i64.add", 0, 0, 0),
+                  wasShI("local.get", 4, 0, 0), wasShI("i64.gt_s", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i64.const", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 3, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0), wasShI("i32.add", 0, 0, 0),
+                  wasShI("local.get", 6, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0),
+                  wasShI("call", fn_read_le, 0, 0), wasShI("call", fn_box_i64, 0, 0)
+            ])
+
+            #L stdLowMemPoke(h_b, off_b, w_b, val_b) -> boxed handle
+            #L params: 0=$hb, 1=$ob, 2=$wb, 3=$vb; locals: 4=$p, 5=$cap64, 6=$off, 7=$w
+            cur = wasShAddFn(cur, "fn_stdLowMemPoke", "flux_low_mem_poke", ["i32", "i32", "i32", "i32"], ["$hb", "$ob", "$wb", "$vb"], ["i32"], [
+                  wasShLoc("$p", "i32"), wasShLoc("$cap64", "i64"), wasShLoc("$off", "i64"), wasShLoc("$w", "i64")
+            ], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_mem, 0, 0), wasShI("local.set", 4, 0, 0),
+                  wasShI("local.get", 4, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i64.const", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 4, 0, 0), wasShI("i32.const", 12, 0, 0), wasShI("i32.sub", 0, 0, 0), wasShI("i32.load", 0, 0, 2),
+                  wasShI("i64.extend_i32_u", 0, 0, 0), wasShI("local.set", 5, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("local.set", 6, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("local.set", 7, 0, 0),
+                  wasShI("local.get", 6, 0, 0), wasShI("i64.const", 0, 0, 0), wasShI("i64.ge_s", 0, 0, 0),
+                  wasShI("local.get", 7, 0, 0), wasShI("i64.const", 1, 0, 0), wasShI("i64.eq", 0, 0, 0),
+                  wasShI("local.get", 7, 0, 0), wasShI("i64.const", 2, 0, 0), wasShI("i64.eq", 0, 0, 0), wasShI("i32.or", 0, 0, 0),
+                  wasShI("local.get", 7, 0, 0), wasShI("i64.const", 4, 0, 0), wasShI("i64.eq", 0, 0, 0), wasShI("i32.or", 0, 0, 0),
+                  wasShI("local.get", 7, 0, 0), wasShI("i64.const", 8, 0, 0), wasShI("i64.eq", 0, 0, 0), wasShI("i32.or", 0, 0, 0),
+                  wasShI("i32.and", 0, 0, 0),
+                  wasShI("if", "empty", [
+                        wasShI("local.get", 6, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("i64.le_s", 0, 0, 0),
+                        wasShI("local.get", 6, 0, 0), wasShI("local.get", 7, 0, 0), wasShI("i64.add", 0, 0, 0),
+                        wasShI("local.get", 5, 0, 0), wasShI("i64.le_s", 0, 0, 0), wasShI("i32.and", 0, 0, 0),
+                        wasShI("if", "empty", [
+                              wasShI("local.get", 4, 0, 0), wasShI("local.get", 6, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0), wasShI("i32.add", 0, 0, 0),
+                              wasShI("local.get", 7, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0),
+                              wasShI("local.get", 3, 0, 0), wasShI("call", fn_unbox_i64, 0, 0),
+                              wasShI("call", fn_write_le, 0, 0)
+                        ], [])
+                  ], []),
+                  wasShI("local.get", 0, 0, 0)
+            ])
+
+            #L stdLowMemCopy(sh_b, so_b, dh_b, do_b, cnt_b) -> boxed dst_handle
+            #L params: 0=$sh, 1=$so, 2=$dh, 3=$do, 4=$cnt
+            #L locals: 5=$sp, 6=$dp, 7=$soff, 8=$doff, 9=$n, 10=$scap, 11=$dcap
+            cur = wasShAddFn(cur, "fn_stdLowMemCopy", "flux_low_mem_copy", ["i32", "i32", "i32", "i32", "i32"], ["$sh", "$so", "$dh", "$do", "$cnt"], ["i32"], [
+                  wasShLoc("$sp", "i32"), wasShLoc("$dp", "i32"), wasShLoc("$soff", "i64"),
+                  wasShLoc("$doff", "i64"), wasShLoc("$n", "i64"), wasShLoc("$scap", "i64"), wasShLoc("$dcap", "i64")
+            ], [
+                  wasShI("local.get", 2, 0, 0), wasShI("call", fn_unbox_mem, 0, 0), wasShI("local.set", 6, 0, 0),
+                  wasShI("local.get", 6, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i64.const", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 4, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("local.set", 9, 0, 0),
+                  wasShI("local.get", 9, 0, 0), wasShI("i64.const", 0, 0, 0), wasShI("i64.le_s", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("local.get", 2, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_mem, 0, 0), wasShI("local.set", 5, 0, 0),
+                  wasShI("local.get", 5, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("local.get", 2, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 1, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("local.set", 7, 0, 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("local.set", 8, 0, 0),
+                  wasShI("local.get", 7, 0, 0), wasShI("i64.const", 0, 0, 0), wasShI("i64.lt_s", 0, 0, 0),
+                  wasShI("local.get", 8, 0, 0), wasShI("i64.const", 0, 0, 0), wasShI("i64.lt_s", 0, 0, 0), wasShI("i32.or", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("local.get", 2, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 5, 0, 0), wasShI("i32.const", 12, 0, 0), wasShI("i32.sub", 0, 0, 0), wasShI("i32.load", 0, 0, 2), wasShI("i64.extend_i32_u", 0, 0, 0), wasShI("local.set", 10, 0, 0),
+                  wasShI("local.get", 6, 0, 0), wasShI("i32.const", 12, 0, 0), wasShI("i32.sub", 0, 0, 0), wasShI("i32.load", 0, 0, 2), wasShI("i64.extend_i32_u", 0, 0, 0), wasShI("local.set", 11, 0, 0),
+                  wasShI("local.get", 9, 0, 0), wasShI("local.get", 10, 0, 0), wasShI("i64.le_s", 0, 0, 0),
+                  wasShI("local.get", 9, 0, 0), wasShI("local.get", 11, 0, 0), wasShI("i64.le_s", 0, 0, 0), wasShI("i32.and", 0, 0, 0),
+                  wasShI("local.get", 7, 0, 0), wasShI("local.get", 9, 0, 0), wasShI("i64.add", 0, 0, 0), wasShI("local.get", 10, 0, 0), wasShI("i64.le_s", 0, 0, 0), wasShI("i32.and", 0, 0, 0),
+                  wasShI("local.get", 8, 0, 0), wasShI("local.get", 9, 0, 0), wasShI("i64.add", 0, 0, 0), wasShI("local.get", 11, 0, 0), wasShI("i64.le_s", 0, 0, 0), wasShI("i32.and", 0, 0, 0),
+                  wasShI("if", "empty", [
+                        wasShI("local.get", 6, 0, 0), wasShI("local.get", 8, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0), wasShI("i32.add", 0, 0, 0),
+                        wasShI("local.get", 5, 0, 0), wasShI("local.get", 7, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0), wasShI("i32.add", 0, 0, 0),
+                        wasShI("local.get", 9, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0),
+                        wasShI("call", fn_memcpy, 0, 0)
+                  ], []),
+                  wasShI("local.get", 2, 0, 0)
+            ])
+
+            #L stdLowMemSet(dh_b, do_b, bv_b, cnt_b) -> boxed dst_handle
+            #L params: 0=$dh, 1=$do, 2=$bv, 3=$cnt
+            #L locals: 4=$dp, 5=$doff, 6=$n, 7=$dcap, 8=$b, 9=$i, 10=$base, 11=$nn
+            cur = wasShAddFn(cur, "fn_stdLowMemSet", "flux_low_mem_set", ["i32", "i32", "i32", "i32"], ["$dh", "$do", "$bv", "$cnt"], ["i32"], [
+                  wasShLoc("$dp", "i32"), wasShLoc("$doff", "i64"), wasShLoc("$n", "i64"),
+                  wasShLoc("$dcap", "i64"), wasShLoc("$b", "i32"), wasShLoc("$i", "i32"),
+                  wasShLoc("$base", "i32"), wasShLoc("$nn", "i32")
+            ], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_mem, 0, 0), wasShI("local.set", 4, 0, 0),
+                  wasShI("local.get", 4, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i64.const", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 1, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("local.set", 5, 0, 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("local.set", 6, 0, 0),
+                  wasShI("local.get", 6, 0, 0), wasShI("i64.const", 0, 0, 0), wasShI("i64.le_s", 0, 0, 0),
+                  wasShI("local.get", 5, 0, 0), wasShI("i64.const", 0, 0, 0), wasShI("i64.lt_s", 0, 0, 0), wasShI("i32.or", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("local.get", 0, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 4, 0, 0), wasShI("i32.const", 12, 0, 0), wasShI("i32.sub", 0, 0, 0), wasShI("i32.load", 0, 0, 2), wasShI("i64.extend_i32_u", 0, 0, 0), wasShI("local.set", 7, 0, 0),
+                  wasShI("local.get", 6, 0, 0), wasShI("local.get", 7, 0, 0), wasShI("i64.le_s", 0, 0, 0),
+                  wasShI("local.get", 5, 0, 0), wasShI("local.get", 6, 0, 0), wasShI("i64.add", 0, 0, 0), wasShI("local.get", 7, 0, 0), wasShI("i64.le_s", 0, 0, 0), wasShI("i32.and", 0, 0, 0),
+                  wasShI("if", "empty", [
+                        wasShI("local.get", 2, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0), wasShI("i32.const", 255, 0, 0), wasShI("i32.and", 0, 0, 0), wasShI("local.set", 8, 0, 0),
+                        wasShI("local.get", 4, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 10, 0, 0),
+                        wasShI("local.get", 6, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0), wasShI("local.set", 11, 0, 0),
+                        wasShI("i32.const", 0, 0, 0), wasShI("local.set", 9, 0, 0),
+                        wasShI("block", "empty", [
+                              wasShI("loop", "empty", [
+                                    wasShI("local.get", 9, 0, 0), wasShI("local.get", 11, 0, 0), wasShI("i32.ge_s", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                                    wasShI("local.get", 10, 0, 0), wasShI("local.get", 9, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.get", 8, 0, 0), wasShI("i32.store8", 0, 0, 0),
+                                    wasShI("local.get", 9, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 9, 0, 0),
+                                    wasShI("br", 0, 0, 0)
+                              ], 0)
+                        ], 0)
+                  ], []),
+                  wasShI("local.get", 0, 0, 0)
+            ])
+
+            #L stdLowMemCmp(ah_b, ao_b, bh_b, bo_b, cnt_b) -> boxed i64 (-1, 0, 1)
+            #L params: 0=$ah, 1=$ao, 2=$bh, 3=$bo, 4=$cnt
+            #L locals: 5=$ap, 6=$bp, 7=$aoff, 8=$boff, 9=$n, 10=$acap, 11=$bcap, 12=$i, 13=$nn, 14=$ba, 15=$bb
+            cur = wasShAddFn(cur, "fn_stdLowMemCmp", "flux_low_mem_cmp", ["i32", "i32", "i32", "i32", "i32"], ["$ah", "$ao", "$bh", "$bo", "$cnt"], ["i32"], [
+                  wasShLoc("$ap", "i32"), wasShLoc("$bp", "i32"), wasShLoc("$aoff", "i64"), wasShLoc("$boff", "i64"),
+                  wasShLoc("$n", "i64"), wasShLoc("$acap", "i64"), wasShLoc("$bcap", "i64"),
+                  wasShLoc("$i", "i32"), wasShLoc("$nn", "i32"), wasShLoc("$ba", "i32"), wasShLoc("$bb", "i32")
+            ], [
+                  wasShI("local.get", 4, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("local.set", 9, 0, 0),
+                  wasShI("local.get", 9, 0, 0), wasShI("i64.const", 0, 0, 0), wasShI("i64.le_s", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i64.const", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_mem, 0, 0), wasShI("local.set", 5, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("call", fn_unbox_mem, 0, 0), wasShI("local.set", 6, 0, 0),
+                  wasShI("local.get", 5, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("local.get", 6, 0, 0), wasShI("i32.eqz", 0, 0, 0), wasShI("i32.or", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i64.const", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 1, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("local.set", 7, 0, 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("local.set", 8, 0, 0),
+                  wasShI("local.get", 7, 0, 0), wasShI("i64.const", 0, 0, 0), wasShI("i64.lt_s", 0, 0, 0),
+                  wasShI("local.get", 8, 0, 0), wasShI("i64.const", 0, 0, 0), wasShI("i64.lt_s", 0, 0, 0), wasShI("i32.or", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i64.const", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 5, 0, 0), wasShI("i32.const", 12, 0, 0), wasShI("i32.sub", 0, 0, 0), wasShI("i32.load", 0, 0, 2), wasShI("i64.extend_i32_u", 0, 0, 0), wasShI("local.set", 10, 0, 0),
+                  wasShI("local.get", 6, 0, 0), wasShI("i32.const", 12, 0, 0), wasShI("i32.sub", 0, 0, 0), wasShI("i32.load", 0, 0, 2), wasShI("i64.extend_i32_u", 0, 0, 0), wasShI("local.set", 11, 0, 0),
+                  wasShI("local.get", 9, 0, 0), wasShI("local.get", 10, 0, 0), wasShI("i64.gt_s", 0, 0, 0),
+                  wasShI("local.get", 9, 0, 0), wasShI("local.get", 11, 0, 0), wasShI("i64.gt_s", 0, 0, 0), wasShI("i32.or", 0, 0, 0),
+                  wasShI("local.get", 7, 0, 0), wasShI("local.get", 9, 0, 0), wasShI("i64.add", 0, 0, 0), wasShI("local.get", 10, 0, 0), wasShI("i64.gt_s", 0, 0, 0), wasShI("i32.or", 0, 0, 0),
+                  wasShI("local.get", 8, 0, 0), wasShI("local.get", 9, 0, 0), wasShI("i64.add", 0, 0, 0), wasShI("local.get", 11, 0, 0), wasShI("i64.gt_s", 0, 0, 0), wasShI("i32.or", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i64.const", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 5, 0, 0), wasShI("local.get", 7, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 5, 0, 0),
+                  wasShI("local.get", 6, 0, 0), wasShI("local.get", 8, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 6, 0, 0),
+                  wasShI("local.get", 9, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0), wasShI("local.set", 13, 0, 0),
+                  wasShI("i32.const", 0, 0, 0), wasShI("local.set", 12, 0, 0),
+                  wasShI("block", "empty", [
+                        wasShI("loop", "empty", [
+                              wasShI("local.get", 12, 0, 0), wasShI("local.get", 13, 0, 0), wasShI("i32.ge_s", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                              wasShI("local.get", 5, 0, 0), wasShI("local.get", 12, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.load8_u", 0, 0, 0), wasShI("local.set", 14, 0, 0),
+                              wasShI("local.get", 6, 0, 0), wasShI("local.get", 12, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.load8_u", 0, 0, 0), wasShI("local.set", 15, 0, 0),
+                              wasShI("local.get", 14, 0, 0), wasShI("local.get", 15, 0, 0), wasShI("i32.lt_u", 0, 0, 0),
+                              wasShI("if", "empty", [wasShI("i64.const", -1, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("return", 0, 0, 0)], []),
+                              wasShI("local.get", 14, 0, 0), wasShI("local.get", 15, 0, 0), wasShI("i32.gt_u", 0, 0, 0),
+                              wasShI("if", "empty", [wasShI("i64.const", 1, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("return", 0, 0, 0)], []),
+                              wasShI("local.get", 12, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 12, 0, 0),
+                              wasShI("br", 0, 0, 0)
+                        ], 0)
+                  ], 0),
+                  wasShI("i64.const", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0)
+            ])
+
+            #L stdLowMemDump(h_b, off_b, cnt_b) -> boxed string "XX YY ZZ"
+            #L params: 0=$hb, 1=$ob, 2=$cb; locals: 3=$p, 4=$cap, 5=$off, 6=$cnt, 7=$avail, 8=$tmp, 9=$pos, 10=$i, 11=$b
+            cur = wasShAddFn(cur, "fn_stdLowMemDump", "flux_low_mem_dump", ["i32", "i32", "i32"], ["$hb", "$ob", "$cb"], ["i32"], [
+                  wasShLoc("$p", "i32"), wasShLoc("$cap", "i64"), wasShLoc("$off", "i64"), wasShLoc("$cnt", "i64"),
+                  wasShLoc("$avail", "i32"), wasShLoc("$tmp", "i32"), wasShLoc("$pos", "i32"), wasShLoc("$i", "i32"), wasShLoc("$b", "i32")
+            ], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_mem, 0, 0), wasShI("local.set", 3, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("local.set", 5, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("local.set", 6, 0, 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("local.get", 5, 0, 0), wasShI("i64.const", 0, 0, 0), wasShI("i64.lt_s", 0, 0, 0), wasShI("i32.or", 0, 0, 0),
+                  wasShI("local.get", 6, 0, 0), wasShI("i64.const", 0, 0, 0), wasShI("i64.le_s", 0, 0, 0), wasShI("i32.or", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i32.const", addr_empty_str, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 3, 0, 0), wasShI("i32.const", 12, 0, 0), wasShI("i32.sub", 0, 0, 0), wasShI("i32.load", 0, 0, 2), wasShI("i64.extend_i32_u", 0, 0, 0), wasShI("local.set", 4, 0, 0),
+                  wasShI("local.get", 5, 0, 0), wasShI("local.get", 4, 0, 0), wasShI("i64.ge_s", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i32.const", addr_empty_str, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 4, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("i64.sub", 0, 0, 0), wasShI("local.set", 4, 0, 0),
+                  wasShI("local.get", 6, 0, 0), wasShI("local.get", 4, 0, 0), wasShI("i64.lt_s", 0, 0, 0),
+                  wasShI("if", "i32", [wasShI("local.get", 6, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0)], [wasShI("local.get", 4, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0)]),
+                  wasShI("local.set", 7, 0, 0),
+                  wasShI("local.get", 7, 0, 0), wasShI("i32.const", 3, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("call", fn_alloc, 0, 0), wasShI("local.set", 8, 0, 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 3, 0, 0),
+                  wasShI("i32.const", 0, 0, 0), wasShI("local.set", 9, 0, 0),
+                  wasShI("i32.const", 0, 0, 0), wasShI("local.set", 10, 0, 0),
+                  wasShI("block", "empty", [
+                        wasShI("loop", "empty", [
+                              wasShI("local.get", 10, 0, 0), wasShI("local.get", 7, 0, 0), wasShI("i32.ge_s", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                              wasShI("local.get", 10, 0, 0), wasShI("i32.const", 0, 0, 0), wasShI("i32.gt_s", 0, 0, 0),
+                              wasShI("if", "empty", [
+                                    wasShI("local.get", 8, 0, 0), wasShI("local.get", 9, 0, 0), wasShI("i32.add", 0, 0, 0),
+                                    wasShI("i32.const", 32, 0, 0), wasShI("i32.store8", 0, 0, 0),
+                                    wasShI("local.get", 9, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 9, 0, 0)
+                              ], []),
+                              wasShI("local.get", 3, 0, 0), wasShI("local.get", 10, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.load8_u", 0, 0, 0), wasShI("local.set", 11, 0, 0),
+                              wasShI("local.get", 8, 0, 0), wasShI("local.get", 9, 0, 0), wasShI("i32.add", 0, 0, 0),
+                              wasShI("local.get", 11, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("i32.shr_u", 0, 0, 0), wasShI("call", fn_hex_char, 0, 0),
+                              wasShI("i32.store8", 0, 0, 0),
+                              wasShI("local.get", 8, 0, 0), wasShI("local.get", 9, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.add", 0, 0, 0),
+                              wasShI("local.get", 11, 0, 0), wasShI("i32.const", 15, 0, 0), wasShI("i32.and", 0, 0, 0), wasShI("call", fn_hex_char, 0, 0),
+                              wasShI("i32.store8", 0, 0, 0),
+                              wasShI("local.get", 9, 0, 0), wasShI("i32.const", 2, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 9, 0, 0),
+                              wasShI("local.get", 10, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 10, 0, 0),
+                              wasShI("br", 0, 0, 0)
+                        ], 0)
+                  ], 0),
+                  wasShI("local.get", 8, 0, 0), wasShI("local.get", 9, 0, 0), wasShI("call", fn_str_from_mem, 0, 0)
+            ])
+
+            #L ==================================================================
+            #L 2. Buffers Dinamicos Contiguos (stdLowBuf*)
+            #L ==================================================================
+
+            #L stdLowBufNew(cap_b) -> boxed handle
+            #L locals: 1=$c64(i64), 2=$cap(i32), 3=$hdr(i32), 4=$data(i32)
+            cur = wasShAddFn(cur, "fn_stdLowBufNew", "flux_low_buf_new", ["i32"], ["$cb"], ["i32"], [
+                  wasShLoc("$c64", "i64"), wasShLoc("$cap", "i32"), wasShLoc("$hdr", "i32"), wasShLoc("$data", "i32")
+            ], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("local.set", 1, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("i64.const", 0, 0, 0), wasShI("i64.le_s", 0, 0, 0),
+                  wasShI("if", "i32", [wasShI("i32.const", 0, 0, 0)], [
+                        wasShI("local.get", 1, 0, 0), wasShI("i64.const", 536870912, 0, 0), wasShI("i64.gt_s", 0, 0, 0),
+                        wasShI("if", "i32", [wasShI("i32.const", 0, 0, 0)], [wasShI("local.get", 1, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0)])
+                  ]),
+                  wasShI("local.set", 2, 0, 0),
+                  wasShI("i32.const", 16, 0, 0), wasShI("call", fn_alloc, 0, 0), wasShI("local.set", 3, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("i32.const", 0, 0, 0), wasShI("i32.gt_s", 0, 0, 0),
+                  wasShI("if", "i32", [
+                        wasShI("local.get", 2, 0, 0), wasShI("call", fn_alloc, 0, 0), wasShI("local.tee", 4, 0, 0),
+                        wasShI("local.get", 2, 0, 0), wasShI("call", fn_memzero, 0, 0),
+                        wasShI("local.get", 4, 0, 0)
+                  ], [wasShI("i32.const", 0, 0, 0)]),
+                  wasShI("local.set", 4, 0, 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("i32.const", 1179402822, 0, 0), wasShI("i32.store", 0, 0, 2),
+                  wasShI("local.get", 3, 0, 0), wasShI("local.get", 2, 0, 0), wasShI("i32.store", 0, 4, 2),
+                  wasShI("local.get", 3, 0, 0), wasShI("i32.const", 0, 0, 0), wasShI("i32.store", 0, 8, 2),
+                  wasShI("local.get", 3, 0, 0), wasShI("local.get", 4, 0, 0), wasShI("i32.store", 0, 12, 2),
+                  wasShI("local.get", 3, 0, 0), wasShI("i64.extend_i32_u", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0)
+            ])
+
+            #L stdLowBufFree(b_b) -> boxed bool
+            cur = wasShAddFn(cur, "fn_stdLowBufFree", "flux_low_buf_free", ["i32"], ["$bb"], ["i32"], [wasShLoc("$hdr", "i32")], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_buf, 0, 0), wasShI("local.set", 1, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i32.const", 0, 0, 0), wasShI("call", fn_box_bool, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 1, 0, 0), wasShI("i32.const", 0, 0, 0), wasShI("i32.store", 0, 0, 2),
+                  wasShI("i32.const", 1, 0, 0), wasShI("call", fn_box_bool, 0, 0)
+            ])
+
+            #L stdLowBufLen(b_b) -> boxed i64
+            cur = wasShAddFn(cur, "fn_stdLowBufLen", "flux_low_buf_len", ["i32"], ["$bb"], ["i32"], [wasShLoc("$hdr", "i32")], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_buf, 0, 0), wasShI("local.set", 1, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("if", "i64", [wasShI("i64.const", 0, 0, 0)], [
+                        wasShI("local.get", 1, 0, 0), wasShI("i32.load", 0, 8, 2), wasShI("i64.extend_i32_u", 0, 0, 0)
+                  ]),
+                  wasShI("call", fn_box_i64, 0, 0)
+            ])
+
+            #L stdLowBufCap(b_b) -> boxed i64
+            cur = wasShAddFn(cur, "fn_stdLowBufCap", "flux_low_buf_cap", ["i32"], ["$bb"], ["i32"], [wasShLoc("$hdr", "i32")], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_buf, 0, 0), wasShI("local.set", 1, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("if", "i64", [wasShI("i64.const", 0, 0, 0)], [
+                        wasShI("local.get", 1, 0, 0), wasShI("i32.load", 0, 4, 2), wasShI("i64.extend_i32_u", 0, 0, 0)
+                  ]),
+                  wasShI("call", fn_box_i64, 0, 0)
+            ])
+
+            #L stdLowBufWrite(b_b, w_b, v_b) -> boxed buf handle
+            #L params: 0=$bb, 1=$wb, 2=$vb; locals: 3=$hdr, 4=$w(i32), 5=$len, 6=$cap, 7=$need, 8=$ncap, 9=$ndata, 10=$odata
+            cur = wasShAddFn(cur, "fn_stdLowBufWrite", "flux_low_buf_write", ["i32", "i32", "i32"], ["$bb", "$wb", "$vb"], ["i32"], [
+                  wasShLoc("$hdr", "i32"), wasShLoc("$w", "i32"), wasShLoc("$len", "i32"), wasShLoc("$cap", "i32"),
+                  wasShLoc("$need", "i32"), wasShLoc("$ncap", "i32"), wasShLoc("$ndata", "i32"), wasShLoc("$odata", "i32")
+            ], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_buf, 0, 0), wasShI("local.set", 3, 0, 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i64.const", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 1, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0), wasShI("local.set", 4, 0, 0),
+                  wasShI("local.get", 4, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.ne", 0, 0, 0),
+                  wasShI("local.get", 4, 0, 0), wasShI("i32.const", 2, 0, 0), wasShI("i32.ne", 0, 0, 0), wasShI("i32.and", 0, 0, 0),
+                  wasShI("local.get", 4, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("i32.ne", 0, 0, 0), wasShI("i32.and", 0, 0, 0),
+                  wasShI("local.get", 4, 0, 0), wasShI("i32.const", 8, 0, 0), wasShI("i32.ne", 0, 0, 0), wasShI("i32.and", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("local.get", 0, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 3, 0, 0), wasShI("i32.load", 0, 8, 2), wasShI("local.set", 5, 0, 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("i32.load", 0, 4, 2), wasShI("local.set", 6, 0, 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("i32.load", 0, 12, 2), wasShI("local.set", 10, 0, 0),
+                  wasShI("local.get", 5, 0, 0), wasShI("local.get", 4, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 7, 0, 0),
+                  wasShI("local.get", 7, 0, 0), wasShI("local.get", 6, 0, 0), wasShI("i32.gt_s", 0, 0, 0),
+                  wasShI("if", "empty", [
+                        wasShI("local.get", 6, 0, 0), wasShI("i32.const", 2, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("local.set", 8, 0, 0),
+                        wasShI("local.get", 8, 0, 0), wasShI("i32.const", 16, 0, 0), wasShI("i32.lt_s", 0, 0, 0),
+                        wasShI("if", "empty", [wasShI("i32.const", 16, 0, 0), wasShI("local.set", 8, 0, 0)], []),
+                        wasShI("local.get", 8, 0, 0), wasShI("local.get", 7, 0, 0), wasShI("i32.lt_s", 0, 0, 0),
+                        wasShI("if", "empty", [wasShI("local.get", 7, 0, 0), wasShI("local.set", 8, 0, 0)], []),
+                        wasShI("local.get", 8, 0, 0), wasShI("call", fn_alloc, 0, 0), wasShI("local.set", 9, 0, 0),
+                        wasShI("local.get", 9, 0, 0), wasShI("local.get", 8, 0, 0), wasShI("call", fn_memzero, 0, 0),
+                        wasShI("local.get", 5, 0, 0), wasShI("i32.const", 0, 0, 0), wasShI("i32.gt_s", 0, 0, 0),
+                        wasShI("local.get", 10, 0, 0), wasShI("i32.const", 0, 0, 0), wasShI("i32.ne", 0, 0, 0), wasShI("i32.and", 0, 0, 0),
+                        wasShI("if", "empty", [
+                              wasShI("local.get", 9, 0, 0), wasShI("local.get", 10, 0, 0), wasShI("local.get", 5, 0, 0),
+                              wasShI("call", fn_memcpy, 0, 0)
+                        ], []),
+                        wasShI("local.get", 3, 0, 0), wasShI("local.get", 8, 0, 0), wasShI("i32.store", 0, 4, 2),
+                        wasShI("local.get", 3, 0, 0), wasShI("local.get", 9, 0, 0), wasShI("i32.store", 0, 12, 2),
+                        wasShI("local.get", 9, 0, 0), wasShI("local.set", 10, 0, 0)
+                  ], []),
+                  wasShI("local.get", 10, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("i32.add", 0, 0, 0),
+                  wasShI("local.get", 4, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("call", fn_unbox_i64, 0, 0),
+                  wasShI("call", fn_write_le, 0, 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("local.get", 7, 0, 0), wasShI("i32.store", 0, 8, 2),
+                  wasShI("local.get", 0, 0, 0)
+            ])
+
+            #L stdLowBufRead(b_b, off_b, w_b) -> boxed i64
+            #L params: 0=$bb, 1=$ob, 2=$wb; locals: 3=$hdr, 4=$len64, 5=$off, 6=$w, 7=$dp
+            cur = wasShAddFn(cur, "fn_stdLowBufRead", "flux_low_buf_read", ["i32", "i32", "i32"], ["$bb", "$ob", "$wb"], ["i32"], [
+                  wasShLoc("$hdr", "i32"), wasShLoc("$len64", "i64"), wasShLoc("$off", "i64"), wasShLoc("$w", "i64"), wasShLoc("$dp", "i32")
+            ], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_buf, 0, 0), wasShI("local.set", 3, 0, 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i64.const", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 3, 0, 0), wasShI("i32.load", 0, 12, 2), wasShI("local.set", 7, 0, 0),
+                  wasShI("local.get", 7, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i64.const", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 3, 0, 0), wasShI("i32.load", 0, 8, 2), wasShI("i64.extend_i32_u", 0, 0, 0), wasShI("local.set", 4, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("local.set", 5, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("local.set", 6, 0, 0),
+                  wasShI("local.get", 5, 0, 0), wasShI("i64.const", 0, 0, 0), wasShI("i64.lt_s", 0, 0, 0),
+                  wasShI("local.get", 6, 0, 0), wasShI("i64.const", 1, 0, 0), wasShI("i64.lt_s", 0, 0, 0), wasShI("i32.or", 0, 0, 0),
+                  wasShI("local.get", 6, 0, 0), wasShI("i64.const", 8, 0, 0), wasShI("i64.gt_s", 0, 0, 0), wasShI("i32.or", 0, 0, 0),
+                  wasShI("local.get", 5, 0, 0), wasShI("local.get", 4, 0, 0), wasShI("i64.gt_s", 0, 0, 0), wasShI("i32.or", 0, 0, 0),
+                  wasShI("local.get", 5, 0, 0), wasShI("local.get", 6, 0, 0), wasShI("i64.add", 0, 0, 0), wasShI("local.get", 4, 0, 0), wasShI("i64.gt_s", 0, 0, 0), wasShI("i32.or", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i64.const", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 7, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0), wasShI("i32.add", 0, 0, 0),
+                  wasShI("local.get", 6, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0),
+                  wasShI("call", fn_read_le, 0, 0), wasShI("call", fn_box_i64, 0, 0)
+            ])
+
+            #L stdLowBufToHex(b_b) -> boxed string "FF34..."
+            #L params: 0=$bb; locals: 1=$hdr, 2=$len, 3=$dp, 4=$tmp, 5=$i, 6=$b
+            cur = wasShAddFn(cur, "fn_stdLowBufToHex", "flux_low_buf_to_hex", ["i32"], ["$bb"], ["i32"], [
+                  wasShLoc("$hdr", "i32"), wasShLoc("$len", "i32"), wasShLoc("$dp", "i32"),
+                  wasShLoc("$tmp", "i32"), wasShLoc("$i", "i32"), wasShLoc("$b", "i32")
+            ], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_buf, 0, 0), wasShI("local.set", 1, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i32.const", addr_empty_str, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 1, 0, 0), wasShI("i32.load", 0, 8, 2), wasShI("local.set", 2, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("i32.load", 0, 12, 2), wasShI("local.set", 3, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("i32.const", 0, 0, 0), wasShI("i32.le_s", 0, 0, 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("i32.eqz", 0, 0, 0), wasShI("i32.or", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i32.const", addr_empty_str, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 2, 0, 0), wasShI("i32.const", 2, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("call", fn_alloc, 0, 0), wasShI("local.set", 4, 0, 0),
+                  wasShI("i32.const", 0, 0, 0), wasShI("local.set", 5, 0, 0),
+                  wasShI("block", "empty", [
+                        wasShI("loop", "empty", [
+                              wasShI("local.get", 5, 0, 0), wasShI("local.get", 2, 0, 0), wasShI("i32.ge_s", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                              wasShI("local.get", 3, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.load8_u", 0, 0, 0), wasShI("local.set", 6, 0, 0),
+                              wasShI("local.get", 4, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("i32.const", 2, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("i32.add", 0, 0, 0),
+                              wasShI("local.get", 6, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("i32.shr_u", 0, 0, 0), wasShI("call", fn_hex_char, 0, 0),
+                              wasShI("i32.store8", 0, 0, 0),
+                              wasShI("local.get", 4, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("i32.const", 2, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.add", 0, 0, 0),
+                              wasShI("local.get", 6, 0, 0), wasShI("i32.const", 15, 0, 0), wasShI("i32.and", 0, 0, 0), wasShI("call", fn_hex_char, 0, 0),
+                              wasShI("i32.store8", 0, 0, 0),
+                              wasShI("local.get", 5, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 5, 0, 0),
+                              wasShI("br", 0, 0, 0)
+                        ], 0)
+                  ], 0),
+                  wasShI("local.get", 4, 0, 0), wasShI("local.get", 2, 0, 0), wasShI("i32.const", 2, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("call", fn_str_from_mem, 0, 0)
+            ])
+
+            #L stdLowBufFromHex(hex_b) -> boxed buf handle
+            #L params: 0=$hb; locals: 1=$slen, 2=$sptr, 3=$nibs, 4=$ncnt, 5=$i, 6=$ch, 7=$hdr, 8=$nb, 9=$data, 10=$hi, 11=$lo
+            mut as int64: fn_buf_new = cur["rt"]["fn_stdLowBufNew"] as int64
+            cur = wasShAddFn(cur, "fn_stdLowBufFromHex", "flux_low_buf_from_hex", ["i32"], ["$hb"], ["i32"], [
+                  wasShLoc("$slen", "i32"), wasShLoc("$sptr", "i32"), wasShLoc("$nibs", "i32"), wasShLoc("$ncnt", "i32"),
+                  wasShLoc("$i", "i32"), wasShLoc("$ch", "i32"), wasShLoc("$hdr", "i32"), wasShLoc("$nb", "i32"),
+                  wasShLoc("$data", "i32"), wasShLoc("$hi", "i32"), wasShLoc("$lo", "i32")
+            ], [
+                  wasShI("local.get", 0, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i64.const", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("call", fn_buf_new, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 0, 0, 0), wasShI("i32.load", 0, 4, 2), wasShI("local.set", 1, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("i32.const", 0, 0, 0), wasShI("i32.le_s", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i64.const", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("call", fn_buf_new, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 0, 0, 0), wasShI("i32.const", 8, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 2, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("call", fn_alloc, 0, 0), wasShI("local.set", 3, 0, 0),
+                  wasShI("i32.const", 0, 0, 0), wasShI("local.set", 4, 0, 0),
+                  wasShI("i32.const", 0, 0, 0), wasShI("local.set", 5, 0, 0),
+                  wasShI("block", "empty", [
+                        wasShI("loop", "empty", [
+                              wasShI("local.get", 5, 0, 0), wasShI("local.get", 1, 0, 0), wasShI("i32.ge_s", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                              wasShI("local.get", 2, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.load8_u", 0, 0, 0), wasShI("local.set", 6, 0, 0),
+                              wasShI("local.get", 6, 0, 0), wasShI("i32.const", 48, 0, 0), wasShI("i32.ge_s", 0, 0, 0),
+                              wasShI("local.get", 6, 0, 0), wasShI("i32.const", 57, 0, 0), wasShI("i32.le_s", 0, 0, 0), wasShI("i32.and", 0, 0, 0),
+                              wasShI("if", "empty", [
+                                    wasShI("local.get", 3, 0, 0), wasShI("local.get", 4, 0, 0), wasShI("i32.add", 0, 0, 0),
+                                    wasShI("local.get", 6, 0, 0), wasShI("i32.const", 48, 0, 0), wasShI("i32.sub", 0, 0, 0), wasShI("i32.store8", 0, 0, 0),
+                                    wasShI("local.get", 4, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 4, 0, 0)
+                              ], [
+                                    wasShI("local.get", 6, 0, 0), wasShI("i32.const", 65, 0, 0), wasShI("i32.ge_s", 0, 0, 0),
+                                    wasShI("local.get", 6, 0, 0), wasShI("i32.const", 70, 0, 0), wasShI("i32.le_s", 0, 0, 0), wasShI("i32.and", 0, 0, 0),
+                                    wasShI("if", "empty", [
+                                          wasShI("local.get", 3, 0, 0), wasShI("local.get", 4, 0, 0), wasShI("i32.add", 0, 0, 0),
+                                          wasShI("local.get", 6, 0, 0), wasShI("i32.const", 55, 0, 0), wasShI("i32.sub", 0, 0, 0), wasShI("i32.store8", 0, 0, 0),
+                                          wasShI("local.get", 4, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 4, 0, 0)
+                                    ], [
+                                          wasShI("local.get", 6, 0, 0), wasShI("i32.const", 97, 0, 0), wasShI("i32.ge_s", 0, 0, 0),
+                                          wasShI("local.get", 6, 0, 0), wasShI("i32.const", 102, 0, 0), wasShI("i32.le_s", 0, 0, 0), wasShI("i32.and", 0, 0, 0),
+                                          wasShI("if", "empty", [
+                                                wasShI("local.get", 3, 0, 0), wasShI("local.get", 4, 0, 0), wasShI("i32.add", 0, 0, 0),
+                                                wasShI("local.get", 6, 0, 0), wasShI("i32.const", 87, 0, 0), wasShI("i32.sub", 0, 0, 0), wasShI("i32.store8", 0, 0, 0),
+                                                wasShI("local.get", 4, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 4, 0, 0)
+                                          ], [])
+                                    ])
+                              ]),
+                              wasShI("local.get", 5, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 5, 0, 0),
+                              wasShI("br", 0, 0, 0)
+                        ], 0)
+                  ], 0),
+                  wasShI("local.get", 4, 0, 0), wasShI("i32.const", 2, 0, 0), wasShI("i32.div_s", 0, 0, 0), wasShI("local.set", 8, 0, 0),
+                  wasShI("local.get", 8, 0, 0), wasShI("i64.extend_i32_u", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("call", fn_buf_new, 0, 0),
+                  wasShI("local.set", 7, 0, 0),
+                  wasShI("local.get", 7, 0, 0), wasShI("call", fn_unbox_buf, 0, 0), wasShI("local.set", 9, 0, 0),
+                  wasShI("local.get", 9, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("local.get", 8, 0, 0), wasShI("i32.const", 0, 0, 0), wasShI("i32.le_s", 0, 0, 0), wasShI("i32.or", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("local.get", 7, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 9, 0, 0), wasShI("local.get", 8, 0, 0), wasShI("i32.store", 0, 8, 2),
+                  wasShI("local.get", 9, 0, 0), wasShI("i32.load", 0, 12, 2), wasShI("local.set", 9, 0, 0),
+                  wasShI("i32.const", 0, 0, 0), wasShI("local.set", 5, 0, 0),
+                  wasShI("block", "empty", [
+                        wasShI("loop", "empty", [
+                              wasShI("local.get", 5, 0, 0), wasShI("local.get", 8, 0, 0), wasShI("i32.ge_s", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                              wasShI("local.get", 3, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("i32.const", 2, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.load8_u", 0, 0, 0), wasShI("local.set", 10, 0, 0),
+                              wasShI("local.get", 3, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("i32.const", 2, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.load8_u", 0, 0, 0), wasShI("local.set", 11, 0, 0),
+                              wasShI("local.get", 9, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("i32.add", 0, 0, 0),
+                              wasShI("local.get", 10, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("i32.shl", 0, 0, 0),
+                              wasShI("local.get", 11, 0, 0), wasShI("i32.or", 0, 0, 0),
+                              wasShI("i32.store8", 0, 0, 0),
+                              wasShI("local.get", 5, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 5, 0, 0),
+                              wasShI("br", 0, 0, 0)
+                        ], 0)
+                  ], 0),
+                  wasShI("local.get", 7, 0, 0)
+            ])
+
+            #L ==================================================================
+            #L 3. Endianness Real em Memoria Linear (stdLowIsLittleEndian)
+            #L ==================================================================
+            cur = wasShAddFn(cur, "fn_stdLowIsLittleEndian", "flux_low_is_little_endian", [], [], ["i32"], [wasShLoc("$tmp", "i32")], [
+                  wasShI("i32.const", 4, 0, 0), wasShI("call", fn_alloc, 0, 0), wasShI("local.set", 0, 0, 0),
+                  wasShI("local.get", 0, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.store", 0, 0, 2),
+                  wasShI("local.get", 0, 0, 0), wasShI("i32.load8_u", 0, 0, 0),
+                  wasShI("call", fn_box_bool, 0, 0)
+            ])
+
+            #L ==================================================================
+            #L 4. Raw Memory Real em Memoria Linear (stdLowRaw*)
+            #L Helper internal: $flux_low_raw_ok (ptr: i64, bytes: i32) -> i32 (ptr i32 se valido em mem0, 0 caso contrario)
+            #L locals: 2=$p32(i32), 3=$mem_end(i32)
+            #L ==================================================================
+            cur = wasShAddFn(cur, "fn_lowWRawCheck", "flux_low_w_raw_check", ["i64", "i32"], ["$ptr", "$sz"], ["i32"], [
+                  wasShLoc("$p32", "i32"), wasShLoc("$mem_end", "i32")
+            ], [
+                  wasShI("local.get", 0, 0, 0), wasShI("i64.const", 4096, 0, 0), wasShI("i64.lt_s", 0, 0, 0),
+                  wasShI("local.get", 0, 0, 0), wasShI("i64.const", 2147483647, 0, 0), wasShI("i64.gt_s", 0, 0, 0), wasShI("i32.or", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i32.const", 0, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 0, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0), wasShI("local.set", 2, 0, 0),
+                  wasShI("memory.size", 0, 0, 0), wasShI("i32.const", 65536, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("local.set", 3, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("local.get", 1, 0, 0), wasShI("i32.add", 0, 0, 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("i32.gt_u", 0, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("local.get", 2, 0, 0), wasShI("local.get", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.gt_u", 0, 0, 0), wasShI("i32.or", 0, 0, 0),
+                  wasShI("if", "i32", [wasShI("i32.const", 0, 0, 0)], [wasShI("local.get", 2, 0, 0)])
+            ])
+            mut as int64: fn_raw_chk = cur["rt"]["fn_lowWRawCheck"] as int64
+
+            #L stdLowRawAlloc(sz_b) -> boxed i64 rawptr
+            cur = wasShAddFn(cur, "fn_stdLowRawAlloc", "flux_low_raw_alloc", ["i32"], ["$szb"], ["i32"], [
+                  wasShLoc("$sz", "i64"), wasShLoc("$asz", "i32")
+            ], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("local.set", 1, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("i64.const", 0, 0, 0), wasShI("i64.le_s", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i64.const", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 1, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0), wasShI("local.set", 2, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("i32.const", 8, 0, 0), wasShI("i32.lt_s", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i32.const", 8, 0, 0), wasShI("local.set", 2, 0, 0)], []),
+                  wasShI("local.get", 2, 0, 0), wasShI("call", fn_alloc, 0, 0),
+                  wasShI("i64.extend_i32_u", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0)
+            ])
+
+            #L stdLowRawAllocZeroed(sz_b) -> boxed i64 rawptr
+            cur = wasShAddFn(cur, "fn_stdLowRawAllocZeroed", "flux_low_raw_alloc_zeroed", ["i32"], ["$szb"], ["i32"], [
+                  wasShLoc("$sz", "i64"), wasShLoc("$asz", "i32"), wasShLoc("$p", "i32")
+            ], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("local.set", 1, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("i64.const", 0, 0, 0), wasShI("i64.le_s", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i64.const", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 1, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0), wasShI("local.set", 2, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("i32.const", 8, 0, 0), wasShI("i32.lt_s", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i32.const", 8, 0, 0), wasShI("local.set", 2, 0, 0)], []),
+                  wasShI("local.get", 2, 0, 0), wasShI("call", fn_alloc, 0, 0), wasShI("local.set", 3, 0, 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("local.get", 2, 0, 0), wasShI("call", fn_memzero, 0, 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("i64.extend_i32_u", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0)
+            ])
+
+            #L stdLowRawAllocAligned(sz_b, al_b) -> boxed i64 rawptr
+            cur = wasShAddFn(cur, "fn_stdLowRawAllocAligned", "flux_low_raw_alloc_aligned", ["i32", "i32"], ["$szb", "$alb"], ["i32"], [
+                  wasShLoc("$sz", "i32"), wasShLoc("$al", "i32"), wasShLoc("$raw", "i32"), wasShLoc("$msk", "i32")
+            ], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0), wasShI("local.set", 2, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0), wasShI("local.set", 3, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("i32.const", 0, 0, 0), wasShI("i32.le_s", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i32.const", 8, 0, 0), wasShI("local.set", 2, 0, 0)], []),
+                  wasShI("local.get", 3, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.lt_s", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i32.const", 1, 0, 0), wasShI("local.set", 3, 0, 0)], []),
+                  wasShI("local.get", 2, 0, 0), wasShI("local.get", 3, 0, 0), wasShI("i32.add", 0, 0, 0),
+                  wasShI("call", fn_alloc, 0, 0), wasShI("local.set", 4, 0, 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.sub", 0, 0, 0), wasShI("local.set", 5, 0, 0),
+                  wasShI("local.get", 4, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("i32.add", 0, 0, 0),
+                  wasShI("local.get", 5, 0, 0), wasShI("i32.const", -1, 0, 0), wasShI("i32.xor", 0, 0, 0), wasShI("i32.and", 0, 0, 0),
+                  wasShI("i64.extend_i32_u", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0)
+            ])
+
+            #L stdLowRawRealloc(ptr_b, nsz_b) -> boxed i64 rawptr
+            cur = wasShAddFn(cur, "fn_stdLowRawRealloc", "flux_low_raw_realloc", ["i32", "i32"], ["$pb", "$nszb"], ["i32"], [
+                  wasShLoc("$nsz", "i32"), wasShLoc("$np", "i32"), wasShLoc("$op", "i32")
+            ], [
+                  wasShI("local.get", 1, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0), wasShI("local.set", 2, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("i32.const", 8, 0, 0), wasShI("i32.lt_s", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i32.const", 8, 0, 0), wasShI("local.set", 2, 0, 0)], []),
+                  wasShI("local.get", 2, 0, 0), wasShI("call", fn_alloc, 0, 0), wasShI("local.set", 3, 0, 0),
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("call", fn_raw_chk, 0, 0),
+                  wasShI("local.set", 4, 0, 0),
+                  wasShI("local.get", 4, 0, 0), wasShI("i32.const", 0, 0, 0), wasShI("i32.gt_s", 0, 0, 0),
+                  wasShI("if", "empty", [
+                        wasShI("local.get", 3, 0, 0), wasShI("local.get", 4, 0, 0), wasShI("local.get", 2, 0, 0), wasShI("call", fn_memcpy, 0, 0)
+                  ], []),
+                  wasShI("local.get", 3, 0, 0), wasShI("i64.extend_i32_u", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0)
+            ])
+
+            #L stdLowRawFree(ptr_b) -> boxed bool
+            cur = wasShAddFn(cur, "fn_stdLowRawFree", "flux_low_raw_free", ["i32"], ["$pb"], ["i32"], [], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i64.const", 0, 0, 0), wasShI("i64.ne", 0, 0, 0),
+                  wasShI("call", fn_box_bool, 0, 0)
+            ])
+
+            #L Typed Loads U8..I64 / F32 / F64
+            cur = wasShAddFn(cur, "fn_stdLowRawLoadU8", "flux_low_raw_load_u8", ["i32"], ["$pb"], ["i32"], [wasShLoc("$p", "i32")], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("call", fn_raw_chk, 0, 0), wasShI("local.set", 1, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("if", "i64", [wasShI("local.get", 1, 0, 0), wasShI("i64.load8_u", 0, 0, 0)], [wasShI("i64.const", 0, 0, 0)]),
+                  wasShI("call", fn_box_i64, 0, 0)
+            ])
+            cur = wasShAddFn(cur, "fn_stdLowRawLoadI8", "flux_low_raw_load_i8", ["i32"], ["$pb"], ["i32"], [wasShLoc("$p", "i32")], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("call", fn_raw_chk, 0, 0), wasShI("local.set", 1, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("if", "i64", [wasShI("local.get", 1, 0, 0), wasShI("i64.load8_s", 0, 0, 0)], [wasShI("i64.const", 0, 0, 0)]),
+                  wasShI("call", fn_box_i64, 0, 0)
+            ])
+            cur = wasShAddFn(cur, "fn_stdLowRawLoadU16", "flux_low_raw_load_u16", ["i32"], ["$pb"], ["i32"], [wasShLoc("$p", "i32")], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.const", 2, 0, 0), wasShI("call", fn_raw_chk, 0, 0), wasShI("local.set", 1, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("if", "i64", [wasShI("local.get", 1, 0, 0), wasShI("i64.load16_u", 0, 0, 0)], [wasShI("i64.const", 0, 0, 0)]),
+                  wasShI("call", fn_box_i64, 0, 0)
+            ])
+            cur = wasShAddFn(cur, "fn_stdLowRawLoadI16", "flux_low_raw_load_i16", ["i32"], ["$pb"], ["i32"], [wasShLoc("$p", "i32")], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.const", 2, 0, 0), wasShI("call", fn_raw_chk, 0, 0), wasShI("local.set", 1, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("if", "i64", [wasShI("local.get", 1, 0, 0), wasShI("i64.load16_s", 0, 0, 0)], [wasShI("i64.const", 0, 0, 0)]),
+                  wasShI("call", fn_box_i64, 0, 0)
+            ])
+            cur = wasShAddFn(cur, "fn_stdLowRawLoadU32", "flux_low_raw_load_u32", ["i32"], ["$pb"], ["i32"], [wasShLoc("$p", "i32")], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("call", fn_raw_chk, 0, 0), wasShI("local.set", 1, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("if", "i64", [wasShI("local.get", 1, 0, 0), wasShI("i64.load32_u", 0, 0, 0)], [wasShI("i64.const", 0, 0, 0)]),
+                  wasShI("call", fn_box_i64, 0, 0)
+            ])
+            cur = wasShAddFn(cur, "fn_stdLowRawLoadI32", "flux_low_raw_load_i32", ["i32"], ["$pb"], ["i32"], [wasShLoc("$p", "i32")], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("call", fn_raw_chk, 0, 0), wasShI("local.set", 1, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("if", "i64", [wasShI("local.get", 1, 0, 0), wasShI("i64.load32_s", 0, 0, 0)], [wasShI("i64.const", 0, 0, 0)]),
+                  wasShI("call", fn_box_i64, 0, 0)
+            ])
+            cur = wasShAddFn(cur, "fn_stdLowRawLoadU64", "flux_low_raw_load_u64", ["i32"], ["$pb"], ["i32"], [wasShLoc("$p", "i32")], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.const", 8, 0, 0), wasShI("call", fn_raw_chk, 0, 0), wasShI("local.set", 1, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("if", "i64", [wasShI("local.get", 1, 0, 0), wasShI("i64.load", 0, 0, 0)], [wasShI("i64.const", 0, 0, 0)]),
+                  wasShI("call", fn_box_i64, 0, 0)
+            ])
+            cur = wasShAddFn(cur, "fn_stdLowRawLoadI64", "flux_low_raw_load_i64", ["i32"], ["$pb"], ["i32"], [wasShLoc("$p", "i32")], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.const", 8, 0, 0), wasShI("call", fn_raw_chk, 0, 0), wasShI("local.set", 1, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("if", "i64", [wasShI("local.get", 1, 0, 0), wasShI("i64.load", 0, 0, 0)], [wasShI("i64.const", 0, 0, 0)]),
+                  wasShI("call", fn_box_i64, 0, 0)
+            ])
+            cur = wasShAddFn(cur, "fn_stdLowRawLoadF32", "flux_low_raw_load_f32", ["i32"], ["$pb"], ["i32"], [wasShLoc("$p", "i32")], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("call", fn_raw_chk, 0, 0), wasShI("local.set", 1, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("if", "f64", [wasShI("local.get", 1, 0, 0), wasShI("f32.load", 0, 0, 0), wasShI("f64.promote_f32", 0, 0, 0)], [wasShI("f64.const", 0.0, 0, 0)]),
+                  wasShI("call", fn_box_f64, 0, 0)
+            ])
+            cur = wasShAddFn(cur, "fn_stdLowRawLoadF64", "flux_low_raw_load_f64", ["i32"], ["$pb"], ["i32"], [wasShLoc("$p", "i32")], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.const", 8, 0, 0), wasShI("call", fn_raw_chk, 0, 0), wasShI("local.set", 1, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("if", "f64", [wasShI("local.get", 1, 0, 0), wasShI("f64.load", 0, 0, 0)], [wasShI("f64.const", 0.0, 0, 0)]),
+                  wasShI("call", fn_box_f64, 0, 0)
+            ])
+
+            #L Typed Stores U8..I64 / F32 / F64
+            cur = wasShAddFn(cur, "fn_stdLowRawStoreU8", "flux_low_raw_store_u8", ["i32", "i32"], ["$pb", "$vb"], ["i32"], [wasShLoc("$p", "i32")], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("call", fn_raw_chk, 0, 0), wasShI("local.set", 2, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("if", "i32", [
+                        wasShI("local.get", 2, 0, 0), wasShI("local.get", 1, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i64.store8", 0, 0, 0),
+                        wasShI("i32.const", 1, 0, 0)
+                  ], [wasShI("i32.const", 0, 0, 0)]),
+                  wasShI("call", fn_box_bool, 0, 0)
+            ])
+            cur = wasShAddFn(cur, "fn_stdLowRawStoreI8", "flux_low_raw_store_i8", ["i32", "i32"], ["$pb", "$vb"], ["i32"], [wasShLoc("$p", "i32")], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("call", fn_raw_chk, 0, 0), wasShI("local.set", 2, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("if", "i32", [
+                        wasShI("local.get", 2, 0, 0), wasShI("local.get", 1, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i64.store8", 0, 0, 0),
+                        wasShI("i32.const", 1, 0, 0)
+                  ], [wasShI("i32.const", 0, 0, 0)]),
+                  wasShI("call", fn_box_bool, 0, 0)
+            ])
+            cur = wasShAddFn(cur, "fn_stdLowRawStoreU16", "flux_low_raw_store_u16", ["i32", "i32"], ["$pb", "$vb"], ["i32"], [wasShLoc("$p", "i32")], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.const", 2, 0, 0), wasShI("call", fn_raw_chk, 0, 0), wasShI("local.set", 2, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("if", "i32", [
+                        wasShI("local.get", 2, 0, 0), wasShI("local.get", 1, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i64.store16", 0, 0, 0),
+                        wasShI("i32.const", 1, 0, 0)
+                  ], [wasShI("i32.const", 0, 0, 0)]),
+                  wasShI("call", fn_box_bool, 0, 0)
+            ])
+            cur = wasShAddFn(cur, "fn_stdLowRawStoreI16", "flux_low_raw_store_i16", ["i32", "i32"], ["$pb", "$vb"], ["i32"], [wasShLoc("$p", "i32")], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.const", 2, 0, 0), wasShI("call", fn_raw_chk, 0, 0), wasShI("local.set", 2, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("if", "i32", [
+                        wasShI("local.get", 2, 0, 0), wasShI("local.get", 1, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i64.store16", 0, 0, 0),
+                        wasShI("i32.const", 1, 0, 0)
+                  ], [wasShI("i32.const", 0, 0, 0)]),
+                  wasShI("call", fn_box_bool, 0, 0)
+            ])
+            cur = wasShAddFn(cur, "fn_stdLowRawStoreU32", "flux_low_raw_store_u32", ["i32", "i32"], ["$pb", "$vb"], ["i32"], [wasShLoc("$p", "i32")], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("call", fn_raw_chk, 0, 0), wasShI("local.set", 2, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("if", "i32", [
+                        wasShI("local.get", 2, 0, 0), wasShI("local.get", 1, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i64.store32", 0, 0, 0),
+                        wasShI("i32.const", 1, 0, 0)
+                  ], [wasShI("i32.const", 0, 0, 0)]),
+                  wasShI("call", fn_box_bool, 0, 0)
+            ])
+            cur = wasShAddFn(cur, "fn_stdLowRawStoreI32", "flux_low_raw_store_i32", ["i32", "i32"], ["$pb", "$vb"], ["i32"], [wasShLoc("$p", "i32")], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("call", fn_raw_chk, 0, 0), wasShI("local.set", 2, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("if", "i32", [
+                        wasShI("local.get", 2, 0, 0), wasShI("local.get", 1, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i64.store32", 0, 0, 0),
+                        wasShI("i32.const", 1, 0, 0)
+                  ], [wasShI("i32.const", 0, 0, 0)]),
+                  wasShI("call", fn_box_bool, 0, 0)
+            ])
+            cur = wasShAddFn(cur, "fn_stdLowRawStoreU64", "flux_low_raw_store_u64", ["i32", "i32"], ["$pb", "$vb"], ["i32"], [wasShLoc("$p", "i32")], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.const", 8, 0, 0), wasShI("call", fn_raw_chk, 0, 0), wasShI("local.set", 2, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("if", "i32", [
+                        wasShI("local.get", 2, 0, 0), wasShI("local.get", 1, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i64.store", 0, 0, 0),
+                        wasShI("i32.const", 1, 0, 0)
+                  ], [wasShI("i32.const", 0, 0, 0)]),
+                  wasShI("call", fn_box_bool, 0, 0)
+            ])
+            cur = wasShAddFn(cur, "fn_stdLowRawStoreI64", "flux_low_raw_store_i64", ["i32", "i32"], ["$pb", "$vb"], ["i32"], [wasShLoc("$p", "i32")], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.const", 8, 0, 0), wasShI("call", fn_raw_chk, 0, 0), wasShI("local.set", 2, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("if", "i32", [
+                        wasShI("local.get", 2, 0, 0), wasShI("local.get", 1, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i64.store", 0, 0, 0),
+                        wasShI("i32.const", 1, 0, 0)
+                  ], [wasShI("i32.const", 0, 0, 0)]),
+                  wasShI("call", fn_box_bool, 0, 0)
+            ])
+            cur = wasShAddFn(cur, "fn_stdLowRawStoreF32", "flux_low_raw_store_f32", ["i32", "i32"], ["$pb", "$vb"], ["i32"], [wasShLoc("$p", "i32")], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("call", fn_raw_chk, 0, 0), wasShI("local.set", 2, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("if", "i32", [
+                        wasShI("local.get", 2, 0, 0), wasShI("local.get", 1, 0, 0), wasShI("call", fn_unbox_f64, 0, 0), wasShI("f32.demote_f64", 0, 0, 0), wasShI("f32.store", 0, 0, 0),
+                        wasShI("i32.const", 1, 0, 0)
+                  ], [wasShI("i32.const", 0, 0, 0)]),
+                  wasShI("call", fn_box_bool, 0, 0)
+            ])
+            cur = wasShAddFn(cur, "fn_stdLowRawStoreF64", "flux_low_raw_store_f64", ["i32", "i32"], ["$pb", "$vb"], ["i32"], [wasShLoc("$p", "i32")], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.const", 8, 0, 0), wasShI("call", fn_raw_chk, 0, 0), wasShI("local.set", 2, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("if", "i32", [
+                        wasShI("local.get", 2, 0, 0), wasShI("local.get", 1, 0, 0), wasShI("call", fn_unbox_f64, 0, 0), wasShI("f64.store", 0, 0, 0),
+                        wasShI("i32.const", 1, 0, 0)
+                  ], [wasShI("i32.const", 0, 0, 0)]),
+                  wasShI("call", fn_box_bool, 0, 0)
+            ])
+
+            #L stdLowRawMemcpy(dst_b, src_b, cnt_b) -> cnt_b
+            cur = wasShAddFn(cur, "fn_stdLowRawMemcpy", "flux_low_raw_memcpy", ["i32", "i32", "i32"], ["$db", "$sb", "$cb"], ["i32"], [
+                  wasShLoc("$c", "i32"), wasShLoc("$dp", "i32"), wasShLoc("$sp", "i32")
+            ], [
+                  wasShI("local.get", 2, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0), wasShI("local.set", 3, 0, 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("i32.const", 0, 0, 0), wasShI("i32.le_s", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i64.const", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("local.get", 3, 0, 0), wasShI("call", fn_raw_chk, 0, 0), wasShI("local.set", 4, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("local.get", 3, 0, 0), wasShI("call", fn_raw_chk, 0, 0), wasShI("local.set", 5, 0, 0),
+                  wasShI("local.get", 4, 0, 0), wasShI("i32.eqz", 0, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("i32.eqz", 0, 0, 0), wasShI("i32.or", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i64.const", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 4, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("local.get", 3, 0, 0), wasShI("call", fn_memcpy, 0, 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("i64.extend_i32_u", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0)
+            ])
+
+            #L stdLowRawMemmove(dst_b, src_b, cnt_b) -> cnt_b
+            cur = wasShAddFn(cur, "fn_stdLowRawMemmove", "flux_low_raw_memmove", ["i32", "i32", "i32"], ["$db", "$sb", "$cb"], ["i32"], [
+                  wasShLoc("$c", "i32"), wasShLoc("$dp", "i32"), wasShLoc("$sp", "i32"), wasShLoc("$i", "i32")
+            ], [
+                  wasShI("local.get", 2, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0), wasShI("local.set", 3, 0, 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("i32.const", 0, 0, 0), wasShI("i32.le_s", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i64.const", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("local.get", 3, 0, 0), wasShI("call", fn_raw_chk, 0, 0), wasShI("local.set", 4, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("local.get", 3, 0, 0), wasShI("call", fn_raw_chk, 0, 0), wasShI("local.set", 5, 0, 0),
+                  wasShI("local.get", 4, 0, 0), wasShI("i32.eqz", 0, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("i32.eqz", 0, 0, 0), wasShI("i32.or", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i64.const", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 4, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("i32.gt_u", 0, 0, 0),
+                  wasShI("if", "empty", [
+                        wasShI("local.get", 3, 0, 0), wasShI("local.set", 6, 0, 0),
+                        wasShI("block", "empty", [
+                              wasShI("loop", "empty", [
+                                    wasShI("local.get", 6, 0, 0), wasShI("i32.const", 0, 0, 0), wasShI("i32.le_s", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                                    wasShI("local.get", 6, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.sub", 0, 0, 0), wasShI("local.set", 6, 0, 0),
+                                    wasShI("local.get", 4, 0, 0), wasShI("local.get", 6, 0, 0), wasShI("i32.add", 0, 0, 0),
+                                    wasShI("local.get", 5, 0, 0), wasShI("local.get", 6, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.load8_u", 0, 0, 0),
+                                    wasShI("i32.store8", 0, 0, 0),
+                                    wasShI("br", 0, 0, 0)
+                              ], 0)
+                        ], 0)
+                  ], [
+                        wasShI("local.get", 4, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("local.get", 3, 0, 0), wasShI("call", fn_memcpy, 0, 0)
+                  ]),
+                  wasShI("local.get", 3, 0, 0), wasShI("i64.extend_i32_u", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0)
+            ])
+
+            #L stdLowRawMemset(dst_b, byte_b, cnt_b) -> cnt_b
+            cur = wasShAddFn(cur, "fn_stdLowRawMemset", "flux_low_raw_memset", ["i32", "i32", "i32"], ["$db", "$bb", "$cb"], ["i32"], [
+                  wasShLoc("$c", "i32"), wasShLoc("$dp", "i32"), wasShLoc("$bv", "i32"), wasShLoc("$i", "i32")
+            ], [
+                  wasShI("local.get", 2, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0), wasShI("local.set", 3, 0, 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("i32.const", 0, 0, 0), wasShI("i32.le_s", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i64.const", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("local.get", 3, 0, 0), wasShI("call", fn_raw_chk, 0, 0), wasShI("local.set", 4, 0, 0),
+                  wasShI("local.get", 4, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i64.const", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 1, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0), wasShI("i32.const", 255, 0, 0), wasShI("i32.and", 0, 0, 0), wasShI("local.set", 5, 0, 0),
+                  wasShI("i32.const", 0, 0, 0), wasShI("local.set", 6, 0, 0),
+                  wasShI("block", "empty", [
+                        wasShI("loop", "empty", [
+                              wasShI("local.get", 6, 0, 0), wasShI("local.get", 3, 0, 0), wasShI("i32.ge_s", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                              wasShI("local.get", 4, 0, 0), wasShI("local.get", 6, 0, 0), wasShI("i32.add", 0, 0, 0),
+                              wasShI("local.get", 5, 0, 0), wasShI("i32.store8", 0, 0, 0),
+                              wasShI("local.get", 6, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 6, 0, 0),
+                              wasShI("br", 0, 0, 0)
+                        ], 0)
+                  ], 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("i64.extend_i32_u", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0)
+            ])
+
+            #L stdLowRawMemcmp(a_b, b_b, cnt_b) -> boxed i64 (-1, 0, 1)
+            cur = wasShAddFn(cur, "fn_stdLowRawMemcmp", "flux_low_raw_memcmp", ["i32", "i32", "i32"], ["$ab", "$bb", "$cb"], ["i32"], [
+                  wasShLoc("$c", "i32"), wasShLoc("$ap", "i32"), wasShLoc("$bp", "i32"), wasShLoc("$i", "i32"), wasShLoc("$va", "i32"), wasShLoc("$vb", "i32")
+            ], [
+                  wasShI("local.get", 2, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0), wasShI("local.set", 3, 0, 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("i32.const", 0, 0, 0), wasShI("i32.le_s", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i64.const", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("local.get", 3, 0, 0), wasShI("call", fn_raw_chk, 0, 0), wasShI("local.set", 4, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("local.get", 3, 0, 0), wasShI("call", fn_raw_chk, 0, 0), wasShI("local.set", 5, 0, 0),
+                  wasShI("local.get", 4, 0, 0), wasShI("i32.eqz", 0, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("i32.eqz", 0, 0, 0), wasShI("i32.or", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i64.const", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("i32.const", 0, 0, 0), wasShI("local.set", 6, 0, 0),
+                  wasShI("block", "empty", [
+                        wasShI("loop", "empty", [
+                              wasShI("local.get", 6, 0, 0), wasShI("local.get", 3, 0, 0), wasShI("i32.ge_s", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                              wasShI("local.get", 4, 0, 0), wasShI("local.get", 6, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.load8_u", 0, 0, 0), wasShI("local.set", 7, 0, 0),
+                              wasShI("local.get", 5, 0, 0), wasShI("local.get", 6, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.load8_u", 0, 0, 0), wasShI("local.set", 8, 0, 0),
+                              wasShI("local.get", 7, 0, 0), wasShI("local.get", 8, 0, 0), wasShI("i32.lt_u", 0, 0, 0),
+                              wasShI("if", "empty", [wasShI("i64.const", -1, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("return", 0, 0, 0)], []),
+                              wasShI("local.get", 7, 0, 0), wasShI("local.get", 8, 0, 0), wasShI("i32.gt_u", 0, 0, 0),
+                              wasShI("if", "empty", [wasShI("i64.const", 1, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("return", 0, 0, 0)], []),
+                              wasShI("local.get", 6, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 6, 0, 0),
+                              wasShI("br", 0, 0, 0)
+                        ], 0)
+                  ], 0),
+                  wasShI("i64.const", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0)
+            ])
+
+            #L stdLowRawReadCstr(ptr_b) -> boxed string
+            cur = wasShAddFn(cur, "fn_stdLowRawReadCstr", "flux_low_raw_read_cstr", ["i32"], ["$pb"], ["i32"], [
+                  wasShLoc("$p", "i32"), wasShLoc("$len", "i32"), wasShLoc("$mem_end", "i32")
+            ], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("call", fn_raw_chk, 0, 0), wasShI("local.set", 1, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i32.const", addr_empty_str, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("memory.size", 0, 0, 0), wasShI("i32.const", 65536, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("local.set", 3, 0, 0),
+                  wasShI("i32.const", 0, 0, 0), wasShI("local.set", 2, 0, 0),
+                  wasShI("block", "empty", [
+                        wasShI("loop", "empty", [
+                              wasShI("local.get", 1, 0, 0), wasShI("local.get", 2, 0, 0), wasShI("i32.add", 0, 0, 0),
+                              wasShI("local.get", 3, 0, 0), wasShI("i32.ge_u", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                              wasShI("local.get", 1, 0, 0), wasShI("local.get", 2, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.load8_u", 0, 0, 0), wasShI("i32.eqz", 0, 0, 0), wasShI("br_if", 1, 0, 0),
+                              wasShI("local.get", 2, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 2, 0, 0),
+                              wasShI("br", 0, 0, 0)
+                        ], 0)
+                  ], 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("local.get", 2, 0, 0), wasShI("call", fn_str_from_mem, 0, 0)
+            ])
+
+            #L stdLowRawAllocCstr(s_b) -> boxed i64 rawptr
+            cur = wasShAddFn(cur, "fn_stdLowRawAllocCstr", "flux_low_raw_alloc_cstr", ["i32"], ["$sb"], ["i32"], [
+                  wasShLoc("$len", "i32"), wasShLoc("$buf", "i32")
+            ], [
+                  wasShI("local.get", 0, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i32.const", 1, 0, 0), wasShI("call", fn_alloc, 0, 0), wasShI("local.tee", 2, 0, 0), wasShI("i32.const", 0, 0, 0), wasShI("i32.store8", 0, 0, 0), wasShI("local.get", 2, 0, 0), wasShI("i64.extend_i32_u", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 0, 0, 0), wasShI("i32.load", 0, 4, 2), wasShI("local.set", 1, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("i32.const", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("call", fn_alloc, 0, 0), wasShI("local.set", 2, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("i32.const", 0, 0, 0), wasShI("i32.gt_s", 0, 0, 0),
+                  wasShI("if", "empty", [
+                        wasShI("local.get", 2, 0, 0), wasShI("local.get", 0, 0, 0), wasShI("i32.const", 8, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.get", 1, 0, 0), wasShI("call", fn_memcpy, 0, 0)
+                  ], []),
+                  wasShI("local.get", 2, 0, 0), wasShI("local.get", 1, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.const", 0, 0, 0), wasShI("i32.store8", 0, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("i64.extend_i32_u", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0)
+            ])
+
+            #L stdLowRawStrPtr(s_b) -> boxed i64 rawptr (dados UTF-8 internos da string em memoria linear)
+            cur = wasShAddFn(cur, "fn_stdLowRawStrPtr", "flux_low_raw_str_ptr", ["i32"], ["$sb"], ["i32"], [], [
+                  wasShI("local.get", 0, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i64.const", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 0, 0, 0), wasShI("i32.const", 8, 0, 0), wasShI("i32.add", 0, 0, 0),
+                  wasShI("i64.extend_i32_u", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0)
+            ])
+
+            #L ==================================================================
+            #L 5. Atomics & TLS Reais em Memoria Linear (Wasm single-thread + isolado)
+            #L ==================================================================
+            cur = wasShAddFn(cur, "fn_stdLowAtomicLoadI32", "flux_low_atomic_load_i32", ["i32"], ["$pb"], ["i32"], [wasShLoc("$p", "i32")], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("call", fn_raw_chk, 0, 0), wasShI("local.set", 1, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("if", "i64", [wasShI("local.get", 1, 0, 0), wasShI("i64.load32_s", 0, 0, 0)], [wasShI("i64.const", 0, 0, 0)]),
+                  wasShI("call", fn_box_i64, 0, 0)
+            ])
+            cur = wasShAddFn(cur, "fn_stdLowAtomicLoadI64", "flux_low_atomic_load_i64", ["i32"], ["$pb"], ["i32"], [wasShLoc("$p", "i32")], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.const", 8, 0, 0), wasShI("call", fn_raw_chk, 0, 0), wasShI("local.set", 1, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("if", "i64", [wasShI("local.get", 1, 0, 0), wasShI("i64.load", 0, 0, 0)], [wasShI("i64.const", 0, 0, 0)]),
+                  wasShI("call", fn_box_i64, 0, 0)
+            ])
+            cur = wasShAddFn(cur, "fn_stdLowAtomicStoreI32", "flux_low_atomic_store_i32", ["i32", "i32"], ["$pb", "$vb"], ["i32"], [wasShLoc("$p", "i32")], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("call", fn_raw_chk, 0, 0), wasShI("local.set", 2, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("if", "i32", [
+                        wasShI("local.get", 2, 0, 0), wasShI("local.get", 1, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i64.store32", 0, 0, 0),
+                        wasShI("i32.const", 1, 0, 0)
+                  ], [wasShI("i32.const", 0, 0, 0)]),
+                  wasShI("call", fn_box_bool, 0, 0)
+            ])
+            cur = wasShAddFn(cur, "fn_stdLowAtomicStoreI64", "flux_low_atomic_store_i64", ["i32", "i32"], ["$pb", "$vb"], ["i32"], [wasShLoc("$p", "i32")], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.const", 8, 0, 0), wasShI("call", fn_raw_chk, 0, 0), wasShI("local.set", 2, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("if", "i32", [
+                        wasShI("local.get", 2, 0, 0), wasShI("local.get", 1, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i64.store", 0, 0, 0),
+                        wasShI("i32.const", 1, 0, 0)
+                  ], [wasShI("i32.const", 0, 0, 0)]),
+                  wasShI("call", fn_box_bool, 0, 0)
+            ])
+            cur = wasShAddFn(cur, "fn_stdLowAtomicFetchAddI32", "flux_low_atomic_fetch_add_i32", ["i32", "i32"], ["$pb", "$db"], ["i32"], [wasShLoc("$p", "i32"), wasShLoc("$old", "i32"), wasShLoc("$d", "i32")], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("call", fn_raw_chk, 0, 0), wasShI("local.set", 2, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i64.const", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 2, 0, 0), wasShI("i32.load", 0, 0, 0), wasShI("local.set", 3, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0), wasShI("local.set", 4, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("local.get", 3, 0, 0), wasShI("local.get", 4, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("i32.store", 0, 0, 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("i64.extend_i32_s", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0)
+            ])
+            cur = wasShAddFn(cur, "fn_stdLowAtomicFetchAddI64", "flux_low_atomic_fetch_add_i64", ["i32", "i32"], ["$pb", "$db"], ["i32"], [wasShLoc("$p", "i32"), wasShLoc("$old", "i64"), wasShLoc("$d", "i64")], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.const", 8, 0, 0), wasShI("call", fn_raw_chk, 0, 0), wasShI("local.set", 2, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i64.const", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 2, 0, 0), wasShI("i64.load", 0, 0, 0), wasShI("local.set", 3, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("local.set", 4, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("local.get", 3, 0, 0), wasShI("local.get", 4, 0, 0), wasShI("i64.add", 0, 0, 0), wasShI("i64.store", 0, 0, 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("call", fn_box_i64, 0, 0)
+            ])
+            cur = wasShAddFn(cur, "fn_stdLowAtomicFetchSubI32", "flux_low_atomic_fetch_sub_i32", ["i32", "i32"], ["$pb", "$db"], ["i32"], [wasShLoc("$p", "i32"), wasShLoc("$old", "i32"), wasShLoc("$d", "i32")], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("call", fn_raw_chk, 0, 0), wasShI("local.set", 2, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i64.const", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 2, 0, 0), wasShI("i32.load", 0, 0, 0), wasShI("local.set", 3, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0), wasShI("local.set", 4, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("local.get", 3, 0, 0), wasShI("local.get", 4, 0, 0), wasShI("i32.sub", 0, 0, 0), wasShI("i32.store", 0, 0, 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("i64.extend_i32_s", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0)
+            ])
+            cur = wasShAddFn(cur, "fn_stdLowAtomicFetchSubI64", "flux_low_atomic_fetch_sub_i64", ["i32", "i32"], ["$pb", "$db"], ["i32"], [wasShLoc("$p", "i32"), wasShLoc("$old", "i64"), wasShLoc("$d", "i64")], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.const", 8, 0, 0), wasShI("call", fn_raw_chk, 0, 0), wasShI("local.set", 2, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i64.const", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 2, 0, 0), wasShI("i64.load", 0, 0, 0), wasShI("local.set", 3, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("local.set", 4, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("local.get", 3, 0, 0), wasShI("local.get", 4, 0, 0), wasShI("i64.sub", 0, 0, 0), wasShI("i64.store", 0, 0, 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("call", fn_box_i64, 0, 0)
+            ])
+            cur = wasShAddFn(cur, "fn_stdLowAtomicXchgI32", "flux_low_atomic_xchg_i32", ["i32", "i32"], ["$pb", "$vb"], ["i32"], [wasShLoc("$p", "i32"), wasShLoc("$old", "i32")], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("call", fn_raw_chk, 0, 0), wasShI("local.set", 2, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i64.const", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 2, 0, 0), wasShI("i32.load", 0, 0, 0), wasShI("local.set", 3, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("local.get", 1, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0), wasShI("i32.store", 0, 0, 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("i64.extend_i32_s", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0)
+            ])
+            cur = wasShAddFn(cur, "fn_stdLowAtomicXchgI64", "flux_low_atomic_xchg_i64", ["i32", "i32"], ["$pb", "$vb"], ["i32"], [wasShLoc("$p", "i32"), wasShLoc("$old", "i64")], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.const", 8, 0, 0), wasShI("call", fn_raw_chk, 0, 0), wasShI("local.set", 2, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i64.const", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 2, 0, 0), wasShI("i64.load", 0, 0, 0), wasShI("local.set", 3, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("local.get", 1, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i64.store", 0, 0, 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("call", fn_box_i64, 0, 0)
+            ])
+            cur = wasShAddFn(cur, "fn_stdLowAtomicCasI32", "flux_low_atomic_cas_i32", ["i32", "i32", "i32"], ["$pb", "$eb", "$db"], ["i32"], [wasShLoc("$p", "i32"), wasShLoc("$cur", "i32"), wasShLoc("$exp", "i32")], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.const", 4, 0, 0), wasShI("call", fn_raw_chk, 0, 0), wasShI("local.set", 3, 0, 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i32.const", 0, 0, 0), wasShI("call", fn_box_bool, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 3, 0, 0), wasShI("i32.load", 0, 0, 0), wasShI("local.set", 4, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0), wasShI("local.set", 5, 0, 0),
+                  wasShI("local.get", 4, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("i32.eq", 0, 0, 0),
+                  wasShI("if", "i32", [
+                        wasShI("local.get", 3, 0, 0), wasShI("local.get", 2, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0), wasShI("i32.store", 0, 0, 0),
+                        wasShI("i32.const", 1, 0, 0)
+                  ], [wasShI("i32.const", 0, 0, 0)]),
+                  wasShI("call", fn_box_bool, 0, 0)
+            ])
+            cur = wasShAddFn(cur, "fn_stdLowAtomicCasI64", "flux_low_atomic_cas_i64", ["i32", "i32", "i32"], ["$pb", "$eb", "$db"], ["i32"], [wasShLoc("$p", "i32"), wasShLoc("$cur", "i64"), wasShLoc("$exp", "i64")], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.const", 8, 0, 0), wasShI("call", fn_raw_chk, 0, 0), wasShI("local.set", 3, 0, 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("i32.eqz", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i32.const", 0, 0, 0), wasShI("call", fn_box_bool, 0, 0), wasShI("return", 0, 0, 0)], []),
+                  wasShI("local.get", 3, 0, 0), wasShI("i64.load", 0, 0, 0), wasShI("local.set", 4, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("local.set", 5, 0, 0),
+                  wasShI("local.get", 4, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("i64.eq", 0, 0, 0),
+                  wasShI("if", "i32", [
+                        wasShI("local.get", 3, 0, 0), wasShI("local.get", 2, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i64.store", 0, 0, 0),
+                        wasShI("i32.const", 1, 0, 0)
+                  ], [wasShI("i32.const", 0, 0, 0)]),
+                  wasShI("call", fn_box_bool, 0, 0)
+            ])
+            cur = wasShAddFn(cur, "fn_stdLowAtomicFenceSeqCst", "flux_low_atomic_fence_seq_cst", [], [], ["i32"], [], [
+                  wasShI("i32.const", 1, 0, 0), wasShI("call", fn_box_bool, 0, 0)
+            ])
+            cur = wasShAddFn(cur, "fn_stdLowAtomicFenceAcqRel", "flux_low_atomic_fence_acq_rel", [], [], ["i32"], [], [
+                  wasShI("i32.const", 1, 0, 0), wasShI("call", fn_box_bool, 0, 0)
+            ])
+
+            #L TLS Slots [14336..14847] (64 x i64) & TLS Buffers [14848..15359] (64 x {ptr:i32, cap:i32})
+            cur = wasShAddFn(cur, "fn_stdLowTlsGetI64", "flux_low_tls_get_i64", ["i32"], ["$sb"], ["i32"], [wasShLoc("$addr", "i32")], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0), wasShI("i32.const", 63, 0, 0), wasShI("i32.and", 0, 0, 0),
+                  wasShI("i32.const", 8, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("i32.const", 14336, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 1, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("i64.load", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0)
+            ])
+            cur = wasShAddFn(cur, "fn_stdLowTlsSetI64", "flux_low_tls_set_i64", ["i32", "i32"], ["$sb", "$vb"], ["i32"], [wasShLoc("$addr", "i32"), wasShLoc("$v", "i64")], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0), wasShI("i32.const", 63, 0, 0), wasShI("i32.and", 0, 0, 0),
+                  wasShI("i32.const", 8, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("i32.const", 14336, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 2, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("local.set", 3, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("local.get", 3, 0, 0), wasShI("i64.store", 0, 0, 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("call", fn_box_i64, 0, 0)
+            ])
+            cur = wasShAddFn(cur, "fn_stdLowTlsBufferPtr", "flux_low_tls_buffer_ptr", ["i32", "i32"], ["$sb", "$szb"], ["i32"], [
+                  wasShLoc("$hdr", "i32"), wasShLoc("$req", "i32"), wasShLoc("$ptr", "i32"), wasShLoc("$cap", "i32"), wasShLoc("$np", "i32")
+            ], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0), wasShI("i32.const", 63, 0, 0), wasShI("i32.and", 0, 0, 0),
+                  wasShI("i32.const", 8, 0, 0), wasShI("i32.mul", 0, 0, 0), wasShI("i32.const", 14848, 0, 0), wasShI("i32.add", 0, 0, 0), wasShI("local.set", 2, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("call", fn_unbox_i64, 0, 0), wasShI("i32.wrap_i64", 0, 0, 0), wasShI("local.set", 3, 0, 0),
+                  wasShI("local.get", 3, 0, 0), wasShI("i32.const", 16, 0, 0), wasShI("i32.lt_s", 0, 0, 0),
+                  wasShI("if", "empty", [wasShI("i32.const", 16, 0, 0), wasShI("local.set", 3, 0, 0)], []),
+                  wasShI("local.get", 2, 0, 0), wasShI("i32.load", 0, 0, 0), wasShI("local.set", 4, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("i32.load", 0, 4, 0), wasShI("local.set", 5, 0, 0),
+                  wasShI("local.get", 4, 0, 0), wasShI("i32.eqz", 0, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("local.get", 3, 0, 0), wasShI("i32.lt_s", 0, 0, 0), wasShI("i32.or", 0, 0, 0),
+                  wasShI("if", "empty", [
+                        wasShI("local.get", 3, 0, 0), wasShI("call", fn_alloc, 0, 0), wasShI("local.set", 6, 0, 0),
+                        wasShI("local.get", 6, 0, 0), wasShI("local.get", 3, 0, 0), wasShI("call", fn_memzero, 0, 0),
+                        wasShI("local.get", 4, 0, 0), wasShI("i32.const", 0, 0, 0), wasShI("i32.gt_u", 0, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("i32.const", 0, 0, 0), wasShI("i32.gt_s", 0, 0, 0), wasShI("i32.and", 0, 0, 0),
+                        wasShI("if", "empty", [wasShI("local.get", 6, 0, 0), wasShI("local.get", 4, 0, 0), wasShI("local.get", 5, 0, 0), wasShI("call", fn_memcpy, 0, 0)], []),
+                        wasShI("local.get", 2, 0, 0), wasShI("local.get", 6, 0, 0), wasShI("i32.store", 0, 0, 0),
+                        wasShI("local.get", 2, 0, 0), wasShI("local.get", 3, 0, 0), wasShI("i32.store", 0, 4, 0),
+                        wasShI("local.get", 6, 0, 0), wasShI("local.set", 4, 0, 0)
+                  ], []),
+                  wasShI("local.get", 4, 0, 0), wasShI("i64.extend_i32_u", 0, 0, 0), wasShI("call", fn_box_i64, 0, 0)
+            ])
+
+            #L CPU matematicos e plataforma em Wasm
+            cur = wasShAddFn(cur, "fn_stdLowCpuFmaF64", "flux_low_cpu_fma_f64", ["i32", "i32", "i32"], ["$ab", "$bb", "$cb"], ["i32"], [], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_f64, 0, 0),
+                  wasShI("local.get", 1, 0, 0), wasShI("call", fn_unbox_f64, 0, 0),
+                  wasShI("f64.mul", 0, 0, 0),
+                  wasShI("local.get", 2, 0, 0), wasShI("call", fn_unbox_f64, 0, 0),
+                  wasShI("f64.add", 0, 0, 0),
+                  wasShI("call", fn_box_f64, 0, 0)
+            ])
+            cur = wasShAddFn(cur, "fn_stdLowCpuSqrtF64", "flux_low_cpu_sqrt_f64", ["i32"], ["$xb"], ["i32"], [], [
+                  wasShI("local.get", 0, 0, 0), wasShI("call", fn_unbox_f64, 0, 0),
+                  wasShI("f64.sqrt", 0, 0, 0),
+                  wasShI("call", fn_box_f64, 0, 0)
+            ])
+            cur = wasShAddFn(cur, "fn_stdLowCpuTargetOs", "flux_low_cpu_target_os", [], [], ["i32"], [], wasShMkStr(pool, rt0, "wasm"))
+            cur = wasShAddFn(cur, "fn_stdLowCpuTargetArch", "flux_low_cpu_target_arch", [], [], ["i32"], [], wasShMkStr(pool, rt0, "wasm32"))
+
+            emit(nice, cur, "ok")
+      }
+
+      op wasShFoldStructMeta (as string: a1, as list of data: cargs, as map: repr_structs, as map: const_str_regs) as map ==> {
+            mut as map: out = map{}
+            out["matched"] = false
+            out["val"] = 0
+
+            mut as string: b = a1
+            mut as int64: bl = stdCollectionLength(a1)
+            mut as int64: bi = 1
+            mut as int64: pos = 0
+            infinite {
+                  route {
+                        bi + 1 > bl ==> { break }
+                        a1[bi..(bi + 1)] == "::" ==> { pos = bi + 2; bi = bi + 2 }
+                        _ ==> { bi = bi + 1 }
+                  }
+            }
+            route { pos > 0 and pos <= bl ==> { b = a1[pos..bl] } _ ==> {} }
+
+            mut as int64: nca = stdCollectionLength(cargs)
+            route {
+                  b == "lowSizeOfStruct" or b == "lowAlignOfStruct" ==> {
+                        out["matched"] = true
+                        mut as string: snm = ""
+                        route {
+                              nca >= 1 and stdMapContainsKey(const_str_regs, wat30SanitizeSym("" + cargs[1])) ==> {
+                                    snm = "" + const_str_regs[wat30SanitizeSym("" + cargs[1])]
+                              }
+                              _ ==> {}
+                        }
+                        mut as int64: sz_v = 0
+                        route {
+                              stdMapContainsKey(repr_structs, snm) ==> {
+                                    mut as map: stm = repr_structs[snm]
+                                    route { b == "lowSizeOfStruct" ==> { sz_v = stm["size"] as int64 } _ ==> { sz_v = stm["align"] as int64 } }
+                              }
+                              _ ==> {}
+                        }
+                        out["val"] = sz_v
+                  }
+                  b == "lowOffsetOf" ==> {
+                        out["matched"] = true
+                        mut as string: snm2 = ""
+                        mut as string: fnm2 = ""
+                        route {
+                              nca >= 1 and stdMapContainsKey(const_str_regs, wat30SanitizeSym("" + cargs[1])) ==> {
+                                    snm2 = "" + const_str_regs[wat30SanitizeSym("" + cargs[1])]
+                              }
+                              _ ==> {}
+                        }
+                        route {
+                              nca >= 2 and stdMapContainsKey(const_str_regs, wat30SanitizeSym("" + cargs[2])) ==> {
+                                    fnm2 = "" + const_str_regs[wat30SanitizeSym("" + cargs[2])]
+                              }
+                              _ ==> {}
+                        }
+                        mut as int64: off_v = 0
+                        route {
+                              stdMapContainsKey(repr_structs, snm2) ==> {
+                                    mut as map: stm2 = repr_structs[snm2]
+                                    mut as list of data: fls2 = stm2["fields"]
+                                    mut as int64: nfl2 = stdCollectionLength(fls2)
+                                    mut as int64: fli2 = 1
+                                    infinite {
+                                          route {
+                                                fli2 > nfl2 ==> { break }
+                                                _ ==> {
+                                                      mut as map: flm2 = fls2[fli2]
+                                                      route { ("" + flm2["name"]) == fnm2 ==> { off_v = flm2["offset"] as int64; break } _ ==> {} }
+                                                      fli2 = fli2 + 1
+                                                }
+                                          }
+                                    }
+                              }
+                              _ ==> {}
+                        }
+                        out["val"] = off_v
+                  }
+                  _ ==> {}
+            }
+            emit(nice, out, "ok")
+      }
+}

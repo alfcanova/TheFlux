@@ -22,6 +22,82 @@ agent (CompilerLib) impl VmCompilerContract {
       }
 
       op vmCompileModuleToFileWithOptions (as map: fmir_mod, as string: out_path, as map: options) as map ==> {
+            mut as list of data: vm_errs = []
+            mut as list of data: main_ins = []
+            route { stdMapContainsKey(fmir_mod, "instructions") ==> { main_ins = fmir_mod["instructions"] } _ ==> {} }
+            mut as int64: nmi = stdCollectionLength(main_ins)
+            mut as int64: mii = 1
+            infinite {
+                  route {
+                        mii > nmi ==> { break }
+                        _ ==> {
+                              mut as map: mi_obj = main_ins[mii]
+                              route {
+                                    ("" + mi_obj["op"]) == "INLINE_ASM" ==> {
+                                          vm_errs = stdListPushBack(vm_errs, "[SEM018 - INLINE_ASM_UNSUPPORTED_TARGET]: inline \"asm\" requer compilacao nativa (--target llvm); nao pode ser compilado para bytecode FVM ('--target vm'/'vmr').")
+                                    }
+                                    _ ==> {}
+                              }
+                              mii = mii + 1
+                        }
+                  }
+            }
+            route {
+                  stdMapContainsKey(fmir_mod, "functions") ==> {
+                        mut as map: fn_t = fmir_mod["functions"]
+                        mut as list of data: fks = []
+                        route { stdMapContainsKey(fmir_mod, "fn_keys") ==> { fks = fmir_mod["fn_keys"] } _ ==> {} }
+                        mut as int64: fki = 1
+                        infinite {
+                              route {
+                                    fki > stdCollectionLength(fks) ==> { break }
+                                    _ ==> {
+                                          mut as string: fk = "" + fks[fki]
+                                          route {
+                                                stdMapContainsKey(fn_t, fk) ==> {
+                                                      mut as map: f_d = fn_t[fk]
+                                                      mut as list of data: f_ins = f_d["instructions"]
+                                                      mut as int64: nfi = stdCollectionLength(f_ins)
+                                                      mut as int64: fii = 1
+                                                      infinite {
+                                                            route {
+                                                                  fii > nfi ==> { break }
+                                                                  _ ==> {
+                                                                        mut as map: fi_obj = f_ins[fii]
+                                                                        route {
+                                                                              ("" + fi_obj["op"]) == "INLINE_ASM" ==> {
+                                                                                    vm_errs = stdListPushBack(vm_errs, "[SEM018 - INLINE_ASM_UNSUPPORTED_TARGET]: inline \"asm\" na funcao '" + fk + "' requer compilacao nativa (--target llvm); nao suportado em '--target vm'/'vmr'.")
+                                                                              }
+                                                                              _ ==> {}
+                                                                        }
+                                                                        fii = fii + 1
+                                                                  }
+                                                            }
+                                                      }
+                                                }
+                                                _ ==> {}
+                                          }
+                                          fki = fki + 1
+                                    }
+                              }
+                        }
+                  }
+                  _ ==> {}
+            }
+            route {
+                  stdCollectionLength(vm_errs) > 0 ==> {
+                        mut as map: err_res = map{}
+                        err_res["target"] = "vm"
+                        err_res["format"] = "FLXB-v2"
+                        err_res["path"] = out_path
+                        err_res["success"] = false
+                        err_res["errors"] = vm_errs
+                        err_res["error"] = "" + vm_errs[1]
+                        emit(nice, err_res, "ok")
+                  }
+                  _ ==> {}
+            }
+
             mut as string: fpath = out_path
             mut as int64: flen = stdCollectionLength(fpath)
             mut as bool: needs_ext = true

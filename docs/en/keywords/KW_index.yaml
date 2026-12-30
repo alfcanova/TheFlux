@@ -1,7 +1,7 @@
 title: TheFlux Language Keywords and Operators Index
 language: en
-total_categories: 54
-total_keywords: 74
+total_categories: 60
+total_keywords: 85
 description: Structured index of all keywords, operators, and special tokens of the TheFlux language, grouped by functional
   category.
 categories:
@@ -40,11 +40,11 @@ categories:
     syntax_summary: enum (<NomePascalCase>) {
   - name: struct
     file: KW_struct.yaml
-    description: Declara um type struct (registro) composto por um conjunto fixo de fields nomeados. Cada field can be mutable
-      (mut) ou immutable (imut). Uma struct representa um único formato de dados e possui exatamente um construtor nominal.
-      A mesma sintaxe utilizada para construir uma struct é reutilizada pelo pattern matching para desestruturá-la, tornando
-      construção e desconstrução operations simétricas. O nome da struct deve estar em PascalCase.
-    syntax_summary: struct (<NomePascalCase>) {
+    description: Declares a `struct` record type composed of a fixed set of named fields and optional internal operations
+      (`op`). Each field can be mutable (`mut`) or immutable (`imut`). Supports optional memory-layout attributes `repr(C)`
+      and `repr(packed)` for FFI interoperability and introspection via `StructStdLib` (`structSizeOf`, `structAlignOf`, `structFieldOffset`).
+      A struct has a single nominal constructor symmetrically reused in pattern matching. The struct name must be in PascalCase.
+    syntax_summary: '[repr(C) | repr(packed)]'
 - name: Function Declaration
   keywords:
   - name: function
@@ -104,6 +104,43 @@ categories:
     description: Importa agents ou operations de agents de outros modules. Pode importar um agent integer with alias, uma
       operation específica with alias, ou um grupo de operations de um agent.
     syntax_summary: use <AgentePascalCase> as <AliasPascalCase>
+- name: Interoperability & FFI
+  keywords:
+  - name: export
+    file: KW_export.yaml
+    description: Exports a TheFlux operation (`op`) or function (`function`) using an explicit ABI calling convention (typically
+      `"C"`), making the symbol externally visible for native linking, shared libraries, C callbacks, or foreign consumers.
+      Optionally supports overriding the exported symbol name.
+    syntax_summary: export "<abi>" [= "<exported_symbol>"] op <opName> (<params>) [as <return_type>] ==> { ... }
+  - name: extern
+    file: KW_extern.yaml
+    description: Declares an external FFI interface contract (`extern "<abi>"`) binding C-ABI symbols from host OS libraries
+      (`libc`, `win32`, `posix`), named dynamic/static libraries (`from "<lib>"`), foreign source/object files (`file "<path>"`),
+      or symbols exported by `foreign "<lang>"` blocks in the same module. Supports symbol aliasing (`op alias = "c_symbol"`)
+      and variadic parameters (`...`).
+    syntax_summary: extern "<abi>" [from "<library>" | file "<path>"] contract (<PascalCaseName>) {
+  - name: foreign
+    file: KW_foreign.yaml
+    description: Declares a top-level native foreign-language code block (`foreign "<lang>" { ... }`) embedded directly inside
+      a TheFlux source file. At compile/execution time (`PolyglotToolchain.fdsl` & `ForeignUnitExtractor.fdsl`), the block
+      is extracted and genuinely compiled by the host toolchain installed on the system (`c`, `cpp`, `rust`, `zig`, `pascal`,
+      `fortran`, `nasm`, `asm`, `go`, `cuda`, or `python`), producing native units bound via `extern "<lang>"` contracts.
+    syntax_summary: foreign "<language>" {
+  - name: inline
+    file: KW_inline.yaml
+    description: 'Low-level inline expression with two real native forms: (1) `inline "asm" (...)` emits hardware machine
+      instructions directly into LLVM IR (`--target llvm`) using GCC/LLVM-style templates, constraints, and operands; (2)
+      `inline "<lang>" (params) as <type> { <code> }` synthesizes a foreign native unit (`c`, `cpp`, `rust`, `zig`, `pascal`,
+      `fortran`, `nasm`, `go`, `cuda`, `python`), compiles it with the host toolchain, and calls it inline.'
+    syntax_summary: 'inline "asm" ( "<asm_template>" : "<outputs>" : <inputs> [: "<clobbers>"] ) [as <type>]'
+- name: Memory Layout
+  keywords:
+  - name: repr
+    file: KW_repr.yaml
+    description: Optional memory-representation attribute placed before a `struct` declaration. Controls field alignment and
+      packing rules in native memory for predictable binary interoperability with C-ABI, OS structs, and `rawptr` buffers.
+      Supports `repr(C)` (standard C natural alignment) and `repr(packed)` (tightly packed fields with zero inter-field padding).
+    syntax_summary: repr(C) struct (<PascalCaseName>) {
 - name: Type Composition
   keywords:
   - name: of
@@ -301,10 +338,22 @@ categories:
   keywords:
   - name: char, bool, datetime, string
     file: KW_TYPE_scalar.yaml
-    description: 'Tipos escalares nativos que não são numéricos: char (code point Unicode UTF-32), bool (booleano), datetime
-      (timestamp ISO 8601), string (string de texto). Esses types são reconhecidos pelo lexer como palavras reservadas de
-      type.'
-    syntax_summary: 'mut as char: <var> = ''<caractere>'''
+    description: 'Non-numeric native scalar types: char (Unicode UTF-32 code point), bool (boolean), datetime (ISO 8601 timestamp),
+      and string (UTF-8 text sequence). These types are recognized by the lexer as reserved type keywords.'
+    syntax_summary: 'mut as char: <var> = ''<character>'''
+- name: Type - System
+  keywords:
+  - name: rawptr
+    file: KW_TYPE_rawptr.yaml
+    description: Low-level primitive opaque pointer type (`rawptr`) representing an unmanaged memory address (platform pointer
+      word / `i64`). Used with manual heap allocation (`lowRawAlloc*`), typed loads/stores (`lowRawLoad*`/`lowRawStore*`),
+      pointer arithmetic (`lowRawAdd`, `lowRawDiff`), C-ABI buffers, and FFI parameters in `extern` contracts.
+    syntax_summary: 'mut as rawptr: <var> = lowRawNull()'
+  - name: void
+    file: KW_TYPE_void.yaml
+    description: Primitive unit/empty return type (`void`), used as the return type of functions (`function`), operations
+      (`op`), and C-ABI FFI signatures (`extern ... contract ... as void`) that perform side effects without returning a value.
+    syntax_summary: function (<name>) (<params>) as void { ... }
 - name: Character Type
   keywords:
   - name: char
@@ -323,10 +372,11 @@ categories:
     syntax_summary: 'mut as string: <var> = <valor>        # dinâmica (fat pointer)'
 - name: Numeric Type - Integer
   keywords:
-  - name: int8, int16, int32, int64, uint8, uint16, uint32, uint64
+  - name: int8, int16, int32, int64, int128, uint8, uint16, uint32, uint64, uint128
     file: KW_TYPE_int.yaml
-    description: Types integers de width fixa com sinal e sem sinal (int8, int16, int32, int64, uint8, uint16, uint32, uint64).
-    syntax_summary: 'mut as <tipo>: <var> = <valor>     # tipo obrigatório na declaração'
+    description: Fixed-width signed and unsigned integer types (int8, int16, int32, int64, int128, uint8, uint16, uint32,
+      uint64, uint128).
+    syntax_summary: 'mut as <type>: <var> = <value>      # explicit type mandatory on declaration'
 - name: Numeric Type - Floating Point
   keywords:
   - name: float16, float32, float64, fp8_e4m3, fp8_e5m2, bf16_e8m7, tf32_e8m10
@@ -403,12 +453,12 @@ categories:
     syntax_summary: '"<texto_utf8>"                      # String simples'
 - name: Boolean Literal
   keywords:
-  - name: True, False
+  - name: true, false
     file: KW_LITERAL_bool.yaml
-    description: 'Literais booleanos. A forma canônica é PascalCase: True e False. Apenas essas duas formas são aceitas como
-      literais; qualquer outra capitalização (true, false, TRUE, FALSE) não é alias e lexa como identifier, causando error
-      de variable indefinida.'
-    syntax_summary: True | False
+    description: 'Boolean literals. The canonical form is strictly lowercase: `true` and `false` (enforced by native lexer
+      `ScanIdentifiers.fdsl`). Only these two forms are accepted as literals; alternative casings (`True`, `False`, `TRUE`,
+      `FALSE`) are rejected.'
+    syntax_summary: true | false
 - name: Datetime Literal
   keywords:
   - name: datetime (literal ISO 8601)
@@ -449,30 +499,26 @@ categories:
   keywords:
   - name: '#L, #B ... B#, #D ... D#'
     file: KW_comments.yaml
-    description: 'Três formas de comentário na linguagem TheFlux: `#L` para comentários de linha, `#B ... B#` para comentários
-      em block multi-linha, e `#D ... D#` para docstrings estruturadas associadas a declarations. Docstrings suportam fields
-      no formato bullet (- chave: value) extraídos pelo lexer.'
-    syntax_summary: '#L <texto>                            # Comentário de linha (até quebra de linha)'
-- name: Instrução de Entrada
+    description: 'Three comment forms in the TheFlux language: `#L` for single-line comments, `#B ... B#` for multi-line block
+      comments, and `#D ... D#` for structured docstrings attached to declarations. Docstrings support bullet fields (- key:
+      value) extracted by the lexer.'
+    syntax_summary: '#L <text>                             # Single-line comment (until line break)'
+- name: Unsafe Block
   keywords:
-  - name: input
-    file: KW_input.yaml
-    description: 'Reads a line from standard input (stdin) and assigns it to the declared variable. Exibe um prompt optional
-      antes da leitura. A declaration de type é required em TheFlux; o type declarado na variable define o type esperado do
-      value digitado.
-
-      A verificação de tipagem ocorre depois de pressionar Enter. Se o value digitado for incompatível com o type declarado,
-      o prompt volta e escreve em cinza "Digite um <type>, como: <example>".
-
-      '
-    syntax_summary: input()
-- name: Metaprogramção
+  - name: unsafe
+    file: KW_unsafe.yaml
+    description: 'Defines an explicit low-level boundary where the compiler permits operations that bypass Kernel memory safety
+      guarantees: unmanaged `rawptr` manipulation (`lowRawAlloc`/`lowRawLoad*`/`lowRawStore*`), atomics (`lowAtomic*`), Thread-Local
+      Storage (`lowTls*`), physical CPU intrinsics (`lowCpu*`), dynamic libraries (`lowDylib*`), `extern "<abi>"` C-ABI calls,
+      native inline assembly (`inline "asm"`), and polyglot inline blocks (`inline "<lang>"`).'
+    syntax_summary: unsafe {
+- name: Metaprogramming
   keywords:
   - name: comptime
     file: KW_comptime.yaml
-    description: Evaluates uma expression ou block de código at compile time. O resultado é resolvido ou dobrado antes da
-      execução em runtime. Útil para pré-computação de expressions constantes e geração estática de dados.
-    syntax_summary: comptime <expressão>
+    description: Evaluates an expression or code block at compile time. The result is resolved and constant-folded before
+      runtime execution. Useful for compile-time constant computation and static data initialization.
+    syntax_summary: comptime <expression>
   - name: lift
     file: KW_lift.yaml
     description: Cria uma representação de código (árvore sintática / AST) sem avaliá-la imediatamente at runtime (estágio
@@ -491,6 +537,52 @@ categories:
       a meta-function são injetados no código gerado através da expression `lower(param)`. A expansão de metas é realizada
       estaticamente pelo compilador antes da análise semântica e da geração de código.
     syntax_summary: meta (<nomeCamelCase>) (<params>) {
+- name: Metaprogramming (Macro)
+  keywords:
+  - name: macro, quote, unquote
+    file: KW_macro.yaml
+    description: Reserved hygienic metaprogramming keywords listed in `TheFlux.ebnf` (`keyword = ... | "macro" | "quote" |
+      "unquote"`, with `unquote` at unary precedence level 16). In the active v1.2.0 native compiler (`MacroExpander.fdsl`),
+      compile-time hygienic macro expansion is written using the canonical `meta`, `lift`, and `lower` constructs (corresponding
+      to macro/quote/unquote, see `KW_meta.yaml`, `KW_lift.yaml`, and `KW_lower.yaml`), alongside `comptime` (`KW_comptime.yaml`).
+    syntax_summary: '# Reserved in TheFlux.ebnf: macro | quote | unquote <expr>'
+- name: Error Expression
+  keywords:
+  - name: error
+    file: KW_error.yaml
+    description: Reserved keyword in `TheFlux.ebnf` (`keyword = ... | "error" | ...`) designated for language-level error
+      signaling. In the active v1.2.0 compiler, canonical structured error signaling and propagation uses `emit(fail, <ident>,
+      "<message>")`, inspected via `.sta`, `.val`, `.msg`, or handled with `?` (`KW_fail.yaml`, `KW_short_circuit.yaml`).
+    syntax_summary: '# Reserved keyword in TheFlux.ebnf (do not use as user identifier)'
+- name: Error Recovery
+  keywords:
+  - name: catch
+    file: KW_catch.yaml
+    description: Reserved keyword and error-recovery operator defined in the formal grammar `TheFlux.ebnf` (`recovery_op =
+      "catch" | "fallback"`). In the EBNF specification, it intercepts a failed expression and evaluates a recovery expression
+      or block. In the self-hosted v1.2.0 compiler, active structured error handling uses `emit(fail, ...)`, the `?` operator
+      (`KW_short_circuit.yaml`), `.sta`/`.val`/`.msg`, `route`, and `ensure`.
+    syntax_summary: '# Formal TheFlux.ebnf specification (recovery_op):'
+  - name: fallback
+    file: KW_fallback.yaml
+    description: Reserved keyword and fallback-recovery operator defined in the formal grammar `TheFlux.ebnf` (`recovery_op
+      = "catch" | "fallback"`). Specifies an alternative expression or block when primary evaluation fails (composable with
+      `ensure`). In the v1.2.0 compiler, canonical error fallback uses `route` on `.sta`, the `?` operator (`KW_short_circuit.yaml`),
+      and guaranteed cleanup with `ensure` (`KW_ensure.yaml`).
+    syntax_summary: '# Formal TheFlux.ebnf specification (recovery_op):'
+- name: Instrução de Entrada
+  keywords:
+  - name: input
+    file: KW_input.yaml
+    description: 'Reads a line from standard input (stdin) and assigns it to the declared variable. Exibe um prompt optional
+      antes da leitura. A declaration de type é required em TheFlux; o type declarado na variable define o type esperado do
+      value digitado.
+
+      A verificação de tipagem ocorre depois de pressionar Enter. Se o value digitado for incompatível com o type declarado,
+      o prompt volta e escreve em cinza "Digite um <type>, como: <example>".
+
+      '
+    syntax_summary: input()
 - name: Operators de Acesso
   keywords:
   - name: ., ::, [], ..
@@ -565,10 +657,3 @@ categories:
       The structured telemetry output details the AST origin node, data sample/rank, typing and coercion, hardware dispatch,
       variable liveness, and memory management.'
     syntax_summary: spy(<expressão>)
-- name: Unsafe Block
-  keywords:
-  - name: unsafe
-    file: KW_unsafe.yaml
-    description: Desativa as proteções de memória do Kernel para manipulação de ponteiros e chamadas C-ABI, APIs, ler e gravar
-      Raw Pointers, acessar ou modificar variables globais, implementar contracts não checados, bounds checking e equivalentes.
-    syntax_summary: unsafe {

@@ -27,7 +27,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import ctypes
 from ctypes import wintypes
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 import os
 from pathlib import Path
@@ -47,6 +47,11 @@ sys.dont_write_bytecode = True
 CALLER_CWD = Path.cwd()
 
 SCRIPT_DIR = Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+import compliance_common as cc
+
 RAIZ = SCRIPT_DIR.parent.resolve()
 BIN_DIR = RAIZ / "bin"
 VENDOR_DIR = RAIZ / "vendor"
@@ -54,8 +59,9 @@ STANDARTS_DIR = SCRIPT_DIR / "00_Standarts"
 
 os.chdir(RAIZ)
 
-MD_GREEN = "✅"
-MD_RED = "❌"
+MD_GREEN = cc.MD_GREEN
+MD_RED = cc.MD_RED
+MD_DISABLED = cc.MD_DISABLED
 PAGE_SIZE = 50
 FILE_COL_WIDTH = 52
 
@@ -155,6 +161,8 @@ class WastResult:
     exec_tot: int
     errors: list[WastError]
     elapsed_s: float
+    no_roundtrip: bool = False
+    disabled_reasons: dict[str, tuple[str, str]] = field(default_factory=dict)
 
     @property
     def asserts_ok(self) -> int:
@@ -164,40 +172,64 @@ class WastResult:
     def asserts_tot(self) -> int:
         return self.mod_tot + self.mal_tot + self.inv_tot + self.lnk_tot + self.exec_tot
 
-    def sub_ok(self, sk: str) -> bool:
+    def sub_state(self, sk: str) -> str:
+        if sk in self.disabled_reasons:
+            return cc.ST_DISABLED
+        if sk == "rt" and self.no_roundtrip:
+            return cc.ST_DISABLED
         if not self.proc_ok:
-            return False
+            return cc.ST_FAIL
         if sk == "mod":
-            return self.mod_ok == self.mod_tot
+            return cc.ST_PASS if self.mod_ok == self.mod_tot else cc.ST_FAIL
         if sk == "rt":
-            return self.rt_ok == self.rt_tot
+            return cc.ST_PASS if self.rt_ok == self.rt_tot else cc.ST_FAIL
         if sk == "mal":
-            return self.mal_ok == self.mal_tot
+            return cc.ST_PASS if self.mal_ok == self.mal_tot else cc.ST_FAIL
         if sk == "inv":
-            return self.inv_ok == self.inv_tot
+            return cc.ST_PASS if self.inv_ok == self.inv_tot else cc.ST_FAIL
         if sk == "lnk":
-            return self.lnk_ok == self.lnk_tot
+            return cc.ST_PASS if self.lnk_ok == self.lnk_tot else cc.ST_FAIL
         if sk == "exec":
-            return self.exec_ok == self.exec_tot
-        return False
+            return cc.ST_PASS if self.exec_ok == self.exec_tot else cc.ST_FAIL
+        return cc.ST_FAIL
 
-    def pair_mod_rt(self) -> tuple[bool, bool]:
-        return (self.sub_ok("mod"), self.sub_ok("rt"))
+    def sub_ok(self, sk: str) -> bool:
+        return self.sub_state(sk) == cc.ST_PASS
+
+    def pair_mod_rt(self) -> tuple[str, str]:
+        return (self.sub_state("mod"), self.sub_state("rt"))
+
+    def col_state(self, col: str) -> str:
+        if col == "mod+rt":
+            return cc.agg_states((self.sub_state("mod"), self.sub_state("rt")))
+        if col in ("mal", "inv", "lnk", "exec"):
+            return self.sub_state(col)
+        if col == "asserts":
+            if not self.proc_ok:
+                return cc.ST_FAIL
+            if all(self.sub_state(sk) == cc.ST_DISABLED for sk in SUB_CHECKS):
+                return cc.ST_DISABLED
+            return cc.ST_PASS if self.asserts_ok == self.asserts_tot else cc.ST_FAIL
+        if col == "result":
+            return self.result_state
+        return cc.ST_FAIL
 
     def col_ok(self, col: str) -> bool:
-        if col == "mod+rt":
-            return self.sub_ok("mod") and self.sub_ok("rt")
-        if col in ("mal", "inv", "lnk", "exec"):
-            return self.sub_ok(col)
-        if col == "asserts":
-            return self.proc_ok and (self.asserts_ok == self.asserts_tot)
-        if col == "result":
-            return self.all_ok
-        return False
+        return self.col_state(col) == cc.ST_PASS
+
+    @property
+    def result_state(self) -> str:
+        if not self.proc_ok:
+            return cc.ST_FAIL
+        return cc.agg_states(self.sub_state(sk) for sk in SUB_CHECKS)
+
+    @property
+    def has_failures(self) -> bool:
+        return (not self.proc_ok) or any(self.sub_state(sk) == cc.ST_FAIL for sk in SUB_CHECKS)
 
     @property
     def all_ok(self) -> bool:
-        return self.proc_ok and all(self.sub_ok(sk) for sk in SUB_CHECKS)
+        return not self.has_failures
 
 
 SUITES: dict[str, SuiteSpec] = {
@@ -300,9 +332,9 @@ def _fmt_rel_display(path: Path) -> str:
         return str(path)
 
 
-def _parse_wast_md_baseline(md_path: Path) -> dict[tuple[str, str], dict[str, int | bool]]:
-    """Extrai resultado por (was_ver, arquivo) de um relatorio compliance_wast_*00.md."""
-    parsed: dict[tuple[str, str], dict[str, int | bool]] = {}
+def _parse_wast_md_baseline(md_path: Path) -> dict[tuple[str, str], dict[str, int | str]]:
+    """Extrai resultado tri-estado por (was_ver, arquivo) de um relatorio compliance_wast_*00.md."""
+    parsed: dict[tuple[str, str], dict[str, int | str]] = {}
     if not md_path.is_file():
         return parsed
     try:
@@ -326,9 +358,9 @@ def _parse_wast_md_baseline(md_path: Path) -> dict[tuple[str, str], dict[str, in
         fname, c_modrt, c_mal, c_inv, c_lnk, c_exec, c_asserts, c_res = parts
         if not fname.endswith(".wast"):
             continue
-        icons = [ch for ch in c_modrt if ch in (MD_GREEN, MD_RED)]
-        mod_ok = len(icons) >= 1 and icons[0] == MD_GREEN
-        rt_ok = len(icons) >= 2 and icons[1] == MD_GREEN
+        modrt_states = cc.extract_cell_states(c_modrt)
+        mod_st = modrt_states[0] if len(modrt_states) >= 1 else cc.ST_FAIL
+        rt_st = modrt_states[1] if len(modrt_states) >= 2 else cc.ST_FAIL
         a_ok, a_tot = 0, 0
         if "/" in c_asserts:
             try:
@@ -337,18 +369,45 @@ def _parse_wast_md_baseline(md_path: Path) -> dict[tuple[str, str], dict[str, in
             except ValueError:
                 a_ok, a_tot = 0, 0
         parsed[(cur_ver, fname)] = {
-            "mod": mod_ok,
-            "rt": rt_ok,
-            "mod+rt": mod_ok and rt_ok,
-            "mal": MD_GREEN in c_mal and MD_RED not in c_mal,
-            "inv": MD_GREEN in c_inv and MD_RED not in c_inv,
-            "lnk": MD_GREEN in c_lnk and MD_RED not in c_lnk,
-            "exec": MD_GREEN in c_exec and MD_RED not in c_exec,
+            "mod": mod_st,
+            "rt": rt_st,
+            "mod+rt": cc.agg_states((mod_st, rt_st)),
+            "mal": cc.cell_to_state(c_mal) or cc.ST_FAIL,
+            "inv": cc.cell_to_state(c_inv) or cc.ST_FAIL,
+            "lnk": cc.cell_to_state(c_lnk) or cc.ST_FAIL,
+            "exec": cc.cell_to_state(c_exec) or cc.ST_FAIL,
             "asserts_ok": a_ok,
             "asserts_tot": a_tot,
-            "result": MD_GREEN in c_res and MD_RED not in c_res,
+            "result": cc.cell_to_state(c_res) or cc.ST_FAIL,
         }
     return parsed
+
+
+def _collect_disabled_legacy_entries(suite_keys: list[str], filter_arg: str | None) -> list[cc.DisabledEntry]:
+    """Coleta entradas informativas de `.wast` legacy excluídos via `--no-legacy`."""
+    if "wa3" not in suite_keys:
+        return []
+    spec = SUITES["wa3"]
+    if not spec.test_dir.is_dir():
+        return []
+    root = spec.test_dir.resolve()
+    needle = filter_arg.lower() if filter_arg else None
+    out: list[cc.DisabledEntry] = []
+    for p in sorted(spec.test_dir.glob("legacy/**/*.wast")):
+        rel_posix = p.resolve().relative_to(root).as_posix()
+        if needle and (needle not in p.name.lower() and needle not in rel_posix.lower()):
+            continue
+        out.append(
+            (
+                "WA-3.0",
+                rel_posix,
+                "legacy",
+                "Suíte Legacy Exceptions",
+                "SKIP_FLAG",
+                "Excluído pela flag `--no-legacy` (especificação depreciada pré-Wasm 3.0)",
+            )
+        )
+    return out
 
 
 def _classify_cat(spec: SuiteSpec, rel_posix: str) -> str:
@@ -552,6 +611,10 @@ def avaliar_wast(
     rc, stdout, stderr, timed_out = _run_bounded(cmd, timeout_s, max_mem_bytes=max_mem_bytes)
     elapsed = time.monotonic() - t0
 
+    dis_reasons: dict[str, tuple[str, str]] = {}
+    if no_roundtrip:
+        dis_reasons["rt"] = ("SKIP_FLAG", "Roundtrip `was2wat -> wat2was` desabilitado via `--no-roundtrip`")
+
     if timed_out:
         return WastResult(
             item=item,
@@ -570,6 +633,8 @@ def avaliar_wast(
             exec_tot=0,
             errors=[WastError(item.display_name, "TIMEOUT", 0, f"TIMEOUT após {timeout_s}s")],
             elapsed_s=elapsed,
+            no_roundtrip=no_roundtrip,
+            disabled_reasons=dis_reasons,
         )
 
     stats: dict[str, int] = {}
@@ -616,6 +681,8 @@ def avaliar_wast(
             exec_tot=0,
             errors=[WastError(item.display_name, "PROC_CRASH", 0, f"rc={rc} — {msg}")],
             elapsed_s=elapsed,
+            no_roundtrip=no_roundtrip,
+            disabled_reasons=dis_reasons,
         )
 
     return WastResult(
@@ -635,6 +702,8 @@ def avaliar_wast(
         exec_tot=stats.get("exec_tot", 0),
         errors=errs,
         elapsed_s=elapsed,
+        no_roundtrip=no_roundtrip,
+        disabled_reasons=dis_reasons,
     )
 
 
@@ -662,25 +731,25 @@ def _atomic_write_text(path: Path, text: str) -> None:
                 pass
 
 
-def _icon1(ok: bool) -> str:
-    return MD_GREEN if ok else MD_RED
+def _icon1(st: str | bool) -> str:
+    return cc.state_icon(st)
 
 
-def _icon2(ok1: bool, ok2: bool) -> str:
-    return f"{_icon1(ok1)}{_icon1(ok2)}"
+def _icon2(st1: str | bool, st2: str | bool) -> str:
+    return cc.pair_icon(st1, st2)
 
 
 def _md_cell(res: WastResult, col: str) -> str:
     if col == "mod+rt":
         return f"  {_icon2(*res.pair_mod_rt())}  "
     if col == "mal":
-        return f"   {_icon1(res.sub_ok('mal'))}   "
+        return f"   {_icon1(res.sub_state('mal'))}   "
     if col == "inv":
-        return f"  {_icon1(res.sub_ok('inv'))}  "
+        return f"  {_icon1(res.sub_state('inv'))}  "
     if col == "lnk":
-        return f"   {_icon1(res.sub_ok('lnk'))}   "
+        return f"   {_icon1(res.sub_state('lnk'))}   "
     if col == "exec":
-        return f"   {_icon1(res.sub_ok('exec'))}  "
+        return f"   {_icon1(res.sub_state('exec'))}  "
     if col == "asserts":
         s = f"{res.asserts_ok}/{res.asserts_tot}"
         w = len(MD_HEAD["asserts"])
@@ -689,7 +758,7 @@ def _md_cell(res: WastResult, col: str) -> str:
         pad_l = (w - len(s)) // 2
         pad_r = w - len(s) - pad_l
         return (" " * pad_l) + s + (" " * pad_r)
-    return f"  {_icon1(res.all_ok)}   "
+    return f"  {_icon1(res.result_state)}   "
 
 
 def _md_header(col_width: int) -> list[str]:
@@ -703,7 +772,30 @@ def _md_row(name: str, res: WastResult, col_width: int) -> str:
     return "| " + " | ".join(cells) + " |"
 
 
-def _append_synthetic_summary_md(lines: list[str], items_res: list[WastResult], heading: str = "") -> None:
+def _collect_disabled_entries(
+    items_res: list[WastResult],
+    extra_disabled: list[cc.DisabledEntry] | None = None,
+) -> list[cc.DisabledEntry]:
+    entries: list[cc.DisabledEntry] = []
+    for r in items_res:
+        suite_lbl = f"WA-{r.item.was_ver}"
+        for sk in SUB_CHECKS:
+            if r.sub_state(sk) == cc.ST_DISABLED:
+                cat, reason = r.disabled_reasons.get(sk, ("SKIP_FLAG", f"Sub-check `{sk}` não habilitado"))
+                entries.append((suite_lbl, r.item.display_name, sk, SUB_LABELS.get(sk, sk), cat, reason))
+    if extra_disabled:
+        entries.extend(extra_disabled)
+    return entries
+
+
+def _append_synthetic_summary_md(
+    lines: list[str],
+    items_res: list[WastResult],
+    heading: str = "",
+    *,
+    show_disabled_section: bool = True,
+    extra_disabled: list[cc.DisabledEntry] | None = None,
+) -> None:
     total = len(items_res)
     if total == 0:
         return
@@ -712,62 +804,86 @@ def _append_synthetic_summary_md(lines: list[str], items_res: list[WastResult], 
         lines.append("")
 
     col_w_1 = 7
+    verd_w = max(14, len(str(total)))
     aprov_w = max(9, len(str(total)))
+    rep_w = max(10, len(str(total)))
+    dis_w = max(8, len(str(total)))
     tot_w_1 = max(5, len(str(total)))
     taxa_w = 7
     stat_w = 6
-    lines.append("#### Resumo por Coluna (Arquivos `.wast` 100% Verdes)")
+    lines.append("#### Resumo por Coluna (Arquivos `.wast`)")
     lines.append("")
     lines.append(
-        f"| {' Coluna':<{col_w_1}} | {'Aprovados':>{aprov_w}} | {'Total':>{tot_w_1}} | {'  Taxa ':<{taxa_w}} | {'Status':<{stat_w}} |"
+        f"| {' Coluna':<{col_w_1}} | {'Verdes (OK+🟦)':>{verd_w}} | {'Aprovados':>{aprov_w}} | {'Reprovados':>{rep_w}} | {'Não Hab.':>{dis_w}} | {'Total':>{tot_w_1}} | {'Taxa':<{taxa_w}} | {'Status':<{stat_w}} |"
     )
     lines.append(
-        f"| {'-' * col_w_1} | {'-' * aprov_w} | {'-' * tot_w_1} | {'-' * taxa_w} | {'-' * stat_w} |"
+        f"| {'-' * col_w_1} | {'-' * verd_w} | {'-' * aprov_w} | {'-' * rep_w} | {'-' * dis_w} | {'-' * tot_w_1} | {'-' * taxa_w} | {'-' * stat_w} |"
     )
     for col in ("mod+rt", "mal", "inv", "lnk", "exec", "result"):
-        ok_cnt = sum(1 for r in items_res if r.col_ok(col))
-        pct = (100.0 * ok_cnt / total) if total else 0.0
+        ok_cnt, fail_cnt, dis_cnt, _hab_cnt, tot_cnt = cc.count_states(r.col_state(col) for r in items_res)
+        green_cnt = ok_cnt + dis_cnt
+        rate_s = cc.format_green_rate(ok_cnt, fail_cnt, dis_cnt, width=taxa_w)
+        ic = _icon1(cc.summary_col_state(ok_cnt, fail_cnt, dis_cnt))
         lines.append(
-            f"| {col:<{col_w_1}} | {ok_cnt:>{aprov_w}} | {total:>{tot_w_1}} | {pct:>6.2f}% |   {_icon1(ok_cnt == total)}   |"
+            f"| {col:<{col_w_1}} | {green_cnt:>{verd_w}} | {ok_cnt:>{aprov_w}} | {fail_cnt:>{rep_w}} | {dis_cnt:>{dis_w}} | {tot_cnt:>{tot_w_1}} | {rate_s} |   {ic}   |"
         )
     lines.append("")
 
     lines.append("#### Contagem Granular de Diretivas e Asserções Normativas W3C")
     lines.append("")
-    cat_pairs = [
-        ("Módulos Positivos (`mod`)", sum(r.mod_ok for r in items_res), sum(r.mod_tot for r in items_res)),
-        ("Roundtrip `was2wat -> wat2was` (`rt`)", sum(r.rt_ok for r in items_res), sum(r.rt_tot for r in items_res)),
-        ("Rejeição Léxica/Binária (`mal`)", sum(r.mal_ok for r in items_res), sum(r.mal_tot for r in items_res)),
-        ("Rejeição de Validação (`inv`)", sum(r.inv_ok for r in items_res), sum(r.inv_tot for r in items_res)),
-        ("Linkagem & Registro (`lnk`)", sum(r.lnk_ok for r in items_res), sum(r.lnk_tot for r in items_res)),
-        ("Execução & Asserções (`exec`)", sum(r.exec_ok for r in items_res), sum(r.exec_tot for r in items_res)),
+    rt_dis_cnt = sum(1 for r in items_res if r.sub_state("rt") == cc.ST_DISABLED)
+    rt_all_dis = rt_dis_cnt == total
+    cat_pairs: list[tuple[str, int, int, int, bool]] = [
+        ("Módulos Positivos (`mod`)", sum(r.mod_ok for r in items_res), sum(r.mod_tot for r in items_res), 0, False),
+        (
+            "Roundtrip `was2wat -> wat2was` (`rt`)",
+            sum(r.rt_ok for r in items_res),
+            sum(r.rt_tot for r in items_res),
+            rt_dis_cnt,
+            rt_all_dis,
+        ),
+        ("Rejeição Léxica/Binária (`mal`)", sum(r.mal_ok for r in items_res), sum(r.mal_tot for r in items_res), 0, False),
+        ("Rejeição de Validação (`inv`)", sum(r.inv_ok for r in items_res), sum(r.inv_tot for r in items_res), 0, False),
+        ("Linkagem & Registro (`lnk`)", sum(r.lnk_ok for r in items_res), sum(r.lnk_tot for r in items_res), 0, False),
+        ("Execução & Asserções (`exec`)", sum(r.exec_ok for r in items_res), sum(r.exec_tot for r in items_res), 0, False),
     ]
     tot_a_ok = sum(r.asserts_ok for r in items_res)
     tot_a_all = sum(r.asserts_tot for r in items_res)
     all_proc_ok = all(r.proc_ok for r in items_res)
 
-    cat_w = max(37, max(len(lbl) for lbl, _, _ in cat_pairs), len("TOTAL DE DIRETIVAS W3C (`asserts`)"))
-    ok_w_2 = max(9, len(str(tot_a_ok)), *(len(str(ok_c)) for _, ok_c, _ in cat_pairs))
-    tot_w_2 = max(5, len(str(tot_a_all)), *(len(str(tot_c)) for _, _, tot_c in cat_pairs))
+    cat_w = max(37, max(len(lbl) for lbl, _, _, _, _ in cat_pairs), len("TOTAL DE DIRETIVAS W3C (`asserts`)"))
+    ok_w_2 = max(9, len(str(tot_a_ok)), *(len(str(ok_c)) for _, ok_c, _, _, _ in cat_pairs))
+    tot_w_2 = max(5, len(str(tot_a_all)), *(len(str(tot_c)) for _, _, tot_c, _, _ in cat_pairs))
 
     lines.append(
-        f"| {'Categoria Normativa'.center(cat_w)} | {'Aprovadas':>{ok_w_2}} | {'Total':>{tot_w_2}} | {'  Taxa ':<{taxa_w}} | {'Status':<{stat_w}} |"
+        f"| {'Categoria Normativa'.center(cat_w)} | {'Aprovadas':>{ok_w_2}} | {'Total':>{tot_w_2}} | {'Não Hab.':>{dis_w}} | {'Taxa':<{taxa_w}} | {'Status':<{stat_w}} |"
     )
     lines.append(
-        f"| {'-' * cat_w} | {'-' * ok_w_2} | {'-' * tot_w_2} | {'-' * taxa_w} | {'-' * stat_w} |"
+        f"| {'-' * cat_w} | {'-' * ok_w_2} | {'-' * tot_w_2} | {'-' * dis_w} | {'-' * taxa_w} | {'-' * stat_w} |"
     )
-    for lbl, ok_c, tot_c in cat_pairs:
+    for lbl, ok_c, tot_c, dis_f, all_dis_f in cat_pairs:
+        if all_dis_f:
+            ic_dis = _icon1(all_proc_ok)
+            lines.append(
+                f"| {lbl:<{cat_w}} | {0:>{ok_w_2}} | {0:>{tot_w_2}} | {f'{dis_f} arq':>{dis_w}} | {'100.00%'.rjust(taxa_w)} |     {ic_dis} |"
+            )
+            continue
         pct = (100.0 * ok_c / tot_c) if tot_c > 0 else 100.0
         ic = _icon1(ok_c == tot_c and all_proc_ok)
+        dis_cell = f"{dis_f} arq" if dis_f else "0"
         lines.append(
-            f"| {lbl:<{cat_w}} | {ok_c:>{ok_w_2}} | {tot_c:>{tot_w_2}} | {pct:>6.2f}% |     {ic} |"
+            f"| {lbl:<{cat_w}} | {ok_c:>{ok_w_2}} | {tot_c:>{tot_w_2}} | {dis_cell:>{dis_w}} | {pct:>6.2f}% |     {ic} |"
         )
     pct_a = (100.0 * tot_a_ok / tot_a_all) if tot_a_all > 0 else 100.0
     ic_a = _icon1(tot_a_ok == tot_a_all and all_proc_ok)
     lines.append(
-        f"| {'TOTAL DE DIRETIVAS W3C (`asserts`)':<{cat_w}} | {tot_a_ok:>{ok_w_2}} | {tot_a_all:>{tot_w_2}} | {pct_a:>6.2f}% |     {ic_a} |"
+        f"| {'TOTAL DE DIRETIVAS W3C (`asserts`)':<{cat_w}} | {tot_a_ok:>{ok_w_2}} | {tot_a_all:>{tot_w_2}} | {'0':>{dis_w}} | {pct_a:>6.2f}% |     {ic_a} |"
     )
     lines.append("")
+
+    dis_entries = _collect_disabled_entries(items_res, extra_disabled=extra_disabled)
+    if show_disabled_section or dis_entries:
+        cc.append_disabled_section_md(lines, dis_entries)
 
     err_cats = Counter(e.cat for r in items_res for e in r.errors)
     if err_cats:
@@ -783,11 +899,11 @@ def _append_synthetic_summary_md(lines: list[str], items_res: list[WastResult], 
 def _append_regression_md(
     lines: list[str],
     all_committed: list[WastResult],
-    baseline: dict[tuple[str, str], dict[str, int | bool]],
+    baseline: dict[tuple[str, str], dict[str, int | str]],
     base_md: Path | None,
     cur_md: Path | None,
 ) -> tuple[int, int]:
-    """Anexa secao de regressao vs baseline fixa 00.md (padrao compliance_CA.py)."""
+    """Anexa secao de regressao tri-estado vs baseline fixa 00.md (padrao compliance_CA.py)."""
     if base_md is None or cur_md is None:
         return 0, 0
     base_rel = _fmt_rel_display(base_md)
@@ -809,16 +925,18 @@ def _append_regression_md(
     cur_map: dict[tuple[str, str], WastResult] = {
         (r.item.was_ver, r.item.display_name): r for r in all_committed
     }
-    base_tot = len(baseline)
-    cur_tot = len(all_committed)
     lines.append("| Métrica | Baseline 00 | Atual 01 | Delta |")
     lines.append("| :--- | ---: | ---: | ---: |")
     for col in ("mod+rt", "mal", "inv", "lnk", "exec", "result"):
-        old_v = sum(1 for row in baseline.values() if bool(row.get(col, False)))
-        new_v = sum(1 for r in all_committed if r.col_ok(col))
-        diff = new_v - old_v
+        b_ok, _b_f, b_dis, _b_hab, b_tot = cc.count_states(cc.normalize_state(row.get(col, cc.ST_FAIL)) for row in baseline.values())
+        c_ok, _c_f, c_dis, _c_hab, c_tot = cc.count_states(r.col_state(col) for r in all_committed)
+        b_green = b_ok + b_dis
+        c_green = c_ok + c_dis
+        diff = c_green - b_green
         d_str = "=" if diff == 0 else (f"+{diff}" if diff > 0 else str(diff))
-        lines.append(f"| `{col}` | {old_v}/{base_tot} | {new_v}/{cur_tot} | {d_str} |")
+        base_s = f"{b_green}/{b_tot}" + (f" ({b_dis} {MD_DISABLED})" if b_dis else "")
+        cur_s = f"{c_green}/{c_tot}" + (f" ({c_dis} {MD_DISABLED})" if c_dis else "")
+        lines.append(f"| `{col}` | {base_s} | {cur_s} | {d_str} |")
     old_a_ok = sum(int(row.get("asserts_ok", 0)) for row in baseline.values())
     old_a_tot = sum(int(row.get("asserts_tot", 0)) for row in baseline.values())
     new_a_ok = sum(r.asserts_ok for r in all_committed)
@@ -830,6 +948,7 @@ def _append_regression_md(
 
     reg_items: list[str] = []
     imp_items: list[str] = []
+    scope_items: list[str] = []
     added_items: list[str] = []
     removed_items = [f"`[WA-{v}] {fn}`" for (v, fn) in baseline if (v, fn) not in cur_map]
 
@@ -840,13 +959,19 @@ def _append_regression_md(
             continue
         regs_fn: list[str] = []
         imps_fn: list[str] = []
+        scope_fn: list[str] = []
         for col in ("mod+rt", "mal", "inv", "lnk", "exec", "result"):
-            old_ok = bool(old.get(col, False))
-            new_ok = r.col_ok(col)
-            if old_ok and not new_ok:
+            old_st = cc.normalize_state(old.get(col, cc.ST_FAIL))
+            new_st = r.col_state(col)
+            tr = cc.classify_transition(old_st, new_st)
+            if tr == "REGRESSION":
                 regs_fn.append(f"{col}: ✅→❌")
-            elif not old_ok and new_ok:
+            elif tr == "REGRESSION_NEW_ENABLE":
+                regs_fn.append(f"{col}: {MD_DISABLED}→❌")
+            elif tr == "IMPROVEMENT":
                 imps_fn.append(f"{col}: ❌→✅")
+            elif tr in ("SCOPE_DISABLED", "SCOPE_DISABLED_FROM_FAIL", "SCOPE_ENABLED"):
+                scope_fn.append(f"{col}: {cc.state_icon(old_st)}→{cc.state_icon(new_st)}")
         oa_ok, oa_tot = int(old.get("asserts_ok", 0)), int(old.get("asserts_tot", 0))
         if r.asserts_ok < oa_ok:
             regs_fn.append(f"asserts: {oa_ok}/{oa_tot}→{r.asserts_ok}/{r.asserts_tot}")
@@ -856,8 +981,10 @@ def _append_regression_md(
             reg_items.append(f"`[WA-{ver}] {fn}` ({', '.join(regs_fn)})")
         if imps_fn:
             imp_items.append(f"`[WA-{ver}] {fn}` ({', '.join(imps_fn)})")
+        if scope_fn:
+            scope_items.append(f"`[WA-{ver}] {fn}` ({', '.join(scope_fn)})")
 
-    lines.append(f"### ❌ Regressões Detectadas (✅ → ❌): {len(reg_items)}")
+    lines.append(f"### ❌ Regressões Detectadas (✅/{MD_DISABLED} → ❌): {len(reg_items)}")
     lines.append("")
     if reg_items:
         lines.extend([f"- {it}" for it in reg_items])
@@ -872,6 +999,12 @@ def _append_regression_md(
     else:
         lines.append("Nenhuma melhoria pontual em relação à baseline.")
     lines.append("")
+
+    if scope_items:
+        lines.append(f"### {MD_DISABLED} Mudanças de Habilitação / Escopo vs Baseline: {len(scope_items)}")
+        lines.append("")
+        lines.extend([f"- {it}" for it in scope_items])
+        lines.append("")
 
     if added_items or removed_items:
         lines.append("### 📂 Diferenças de Conjunto de Arquivos vs Baseline")
@@ -893,9 +1026,10 @@ def render_markdown(
     fluxwast_path: str,
     started_at: str,
     finished: bool,
-    baseline: dict[tuple[str, str], dict[str, int | bool]] | None = None,
+    baseline: dict[tuple[str, str], dict[str, int | str]] | None = None,
     base_md: Path | None = None,
     out_md: Path | None = None,
+    extra_disabled: list[cc.DisabledEntry] | None = None,
 ) -> str:
     """Constrói o relatório Markdown completo da validação oficial W3C `.wast`."""
     done_count = len(committed_by_idx)
@@ -911,7 +1045,7 @@ def render_markdown(
         f"> **Status**: {status_lbl} | **Atualizado em**: `{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}` (início `{started_at}`)",
         f"> **Acervo Oficial W3C**: {suites_str}",
         f"> **Executor Interno**: `{fluxwast_path}` (100% engines nativas `Was1`, `Was2` e `Was3` em FDSL)",
-        "> **Colunas**: `mod+rt` (1º montagem/decodificação + validação + instanciação dos módulos positivos; 2º roundtrip normativo `was2wat -> wat2was`) | `mal` (`assert_malformed`) | `inv` (`assert_invalid`) | `lnk` (`register` + `spectest` + `assert_unlinkable`) | `exec` (`invoke`/`get` + `assert_return`/`assert_trap`/`assert_exception`/`assert_exhaustion`) | `asserts` (`aprovadas/total`) | `result` (`✅` se 100% verde)",
+        f"> **Colunas**: `mod+rt` (1º montagem/decodificação + validação + instanciação dos módulos positivos; 2º roundtrip normativo `was2wat -> wat2was`) | `mal` (`assert_malformed`) | `inv` (`assert_invalid`) | `lnk` (`register` + `spectest` + `assert_unlinkable`) | `exec` (`invoke`/`get` + `assert_return`/`assert_trap`/`assert_exception`/`assert_exhaustion`) | `asserts` (`aprovadas/total`) | `result` (`✅` se habilitados verdes, `{MD_DISABLED}` se não habilitado)",
         "",
     ]
 
@@ -958,12 +1092,19 @@ def render_markdown(
                 lines.append("")
 
         if len(suite_keys) > 1:
-            _append_synthetic_summary_md(lines, suite_res, heading=f"Relatório Sintético — WA-{spec.was_ver}")
+            suite_extra = [e for e in (extra_disabled or []) if e[0] == f"WA-{spec.was_ver}"]
+            _append_synthetic_summary_md(
+                lines,
+                suite_res,
+                heading=f"Relatório Sintético — WA-{spec.was_ver}",
+                show_disabled_section=False,
+                extra_disabled=suite_extra,
+            )
 
     lines.append("## 📈 Relatório Sintético Consolidado")
     lines.append("")
     if all_committed:
-        _append_synthetic_summary_md(lines, all_committed)
+        _append_synthetic_summary_md(lines, all_committed, show_disabled_section=True, extra_disabled=extra_disabled)
     else:
         lines.append("_Nenhum arquivo concluído ainda._")
         lines.append("")
@@ -971,7 +1112,7 @@ def render_markdown(
     if finished and all_committed and base_md is not None and out_md is not None:
         _append_regression_md(lines, all_committed, baseline or {}, base_md, out_md)
 
-    failed_files = [r for r in all_committed if not r.all_ok]
+    failed_files = [r for r in all_committed if r.has_failures]
     total_err_entries = sum(len(r.errors) for r in failed_files)
     lines.append(
         f"## 🔍 Detalhamento de Erros e Evidências ({len(failed_files)} arquivo(s) com divergência / {total_err_entries} evidência(s) listada(s))"
@@ -997,19 +1138,33 @@ def render_markdown(
     return "\n".join(lines).rstrip() + "\n"
 
 
-def _imprimir_cabecalho_suite(spec: SuiteSpec, items: list[WastItem]) -> int:
+def _imprimir_cabecalho_suite(spec: SuiteSpec, items: list[WastItem]) -> tuple[int, int]:
     total = len(items)
     name_w = max([FILE_COL_WIDTH] + [len(it.display_name) for it in items])
     print(f"\n[*] Suíte {spec.key.upper()} (WA-{spec.was_ver}): {spec.title} ({total} arquivo(s))", flush=True)
-    for ln in _md_header(name_w):
-        print(ln, flush=True)
-    return name_w
+    w_tot = cc.print_console_table_header(total, name_w, [MD_HEAD[c] for c in DISPLAY_COLS])
+    return name_w, w_tot
+
+
+def _imprimir_linha_console(
+    suite_done: int,
+    suite_total: int,
+    res: WastResult,
+    name_w: int,
+    w_tot: int,
+) -> None:
+    cells = [_md_cell(res, c) for c in DISPLAY_COLS]
+    print(
+        cc.format_console_progress_row(suite_done, suite_total, w_tot, res.item.display_name, name_w, cells),
+        flush=True,
+    )
 
 
 def _imprimir_resumo_console(
     results: list[WastResult],
     md_path: Path | None,
     base_md: Path | None = None,
+    extra_disabled: list[cc.DisabledEntry] | None = None,
 ) -> None:
     print()
     print("=" * 90)
@@ -1020,34 +1175,45 @@ def _imprimir_resumo_console(
         print("Nenhum arquivo .wast executado.")
         return
 
-    print("1) Resumo por Coluna (arquivos .wast):")
+    print("1) Resumo por Coluna (arquivos .wast — Verdes [Corretos + Não Hab.] / Total):")
     for col in ("mod+rt", "mal", "inv", "lnk", "exec", "result"):
-        ok_cnt = sum(1 for r in results if r.col_ok(col))
-        pct = 100.0 * ok_cnt / total
-        print(f"   {col:<10}: {_icon1(ok_cnt == total)} {ok_cnt:>4}/{total:<4} ({pct:6.2f}%)")
+        ok_c, fail_c, dis_c, _hab_c, tot_c = cc.count_states(r.col_state(col) for r in results)
+        green_c = ok_c + dis_c
+        rate_s = cc.format_green_rate(ok_c, fail_c, dis_c)
+        ic = _icon1(cc.summary_col_state(ok_c, fail_c, dis_c))
+        dis_note = cc.format_status_notes(fail_c, dis_c)
+        print(f"   {col:<10}: {ic} {green_c:>4}/{tot_c:<4} ({rate_s}){dis_note}")
 
-    gg = sum(1 for r in results if r.pair_mod_rt() == (True, True))
-    gr = sum(1 for r in results if r.pair_mod_rt() == (True, False))
-    rg = sum(1 for r in results if r.pair_mod_rt() == (False, True))
-    rr = sum(1 for r in results if r.pair_mod_rt() == (False, False))
-    print(f"\n2) Coluna Dupla mod+rt: ✅✅={gg}  ✅❌={gr}  ❌✅={rg}  ❌❌={rr}")
+    gg = sum(1 for r in results if r.pair_mod_rt() == (cc.ST_PASS, cc.ST_PASS))
+    gr = sum(1 for r in results if r.pair_mod_rt() == (cc.ST_PASS, cc.ST_FAIL))
+    rg = sum(1 for r in results if r.pair_mod_rt() == (cc.ST_FAIL, cc.ST_PASS))
+    rr = sum(1 for r in results if r.pair_mod_rt() == (cc.ST_FAIL, cc.ST_FAIL))
+    dis_p = sum(1 for r in results if cc.ST_DISABLED in r.pair_mod_rt())
+    dis_pair_note = f"  {MD_DISABLED}={dis_p}" if dis_p else ""
+    print(f"\n2) Coluna Dupla mod+rt: ✅✅={gg}  ✅❌={gr}  ❌✅={rg}  ❌❌={rr}{dis_pair_note}")
 
     print("\n3) Diretivas e Asserções Oficiais W3C:")
-    for lbl, ok_c, tot_c in (
-        ("mod  (módulos positivos)", sum(r.mod_ok for r in results), sum(r.mod_tot for r in results)),
-        ("rt   (was2wat -> wat2was)", sum(r.rt_ok for r in results), sum(r.rt_tot for r in results)),
-        ("mal  (assert_malformed)", sum(r.mal_ok for r in results), sum(r.mal_tot for r in results)),
-        ("inv  (assert_invalid)", sum(r.inv_ok for r in results), sum(r.inv_tot for r in results)),
-        ("lnk  (register/unlinkable)", sum(r.lnk_ok for r in results), sum(r.lnk_tot for r in results)),
-        ("exec (assert_return/trap/..)", sum(r.exec_ok for r in results), sum(r.exec_tot for r in results)),
+    rt_all_dis = all(r.sub_state("rt") == cc.ST_DISABLED for r in results)
+    for lbl, ok_c, tot_c, is_dis in (
+        ("mod  (módulos positivos)", sum(r.mod_ok for r in results), sum(r.mod_tot for r in results), False),
+        ("rt   (was2wat -> wat2was)", sum(r.rt_ok for r in results), sum(r.rt_tot for r in results), rt_all_dis),
+        ("mal  (assert_malformed)", sum(r.mal_ok for r in results), sum(r.mal_tot for r in results), False),
+        ("inv  (assert_invalid)", sum(r.inv_ok for r in results), sum(r.inv_tot for r in results), False),
+        ("lnk  (register/unlinkable)", sum(r.lnk_ok for r in results), sum(r.lnk_tot for r in results), False),
+        ("exec (assert_return/trap/..)", sum(r.exec_ok for r in results), sum(r.exec_tot for r in results), False),
     ):
-        pct = (100.0 * ok_c / tot_c) if tot_c > 0 else 100.0
-        print(f"   {lbl:<30}: {ok_c:>7}/{tot_c:<7} ({pct:6.2f}%)")
+        if is_dis:
+            print(f"   {lbl:<30}: ✅ {'100.00%'}  [{total} não hab.]")
+        else:
+            pct = (100.0 * ok_c / tot_c) if tot_c > 0 else 100.0
+            print(f"   {lbl:<30}: {ok_c:>7}/{tot_c:<7} ({pct:6.2f}%)")
 
     tot_ok = sum(r.asserts_ok for r in results)
     tot_all = sum(r.asserts_tot for r in results)
     pct_all = (100.0 * tot_ok / tot_all) if tot_all > 0 else 100.0
     print(f"   {'TOTAL ASSERTS W3C':<30}: {tot_ok:>7}/{tot_all:<7} ({pct_all:6.2f}%)")
+
+    cc.print_disabled_section_console(_collect_disabled_entries(results, extra_disabled=extra_disabled))
 
     err_cats = Counter(e.cat for r in results for e in r.errors)
     if err_cats:
@@ -1062,7 +1228,7 @@ def _imprimir_resumo_console(
         st_b = "validada" if base_md.is_file() else "não encontrada"
         print(f"Baseline fixa (00)           : {base_md} ({st_b})")
 
-    failed_files = [r for r in results if not r.all_ok]
+    failed_files = [r for r in results if r.has_failures]
     if failed_files:
         print(f"\nARQUIVOS COM EVIDÊNCIAS DE FALHA ({len(failed_files)} arquivo(s)):")
         for r in failed_files:
@@ -1152,10 +1318,11 @@ def main() -> int:
     max_errors = max(1, args.max_errors)
     max_mem_bytes = max(0, args.max_mem_mb) * 1024 * 1024
 
-    baseline_data: dict[tuple[str, str], dict[str, int | bool]] = {}
+    baseline_data: dict[tuple[str, str], dict[str, int | str]] = {}
     if base_md is not None and base_md.is_file():
         baseline_data = _parse_wast_md_baseline(base_md)
 
+    extra_disabled = [] if args.include_legacy else _collect_disabled_legacy_entries(suite_keys, args.filter)
     all_items, by_suite_items = coletar_wast(suite_keys, args.filter, args.include_legacy)
     total_count = len(all_items)
     if total_count == 0:
@@ -1163,7 +1330,8 @@ def main() -> int:
         return 1 if args.filter else 0
 
     started_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    suite_widths = {k: FILE_COL_WIDTH for k in suite_keys}
+    suite_headers = {k: (FILE_COL_WIDTH, 3) for k in suite_keys}
+    suite_done_counts = {k: 0 for k in suite_keys}
     pending_by_idx: dict[int, WastResult] = {}
     committed_by_idx: dict[int, WastResult] = {}
     in_flight: dict[int, tuple[str, float]] = {}
@@ -1199,7 +1367,14 @@ def main() -> int:
         _atomic_write_text(
             out_md,
             render_markdown(
-                suite_keys, by_suite_items, committed_by_idx, total_count, fluxwast, started_at, finished=False
+                suite_keys,
+                by_suite_items,
+                committed_by_idx,
+                total_count,
+                fluxwast,
+                started_at,
+                finished=False,
+                extra_disabled=extra_disabled,
             ),
         )
 
@@ -1211,8 +1386,10 @@ def main() -> int:
             sk = res.item.suite_key
             if sk != active_suite_key:
                 active_suite_key = sk
-                suite_widths[sk] = _imprimir_cabecalho_suite(SUITES[sk], by_suite_items[sk])
-            print(_md_row(res.item.display_name, res, suite_widths[sk]), flush=True)
+                suite_headers[sk] = _imprimir_cabecalho_suite(SUITES[sk], by_suite_items[sk])
+            suite_done_counts[sk] += 1
+            name_w, w_tot = suite_headers[sk]
+            _imprimir_linha_console(suite_done_counts[sk], len(by_suite_items[sk]), res, name_w, w_tot)
             committed_by_idx[commit_cursor] = res
             commit_cursor += 1
             advanced = True
@@ -1228,6 +1405,7 @@ def main() -> int:
                     fluxwast,
                     started_at,
                     finished=False,
+                    extra_disabled=extra_disabled,
                 ),
             )
 
@@ -1274,11 +1452,12 @@ def main() -> int:
                 baseline=baseline_data,
                 base_md=base_md,
                 out_md=out_md,
+                extra_disabled=extra_disabled,
             )
             _atomic_write_text(out_md, final_md)
 
     ordered_results = [committed_by_idx[i] for i in sorted(committed_by_idx.keys())]
-    _imprimir_resumo_console(ordered_results, out_md, base_md=base_md)
+    _imprimir_resumo_console(ordered_results, out_md, base_md=base_md, extra_disabled=extra_disabled)
     if interrupted:
         return 130
     return 0 if all(r.all_ok for r in ordered_results) else 1

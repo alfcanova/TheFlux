@@ -1,7 +1,7 @@
 title: Índice de Palavras-Chave e Operadores da Linguagem TheFlux
 language: pt
-total_categories: 54
-total_keywords: 74
+total_categories: 60
+total_keywords: 85
 description: Índice estruturado de todas as palavras-chave, operadores e tokens especiais da linguagem TheFlux, agrupados
   por categoria funcional.
 categories:
@@ -41,11 +41,12 @@ categories:
     syntax_summary: enum (<NomePascalCase>) {
   - name: struct
     file: KW_struct.yaml
-    description: Declara um tipo struct (registro) composto por um conjunto fixo de campos nomeados. Cada campo pode ser mutável
-      (mut) ou imutável (imut). Uma struct representa um único formato de dados e possui exatamente um construtor nominal.
-      A mesma sintaxe utilizada para construir uma struct é reutilizada pelo pattern matching para desestruturá-la, tornando
-      construção e desconstrução operações simétricas. O nome da struct deve estar em PascalCase.
-    syntax_summary: struct (<NomePascalCase>) {
+    description: Declara um tipo struct (registro) composto por um conjunto fixo de campos nomeados e operações (`op`) opcionais.
+      Cada campo pode ser mutável (`mut`) ou imutável (`imut`). Suporta atributos opcionais de layout em memória como `repr(C)`
+      e `repr(packed)` para interoperabilidade FFI e introspecção via `StructStdLib` (`structSizeOf`, `structAlignOf`, `structFieldOffset`).
+      Uma struct representa um único formato de dados e possui exatamente um construtor nominal reutilizado de forma simétrica
+      no pattern matching. O nome da struct deve estar em PascalCase.
+    syntax_summary: '[repr(C) | repr(packed)]'
 - name: Declaração de Função
   keywords:
   - name: function
@@ -105,6 +106,44 @@ categories:
     description: Importa agentes ou operações de agentes de outros módulos. Pode importar um agente inteiro com alias, uma
       operação específica com alias, ou um grupo de operações de um agente.
     syntax_summary: use <AgentePascalCase> as <AliasPascalCase>
+- name: Interoperabilidade e FFI
+  keywords:
+  - name: export
+    file: KW_export.yaml
+    description: Exporta uma operação (`op`) ou função (`function`) TheFlux com convenção de chamada ABI explícita (tipicamente
+      `"C"`), tornando o símbolo visível para linkagem externa, bibliotecas compartilhadas, callbacks C ou consumidores FFI
+      externos. Opcionalmente permite especificar um nome de símbolo exportado distinto.
+    syntax_summary: export "<abi>" [= "<simbolo_exportado>"] op <nomeOp> (<params>) [as <tipo_retorno>] ==> { ... }
+  - name: extern
+    file: KW_extern.yaml
+    description: Declara um contrato de interface externa FFI (`extern "<abi>"`) vinculando símbolos C-ABI de bibliotecas
+      nativas do sistema (`libc`, `win32`, `posix`), bibliotecas dinâmicas/estáticas (`from "<lib>"`), arquivos objeto ou
+      fontes estrangeiros (`file "<arq>"`), ou funções exportadas por blocos `foreign "<lang>"` no mesmo módulo. Permite mapear
+      assinaturas tipadas e funções variádicas (`...`) com alias opcional (`op alias = "simbolo_c"`).
+    syntax_summary: extern "<abi>" [from "<biblioteca>" | file "<caminho>"] contract (<NomePascalCase>) {
+  - name: foreign
+    file: KW_foreign.yaml
+    description: Declara um bloco de código nativo em linguagem estrangeira (`foreign "<lang>" { ... }`) incorporado diretamente
+      ao fonte TheFlux. Em tempo de compilação/execução (`PolyglotToolchain.fdsl` e `ForeignUnitExtractor.fdsl`), o bloco
+      é extraído e compilado realmente pela toolchain nativa instalada no sistema (`c`, `cpp`, `rust`, `zig`, `pascal`, `fortran`,
+      `nasm`, `asm`, `go`, `cuda` ou `python`), gerando unidades estáticas/compartilhadas vinculadas aos contratos `extern
+      "<lang>"`.
+    syntax_summary: foreign "<linguagem>" {
+  - name: inline
+    file: KW_inline.yaml
+    description: 'Expressão inline de baixo nível com duas formas reais: (1) `inline "asm" (...)` emite assembly nativo diretamente
+      no LLVM IR (`llvm` backend) usando template, constraints e operandos estilo GCC/LLVM; (2) `inline "<lang>" (params)
+      as <tipo> { <código> }` sintetiza uma unidade nativa na linguagem estrangeira (`c`, `cpp`, `rust`, `zig`, `pascal`,
+      `fortran`, `nasm`, `go`, `cuda`, `python`), compila com a toolchain real do sistema e invoca em linha.'
+    syntax_summary: 'inline "asm" ( "<template_asm>" : "<saidas>" : <entradas> [: "<clobbers>"] ) [as <tipo>]'
+- name: Layout de Memória
+  keywords:
+  - name: repr
+    file: KW_repr.yaml
+    description: Atributo opcional de representação de memória que precede declarações `struct`. Define o modelo de alinhamento
+      e empacotamento dos campos na memória nativa para interoperabilidade binária segura com C-ABI, structs de SO e buffers
+      `rawptr`. Suporta `repr(C)` (alinhamento natural C) e `repr(packed)` (empacotamento sem padding entre campos).
+    syntax_summary: repr(C) struct (<NomePascalCase>) {
 - name: Composição de Tipo
   keywords:
   - name: of
@@ -305,6 +344,21 @@ categories:
       (timestamp ISO 8601), string (cadeia de texto). Esses tipos são reconhecidos pelo lexer como palavras reservadas de
       tipo.'
     syntax_summary: 'mut as char: <var> = ''<caractere>'''
+- name: Tipo de Sistema
+  keywords:
+  - name: rawptr
+    file: KW_TYPE_rawptr.yaml
+    description: Tipo escalar primitivo de ponteiro opaco de baixo nível (`rawptr`) que representa um endereço de memória
+      não-gerenciado (tamanho nativo de palavra da plataforma, `i64`/`ptr`). Utilizado para alocação manual (`lowRawAlloc*`),
+      leitura/escrita tipada (`lowRawLoad*`/`lowRawStore*`), aritmética de endereços (`lowRawAdd`, `lowRawDiff`), buffers
+      C-ABI e passagem de ponteiros em FFI `extern`.
+    syntax_summary: 'mut as rawptr: <var> = lowRawNull()'
+  - name: void
+    file: KW_TYPE_void.yaml
+    description: Tipo primitivo de ausência de valor (`void`), utilizado como tipo de retorno em funções (`function`), operações
+      (`op`), assinaturas C-ABI (`extern ... contract ... as void`) e bibliotecas nativas quando nenhum dado útil precisa
+      ser devolvido.
+    syntax_summary: function (<nome>) (<params>) as void { ... }
 - name: Tipo Caractere
   keywords:
   - name: char
@@ -323,10 +377,11 @@ categories:
     syntax_summary: 'mut as string: <var> = <valor>        # dinâmica (fat pointer)'
 - name: Tipo Numérico - Inteiro
   keywords:
-  - name: int8, int16, int32, int64, uint8, uint16, uint32, uint64
+  - name: int8, int16, int32, int64, int128, uint8, uint16, uint32, uint64, uint128
     file: KW_TYPE_int.yaml
-    description: Tipos inteiros de largura fixa com sinal e sem sinal (int8, int16, int32, int64, uint8, uint16, uint32, uint64).
-    syntax_summary: 'mut as <tipo>: <var> = <valor>     # tipo obrigatório na declaração'
+    description: Tipos inteiros de largura fixa com sinal e sem sinal (int8, int16, int32, int64, int128, uint8, uint16, uint32,
+      uint64, uint128).
+    syntax_summary: 'mut as <tipo>: <var> = <valor>      # tipo obrigatório na declaração'
 - name: Tipo Numérico - Ponto Flutuante
   keywords:
   - name: float16, float32, float64, fp8_e4m3, fp8_e5m2, bf16_e8m7, tf32_e8m10
@@ -402,12 +457,12 @@ categories:
     syntax_summary: '"<texto_utf8>"                      # String simples'
 - name: Literal Booleano
   keywords:
-  - name: True, False
+  - name: true, false
     file: KW_LITERAL_bool.yaml
-    description: 'Literais booleanos. A forma canônica é PascalCase: True e False. Apenas essas duas formas são aceitas como
-      literais; qualquer outra capitalização (true, false, TRUE, FALSE) não é alias e lexa como identificador, causando erro
-      de variável indefinida.'
-    syntax_summary: True | False
+    description: 'Literais booleanos. A forma canônica é estritamente em minúsculas: `true` e `false` (validada pelo lexer
+      nativo `ScanIdentifiers.fdsl`). Apenas essas duas formas são aceitas como literais booleanos; capitalizações alternativas
+      (`True`, `False`, `TRUE`, `FALSE`) são rejeitadas.'
+    syntax_summary: true | false
 - name: Literal de Data/Hora
   keywords:
   - name: datetime (literal ISO 8601)
@@ -452,6 +507,16 @@ categories:
       em bloco multi-linha, e `#D ... D#` para docstrings estruturadas associadas a declarações. Docstrings suportam campos
       no formato bullet (- chave: valor) extraídos pelo lexer.'
     syntax_summary: '#L <texto>                            # Comentário de linha (até quebra de linha)'
+- name: Bloco Inseguro
+  keywords:
+  - name: unsafe
+    file: KW_unsafe.yaml
+    description: 'Delimita uma região explícita de baixo nível onde o compilador habilita operações sem garantias de segurança
+      de memória do Kernel: manipulação de ponteiros brutos (`rawptr`), alocação não-gerenciada (`lowRawAlloc`/`lowRawLoad*`/`lowRawStore*`),
+      atômicos (`lowAtomic*`), Thread-Local Storage (`lowTls*`), intrínsecos físicos de CPU (`lowCpu*`), bibliotecas dinâmicas
+      (`lowDylib*`), chamadas FFI C-ABI via `extern "<abi>"`, assembly inline (`inline "asm"`) e blocos inline poliglotas
+      (`inline "<lang>"`).'
+    syntax_summary: unsafe {
 - name: Metaprogramação
   keywords:
   - name: comptime
@@ -477,13 +542,24 @@ categories:
       para a meta-função são injetados no código gerado através da expressão `lower(param)`. A expansão de metas é realizada
       estaticamente pelo compilador antes da análise semântica e da geração de código.
     syntax_summary: meta (<nomeCamelCase>) (<params>) {
-- name: Bloco Inseguro
+- name: Metaprogramação (Macro)
   keywords:
-  - name: unsafe
-    file: KW_unsafe.yaml
-    description: Desativa as proteções de memória do Kernel para manipulação de ponteiros e chamadas C-ABI, APIs, ler e gravar
-      Raw Pointers, acessar ou modificar variáveis globais, implementar contratos não checados, bounds checking e equivalentes.
-    syntax_summary: unsafe {
+  - name: macro, quote, unquote
+    file: KW_macro.yaml
+    description: Palavras reservadas de metaprogramação higiênica especificadas em `TheFlux.ebnf` (`keyword = ... | "macro"
+      | "quote" | "unquote"`, com `unquote` no nível 16 de operadores unários). No compilador nativo v1.2.0 (`MacroExpander.fdsl`),
+      a metaprogramação higiênica em tempo de compilação ativa é escrita com o trio canônico `meta`, `lift` e `lower` (equivalente
+      funcional a macro/quote/unquote, ver `KW_meta.yaml`, `KW_lift.yaml` e `KW_lower.yaml`), além de `comptime` (`KW_comptime.yaml`).
+    syntax_summary: '# Reservado em TheFlux.ebnf: macro | quote | unquote <expr>'
+- name: Expressão de Erro
+  keywords:
+  - name: error
+    file: KW_error.yaml
+    description: Palavra reservada listada em `TheFlux.ebnf` (`keyword = ... | "error" | ...`) para sinalização de erro em
+      nível de linguagem. No compilador v1.2.0, o modelo canônico de emissão e propagação de erros estruturados é realizado
+      via `emit(fail, <ident>, "<mensagem>")` e inspecionado pelo chamador através de `.sta`, `.val`, `.msg` e do operador
+      de curto-circuito `?` (`KW_fail.yaml`, `KW_short_circuit.yaml`).
+    syntax_summary: '# Palavra reservada em TheFlux.ebnf (não usar como identificador)'
 - name: Instrução de Entrada
   keywords:
   - name: input
@@ -535,6 +611,22 @@ categories:
       é invalidada e não pode mais ser usada até receber um novo valor. Revivificação: basta atribuir um novo valor a x para
       torná-lo válido novamente.'
     syntax_summary: move(<identificador>)
+- name: Recuperação de Erro
+  keywords:
+  - name: catch
+    file: KW_catch.yaml
+    description: Palavra-chave reservada e operador de recuperação de erro especificado na gramática formal `TheFlux.ebnf`
+      (`recovery_op = "catch" | "fallback"`). Na forma especificada em EBNF, captura falhas de uma expressão e fornece um
+      valor substituto ou bloco manipulador. No compilador self-hosted v1.2.0, o tratamento canônico ativo utiliza `emit(fail,
+      ...)`, o operador `?` (`KW_short_circuit.yaml`), `.sta`/`.val`/`.msg`, `route` e `ensure`.
+    syntax_summary: '# Forma especificada em TheFlux.ebnf (recovery_op):'
+  - name: fallback
+    file: KW_fallback.yaml
+    description: Palavra-chave reservada e operador de recuperação alternativa especificado na gramática formal `TheFlux.ebnf`
+      (`recovery_op = "catch" | "fallback"`). Na forma especificada, define uma expressão ou bloco alternativo quando a avaliação
+      primária falha (combinável com `ensure`). No compilador v1.2.0, o fluxo de falha e fallback canônico usa `route` sobre
+      `.sta`, operador `?` (`KW_short_circuit.yaml`) e cleanup garantido com `ensure` (`KW_ensure.yaml`).
+    syntax_summary: '# Forma especificada em TheFlux.ebnf (recovery_op):'
 - name: Tarefas Assíncronas (Future / Green Thread)
   keywords:
   - name: async

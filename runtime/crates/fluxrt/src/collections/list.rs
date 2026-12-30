@@ -247,6 +247,10 @@ pub unsafe extern "C" fn flux_infer_tag(tag: i64, val: i64) -> i64 {
         });
         return cached.unwrap_or(2);
     }
+    let last_t = flux_get_last_tag(val);
+    if last_t == 1 || last_t == 2 || last_t == 3 {
+        return last_t;
+    }
     let vp = val as usize as *const c_void;
     if flux_is_readable_ptr(vp, 1) {
         if flux_is_collection_ptr(vp, -1) {
@@ -265,7 +269,6 @@ pub unsafe extern "C" fn flux_infer_tag(tag: i64, val: i64) -> i64 {
             return 4;
         }
     }
-    let last_t = flux_get_last_tag(val);
     if last_t > 0 {
         return last_t;
     }
@@ -802,6 +805,9 @@ pub unsafe extern "C" fn flux_val_to_str(val: i64) -> *mut c_char {
     }
     if last_t == 1 && (val == 0 || val == 1) {
         return c_malloc_str(if val != 0 { "true" } else { "false" });
+    }
+    if last_t == 2 {
+        return c_malloc_str(&format!("{}", val));
     }
     if last_t == 3 {
         return flux_float_to_str(f64::from_bits(val as u64));

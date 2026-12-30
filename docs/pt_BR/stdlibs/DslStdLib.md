@@ -1,7 +1,7 @@
-# 📚 `DslStdLib` — Compilação, Análise Léxica, Parsing e Execução de DSLs
+# 📚 `DslStdLib` — Compilação, Análise Léxica, Parsing e Execução Real de DSLs
 
 > **Pilar Arquitetural**: Pilar 1 (Núcleo, Texto & OO)  
-> **Status**: ✅ Homologado com 100% de Paridade nos 6 Backends (`in`, `vm`, `vmr`, `llvm`, `wat`, `wasm`)  
+> **Status**: ✅ Homologado na v1.2.0 (`in`, FVM v2 `vm`/`vmr`, `llvm`, `wat`/`was` 1.0/2.0/3.0)  
 > **Arquivo Mestre**: `stdlib/DslStdLib/DslStdLib.fdsl`  
 > **Modo de Importação**: `use DslStdLib` ou `use DslStdLib::<Modulo>::<operacao>`
 
@@ -11,12 +11,12 @@
 
 A biblioteca padrão **`DslStdLib`** integra o ecossistema oficial da linguagem TheFlux, fornecendo suporte de nível de sistema e algoritmos nativos certificados.
 
-Infraestrutura nativa para criação de linguagens de domínio específico (DSLs) acopladas ao TheFlux: tokenizadores configuráveis, construção e validação de árvores sintáticas abstratas (AST), montador de bytecode e máquina de execução isolada.
+Infraestrutura real no runtime Rust (`intrinsics/dsl.rs`) para criação e execução de linguagens de domínio específico (DSLs): analisadores léxicos com regras configuráveis, parser com diagnósticos estruturados, construção e execução de AST e ambiente inline/poliglota.
 
 ### 1.1 Características e Princípios de Design
 - **Compilação e Fusão Estática**: Todos os módulos de domínio são fundidos no agente unificado `DslStdLib` em tempo de compilação, sem sobrecarga (*overhead*) de despacho indireto.
 - **Isolamento e Segurança**: As operações verificam limites operacionais e utilizam despacho por contratos formais rigorosos.
-- **Compatibilidade Multi-Backend**: Execução bit-a-bit idêntica em interpretador (`in`), bytecode (`vm`, `vmr`), nativo AOT (`llvm`) e WebAssembly (`wat`, `wasm`).
+- **Compatibilidade Multi-Alvo**: Integração nativa no interpretador (`in`), FVM v2 (`vm`, `vmr` binário `FLXB`), nativo AOT (`llvm` sobre `libfluxrt` Rust) e alvos WebAssembly (`wat`/`was` 1.0, 2.0 e 3.0, exceto APIs de host ou hardware bloqueadas por `SEM018`/`SEM019`).
 
 ---
 

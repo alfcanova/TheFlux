@@ -114,9 +114,9 @@ keyword = "_" | "mut" | "imut" | "true" | "false" | "True" | "False" | "struct" 
         | "nice" | "fail" | "route" | "infinite" | "split" | "join"
         | "agent" | "op" | "use" | "of" | "comptime" | "macro" 
         | "quote" | "unquote" | "spawn" | "async" | "await" 
-        | "keep" | "move" | "borrow" | "unsafe" 
+        | "keep" | "move" | "borrow" | "unsafe" | "extern" | "export" | "foreign" | "inline"
         | "print" | "input" | "spy"
-        | "data" | "map" | "set" | "list" | "as" ;
+        | "data" | "map" | "set" | "list" | "as" | "rawptr" | "void" ;
 
 (* --- Camada 3: Filtros de Identificadores (Ordem Otimizada e Protegida) --- *)
 
@@ -282,8 +282,8 @@ literal = datetime_literal
     (* ========================================== *)
 
 (* Tipos Inteiros com Sinal e Sem Sinal de Largura Fixa *)
-signed_int_type   = "int8" | "int16" | "int32" | "int64" ;
-unsigned_int_type = "uint8" | "uint16" | "uint32" | "uint64" ;
+signed_int_type   = "int8" | "int16" | "int32" | "int64" | "int128" ;
+unsigned_int_type = "uint8" | "uint16" | "uint32" | "uint64" | "uint128" ;
 integer_type      = signed_int_type | unsigned_int_type ;
 
 (* Tipos de Ponto Flutuante IEEE 754 e Especiais para IA/ML *)
@@ -303,8 +303,10 @@ numeric_or_time_type = numeric_type | datetime_type ;
 char_type    = "char" ;
 string_type  = "string" , [ "(" , integer_literal , ")" ] ;
 boolean_type = "bool" ;
+rawptr_type  = "rawptr" ;
+void_type    = "void" ;
 
-primitive_scalar_type = numeric_or_time_type | char_type | string_type | boolean_type ;
+primitive_scalar_type = numeric_or_time_type | char_type | string_type | boolean_type | rawptr_type | void_type ;
 primitive_type        = primitive_scalar_type ;
 
 (* Tipos de Coleção Dinâmica e Tipada *)
@@ -496,8 +498,15 @@ enum_body         = "{" , eol , enum_member , { enum_member } , "}" ;
 enum_declaration  = "enum" , "(" , generic_upper_identifier , ")" , [ "as" , primitive_type ] , enum_body , eol ;
 
 struct_field       = ( "mut" | "imut" ) , [ ":" ] , "." , ( generic_lower_identifier | generic_upper_identifier ) , ":" , type_reference , eol ;
-struct_body        = "{" , eol , struct_field , { struct_field } , "}" ;
-struct_declaration = "struct" , "(" , ( generic_lower_identifier | generic_upper_identifier ) , ")" , struct_body , eol ;
+struct_body        = "{" , eol , { struct_field | op_declaration } , "}" ;
+struct_declaration = [ "repr" , "(" , ( "C" | "packed" ) , ")" ] , "struct" , "(" , ( generic_lower_identifier | generic_upper_identifier ) , ")" , struct_body , eol ;
+
+extern_op_sig       = "op" , identifier , [ "=" , string_literal ] , "(" , [ parameter_list | "..." ] , [ "," , "..." ] , ")" , [ "as" , type_reference ] , eol ;
+extern_contract     = "extern" , string_literal , [ ( "from" | "file" ) , string_literal ] , "contract" , "(" , generic_upper_identifier , ")" , "{" , eol , { extern_op_sig } , "}" , eol ;
+export_declaration  = "export" , string_literal , ( op_declaration | function_declaration ) ;
+foreign_block       = "foreign" , string_literal , "{" , ? raw_foreign_code ? , "}" , eol ;
+inline_asm_expr     = "inline" , '"asm"' , "(" , string_literal , { ( ":" | "," ) , ? asm_operand_or_clobber ? } , ")" , [ "as" , type_reference ] ;
+inline_poly_expr    = "inline" , string_literal , "(" , [ ? poly_arg_list ? ] , ")" , [ "as" , type_reference ] , "{" , ? raw_foreign_code ? , "}" ;
 
 
     (* ========================================== *)
@@ -552,6 +561,8 @@ diagnostic_code = "LEX001" | "LEX002" | "LEX003" | "LEX004" | "LEX005" | "LEX006
                 | "PAR001" | "PAR002" | "PAR003" | "PAR004" | "PAR005" | "PAR006" | "PAR007" | "PAR008"
                 | "SEM001" | "SEM002" | "SEM003" | "SEM004" | "SEM005" | "SEM006" | "SEM007" | "SEM008"
                 | "SEM009" | "SEM010" | "SEM011" | "SEM012" | "SEM013" | "SEM014" | "SEM015"
+                | "SEM016" | "SEM017" | "SEM018" | "SEM019"
+                | "POLY001" | "POLY002" | "POLY003"
                 | "SUG001" ;
 ```
 
@@ -576,9 +587,11 @@ Toda função com tipo de retorno declarado finaliza obrigatoriamente com o coma
 ---
 
 ## 5. Referências e Documentos Relacionados
-- [`TheFlux.ebnf`](file:///D:/Projetos/TheFlux/docs/TheFlux.ebnf): Arquivo puro de gramática EBNF ISO/IEC 14977.
-- [`pt/keywords/`](file:///D:/Projetos/TheFlux/docs/pt/keywords): Catálogo documentado em YAML das palavras-chave em Português.
+- [`TheFlux.ebnf`](file:///D:/Projetos/TheFlux/docs/pt_BR/TheFlux.ebnf): Arquivo puro de gramática EBNF ISO/IEC 14977.
+- [`pt_BR/keywords/`](file:///D:/Projetos/TheFlux/docs/pt_BR/keywords): Catálogo documentado em YAML das palavras-chave em Português.
 - [`en/keywords/`](file:///D:/Projetos/TheFlux/docs/en/keywords): Keyword YAML reference catalog in English.
-- [`site/index.html`](file:///D:/Projetos/TheFlux/docs/site/index.html): Portal Interativo de Documentação Bilíngue.
-- [`Errors.md`](file:///D:/Projetos/TheFlux/docs/pt/Errors.md): Catálogo Oficial de Diagnósticos e Erros.
+- [`pt_BR/stdlibs/`](file:///D:/Projetos/TheFlux/docs/pt_BR/stdlibs): Catálogo detalhado das 37 Bibliotecas Padrão (2.466 operações).
+- [`pt_BR/tools/`](file:///D:/Projetos/TheFlux/docs/pt_BR/tools): Documentação das ferramentas oficiais, `fluxvm` (FVM v2), `fluxwas` e `fluxwast`.
+- [`site/theflux_docs_pt.html`](file:///D:/Projetos/TheFlux/docs/site/theflux_docs_pt.html): Portal Interativo de Documentação da Linguagem.
+- [`Errors.md`](file:///D:/Projetos/TheFlux/docs/pt_BR/Errors.md): Catálogo Oficial de Diagnósticos e Erros.
 

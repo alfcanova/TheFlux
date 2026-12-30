@@ -1,7 +1,7 @@
-# 📚 `OsStdLib` — Interação com o Sistema Operacional, Processos, Ambiente e Sinais
+# 📚 `OsStdLib` — Sistema Operacional, Processos, Ambiente e Sondagem Nativa de Hardware
 
 > **Pilar Arquitetural**: Pilar 4 (Sistema, I/O & Rede)  
-> **Status**: ✅ Homologado com 100% de Paridade nos 6 Backends (`in`, `vm`, `vmr`, `llvm`, `wat`, `wasm`)  
+> **Status**: ✅ Homologado na v1.2.0 (`in`, FVM v2 `vm`/`vmr`, `llvm`, `wat`/`was` 1.0/2.0/3.0)  
 > **Arquivo Mestre**: `stdlib/OsStdLib/OsStdLib.fdsl`  
 > **Modo de Importação**: `use OsStdLib` ou `use OsStdLib::<Modulo>::<operacao>`
 
@@ -11,22 +11,23 @@
 
 A biblioteca padrão **`OsStdLib`** integra o ecossistema oficial da linguagem TheFlux, fornecendo suporte de nível de sistema e algoritmos nativos certificados.
 
-Serviços do sistema operacional hospedeiro: consulta e definição de variáveis de ambiente, identificação de arquitetura de CPU e SO, inicialização e término de subprocessos, captura de códigos de saída e sinais.
+Serviços do sistema operacional hospedeiro e inventário físico (`OsHardware.fdsl` + `sys/hw_probe.rs`): variáveis de ambiente, arquitetura, subprocessos, e detecção real em runtime de SO, CPU, extensões ISA (AVX/NEON/RVV), memória RAM, discos, dispositivos USB, interfaces de rede, GPU/VRAM e flags recomendadas de otimização.
 
 ### 1.1 Características e Princípios de Design
 - **Compilação e Fusão Estática**: Todos os módulos de domínio são fundidos no agente unificado `OsStdLib` em tempo de compilação, sem sobrecarga (*overhead*) de despacho indireto.
 - **Isolamento e Segurança**: As operações verificam limites operacionais e utilizam despacho por contratos formais rigorosos.
-- **Compatibilidade Multi-Backend**: Execução bit-a-bit idêntica em interpretador (`in`), bytecode (`vm`, `vmr`), nativo AOT (`llvm`) e WebAssembly (`wat`, `wasm`).
+- **Compatibilidade Multi-Alvo**: Integração nativa no interpretador (`in`), FVM v2 (`vm`, `vmr` binário `FLXB`), nativo AOT (`llvm` sobre `libfluxrt` Rust) e alvos WebAssembly (`wat`/`was` 1.0, 2.0 e 3.0, exceto APIs de host ou hardware bloqueadas por `SEM018`/`SEM019`).
 
 ---
 
 ## 2. Estrutura Modular e Contratos
 
-A biblioteca é composta por **4 módulos de domínio** e declara **64 operações públicas**:
+A biblioteca é composta por **5 módulos de domínio** e declara **73 operações públicas**:
 
 | Arquivo de Domínio | Contrato Formal | Responsabilidade Principal | Qtd. Ops |
 |---|---|---|:---:|
 | `OsEnv.fdsl` | `OsEnvContract` | Domínio especializado de `OsEnv` | 12 |
+| `OsHardware.fdsl` | `OsHardwareContract` | Domínio especializado de `OsHardware` | 9 |
 | `OsInfo.fdsl` | `OsInfoContract` | Domínio especializado de `OsInfo` | 18 |
 | `OsProcess.fdsl` | `OsProcessContract` | Domínio especializado de `OsProcess` | 15 |
 | `OsSystem.fdsl` | `OsSystemContract` | Domínio especializado de `OsSystem` | 19 |
@@ -208,7 +209,131 @@ op listEnv () as list of data
 - **Descrição Funcional**:
   - Executa a funcionalidade canônica de `listEnv` no domínio `OsEnvContract`.
 
-### 4.2 Contrato `OsInfoContract` (`OsInfo.fdsl`)
+### 4.2 Contrato `OsHardwareContract` (`OsHardware.fdsl`)
+
+| Operação | Assinatura | Retorno |
+|---|---|---|
+| `hwOsInfo` | `op hwOsInfo () as string` | `string` |
+| `hwCpuInfo` | `op hwCpuInfo () as string` | `string` |
+| `hwCpuIsa` | `op hwCpuIsa () as string` | `string` |
+| `hwMemInfo` | `op hwMemInfo () as string` | `string` |
+| `hwDisks` | `op hwDisks () as string` | `string` |
+| `hwUsbDevices` | `op hwUsbDevices () as string` | `string` |
+| `hwNetAdapters` | `op hwNetAdapters () as string` | `string` |
+| `hwGpuDevices` | `op hwGpuDevices () as string` | `string` |
+| `hwRecommendOptFlags` | `op hwRecommendOptFlags (as string: mode) as string` | `string` |
+
+#### Ficha Técnica das Operações:
+
+##### `op hwOsInfo`
+```flux
+op hwOsInfo () as string
+```
+- **Parâmetros**:
+  - *Nenhum (operação sem parâmetros).*
+- **Retorno e Emissão**:
+  - Tipo de dado: `string`
+  - ✅ Emite `nice` com status `"ok"`
+- **Descrição Funcional**:
+  - Executa a funcionalidade canônica de `hwOsInfo` no domínio `OsHardwareContract`.
+
+##### `op hwCpuInfo`
+```flux
+op hwCpuInfo () as string
+```
+- **Parâmetros**:
+  - *Nenhum (operação sem parâmetros).*
+- **Retorno e Emissão**:
+  - Tipo de dado: `string`
+  - ✅ Emite `nice` com status `"ok"`
+- **Descrição Funcional**:
+  - Executa a funcionalidade canônica de `hwCpuInfo` no domínio `OsHardwareContract`.
+
+##### `op hwCpuIsa`
+```flux
+op hwCpuIsa () as string
+```
+- **Parâmetros**:
+  - *Nenhum (operação sem parâmetros).*
+- **Retorno e Emissão**:
+  - Tipo de dado: `string`
+  - ✅ Emite `nice` com status `"ok"`
+- **Descrição Funcional**:
+  - Executa a funcionalidade canônica de `hwCpuIsa` no domínio `OsHardwareContract`.
+
+##### `op hwMemInfo`
+```flux
+op hwMemInfo () as string
+```
+- **Parâmetros**:
+  - *Nenhum (operação sem parâmetros).*
+- **Retorno e Emissão**:
+  - Tipo de dado: `string`
+  - ✅ Emite `nice` com status `"ok"`
+- **Descrição Funcional**:
+  - Executa a funcionalidade canônica de `hwMemInfo` no domínio `OsHardwareContract`.
+
+##### `op hwDisks`
+```flux
+op hwDisks () as string
+```
+- **Parâmetros**:
+  - *Nenhum (operação sem parâmetros).*
+- **Retorno e Emissão**:
+  - Tipo de dado: `string`
+  - ✅ Emite `nice` com status `"ok"`
+- **Descrição Funcional**:
+  - Executa a funcionalidade canônica de `hwDisks` no domínio `OsHardwareContract`.
+
+##### `op hwUsbDevices`
+```flux
+op hwUsbDevices () as string
+```
+- **Parâmetros**:
+  - *Nenhum (operação sem parâmetros).*
+- **Retorno e Emissão**:
+  - Tipo de dado: `string`
+  - ✅ Emite `nice` com status `"ok"`
+- **Descrição Funcional**:
+  - Executa a funcionalidade canônica de `hwUsbDevices` no domínio `OsHardwareContract`.
+
+##### `op hwNetAdapters`
+```flux
+op hwNetAdapters () as string
+```
+- **Parâmetros**:
+  - *Nenhum (operação sem parâmetros).*
+- **Retorno e Emissão**:
+  - Tipo de dado: `string`
+  - ✅ Emite `nice` com status `"ok"`
+- **Descrição Funcional**:
+  - Executa a funcionalidade canônica de `hwNetAdapters` no domínio `OsHardwareContract`.
+
+##### `op hwGpuDevices`
+```flux
+op hwGpuDevices () as string
+```
+- **Parâmetros**:
+  - *Nenhum (operação sem parâmetros).*
+- **Retorno e Emissão**:
+  - Tipo de dado: `string`
+  - ✅ Emite `nice` com status `"ok"`
+- **Descrição Funcional**:
+  - Executa a funcionalidade canônica de `hwGpuDevices` no domínio `OsHardwareContract`.
+
+##### `op hwRecommendOptFlags`
+```flux
+op hwRecommendOptFlags (as string: mode) as string
+```
+- **Parâmetros**:
+  - `mode` (`string`): Parâmetro de entrada para processamento da operação.
+- **Retorno e Emissão**:
+  - Tipo de dado: `string`
+  - ✅ Emite `nice` com status `"ok"`
+- **Descrição Funcional**:
+  - Executa a funcionalidade canônica de `hwRecommendOptFlags` no domínio `OsHardwareContract`.
+
+### 4.3 Contrato `OsInfoContract` (`OsInfo.fdsl`)
 
 | Operação | Assinatura | Retorno |
 |---|---|---|
@@ -449,7 +574,7 @@ op dirSeparator () as string
 - **Descrição Funcional**:
   - Executa a funcionalidade canônica de `dirSeparator` no domínio `OsInfoContract`.
 
-### 4.3 Contrato `OsProcessContract` (`OsProcess.fdsl`)
+### 4.4 Contrato `OsProcessContract` (`OsProcess.fdsl`)
 
 | Operação | Assinatura | Retorno |
 |---|---|---|
@@ -651,7 +776,7 @@ op sleep (as int64: milliseconds) as bool
 - **Descrição Funcional**:
   - Executa a funcionalidade canônica de `sleep` no domínio `OsProcessContract`.
 
-### 4.4 Contrato `OsSystemContract` (`OsSystem.fdsl`)
+### 4.5 Contrato `OsSystemContract` (`OsSystem.fdsl`)
 
 | Operação | Assinatura | Retorno |
 |---|---|---|
@@ -921,7 +1046,7 @@ program (ExemploOsStdLib) {
       println("==================================================")
 
       # Chamada da operacao canônica
-      mut as data: resultado = OsStdLib::osGetEnv("PATH")
+      mut as data: resultado = OsStdLib::hwCpuInfo()
       println("Resultado obtido: " + resultado)
 
       println("Demonstracao concluida com sucesso.")

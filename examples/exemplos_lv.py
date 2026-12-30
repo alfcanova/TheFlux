@@ -49,9 +49,15 @@ def main() -> int:
     env = dict(os.environ, FLUX_CI="1", PYTHONIOENCODING="utf-8")
     acertos = 0
     erros = 0
+    nao_hab: list[tuple[str, str, str]] = []
 
     for flux_path in flux_files:
         nome = flux_path.name
+        dis = ei.check_disabled(flux_path, "llvm")
+        if dis is not None:
+            nao_hab.append((nome, dis[0], dis[1]))
+            print(f"  {ei.cc.MD_DISABLED} DESAB {nome}: [{dis[0]}] {dis[1]}")
+            continue
         out_base = T_LLVM / flux_path.stem
         exe_path = T_LLVM / f"{flux_path.stem}.exe"
         stdin_input = ei.stdin_para(flux_path)
@@ -100,8 +106,7 @@ def main() -> int:
             erros += 1
             print(f"FALHA  {nome}: TIMEOUT ({args.timeout}s)")
 
-    print(f"\n{acertos} sucesso, {erros} falha(s)")
-    return 0 if erros == 0 else 1
+    return ei.print_summary(acertos, erros, nao_hab)
 
 
 if __name__ == "__main__":

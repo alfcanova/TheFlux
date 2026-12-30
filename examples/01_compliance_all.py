@@ -30,7 +30,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 import difflib
 import hashlib
@@ -56,6 +56,11 @@ RAIZ = SCRIPT_DIR = Path(__file__).resolve().parent
 if (RAIZ / "examples").exists() is False:
     RAIZ = SCRIPT_DIR.parent
 EXAMPLES_DIR = RAIZ / "examples"
+if str(EXAMPLES_DIR) not in sys.path:
+    sys.path.insert(0, str(EXAMPLES_DIR))
+
+import compliance_common as cc
+
 CANON_DIR = EXAMPLES_DIR / "Canon"
 STANDARTS_DIR = EXAMPLES_DIR / "00_Standarts"
 BIN_DIR = RAIZ / "bin"
@@ -63,8 +68,9 @@ LIB_DIR = RAIZ / "lib"
 TMP_BASE = RAIZ / "build" / "intermediates" / "tmp"
 DBS_DIR = RAIZ / "dbs"
 
-MD_GREEN = "✅"
-MD_RED = "❌"
+MD_GREEN = cc.MD_GREEN
+MD_RED = cc.MD_RED
+MD_DISABLED = cc.MD_DISABLED
 PAGE_SIZE = 10
 
 _WASMER_DIR = TMP_BASE / "wasmer_dir"
@@ -169,48 +175,13 @@ def _find_tool(name: str, extra_dirs: list[Path], *, prefer_extra: bool = False)
     return None
 
 
-def _ler_inputs_manual(yaml_path: Path) -> list[str] | None:
-    lines = yaml_path.read_text(encoding="utf-8").splitlines()
-    result: list[str] = []
-    in_inputs = False
-    for ln in lines:
-        s = ln.strip()
-        if not in_inputs:
-            in_inputs = s == "inputs:" or s.startswith("inputs:")
-            continue
-        if s.startswith("- "):
-            item = s[2:].strip()
-            if len(item) >= 2 and item[0] == '"' and item[-1] == '"':
-                item = item[1:-1]
-            result.append(item)
-        elif s and not s.startswith("#"):
-            break
-    return result or None
-
-
 def ler_inputs_yaml(path: Path) -> list[str] | None:
-    yaml_path = path.with_suffix(".yaml")
-    if not yaml_path.exists():
-        return None
-    try:
-        import yaml as _yaml
-    except ImportError:
-        _yaml = None
-    try:
-        if _yaml is not None:
-            data = _yaml.safe_load(yaml_path.read_text(encoding="utf-8"))
-            inputs = data.get("inputs") if isinstance(data, dict) else None
-        else:
-            inputs = _ler_inputs_manual(yaml_path)
-    except Exception:
-        inputs = None
-    if not isinstance(inputs, list):
-        return None
-    return [str(v) for v in inputs]
+    return cc.extract_inputs_from_meta(cc.load_example_meta(path))
 
 
-def stdin_para(path: Path) -> str:
-    inputs = ler_inputs_yaml(path)
+def stdin_para(path: Path, meta: dict[str, object] | None = None) -> str:
+    m = meta if meta is not None else cc.load_example_meta(path)
+    inputs = cc.extract_inputs_from_meta(m)
     if inputs is not None:
         return "\n".join(inputs) + "\n"
     return STDIN_MAP.get(path.name, "")
@@ -472,36 +443,51 @@ class FailureDetail:
 
 @dataclass
 class ItemResult:
-    """Resultado completo dos 10 sub-checks de um arquivo `.flux`."""
+    """Resultado completo dos 10 sub-checks de um arquivo `.flux` (PASS/FAIL/DISABLED)."""
 
     item: ItemSpec
-    sub_status: dict[str, bool]
+    sub_status: dict[str, str]
     failures: list[FailureDetail]
     elapsed_s: float
+    disabled_reasons: dict[str, tuple[str, str]] = field(default_factory=dict)
 
-    def pair_status(self, k1: str, k2: str) -> tuple[bool, bool]:
-        return (self.sub_status.get(k1, False), self.sub_status.get(k2, False))
+    def sub_state(self, sk: str) -> str:
+        return cc.normalize_state(self.sub_status.get(sk, cc.ST_FAIL))
+
+    def pair_status(self, k1: str, k2: str) -> tuple[str, str]:
+        return (self.sub_state(k1), self.sub_state(k2))
+
+    def col_state(self, col: str) -> str:
+        if col == "in":
+            return self.sub_state("in")
+        if col == "vm+vmr":
+            return cc.agg_states((self.sub_state("vm"), self.sub_state("vmr")))
+        if col == "llvm":
+            return self.sub_state("llvm")
+        if col == "wat/was 1.0":
+            return cc.agg_states((self.sub_state("eq_1.0"), self.sub_state("run_1.0")))
+        if col == "wat/was 2.0":
+            return cc.agg_states((self.sub_state("eq_2.0"), self.sub_state("run_2.0")))
+        if col == "wat/was 3.0":
+            return cc.agg_states((self.sub_state("eq_3.0"), self.sub_state("run_3.0")))
+        if col == "result":
+            return self.result_state
+        return cc.ST_FAIL
 
     def col_ok(self, col: str) -> bool:
-        if col == "in":
-            return self.sub_status.get("in", False)
-        if col == "vm+vmr":
-            return self.sub_status.get("vm", False) and self.sub_status.get("vmr", False)
-        if col == "llvm":
-            return self.sub_status.get("llvm", False)
-        if col == "wat/was 1.0":
-            return self.sub_status.get("eq_1.0", False) and self.sub_status.get("run_1.0", False)
-        if col == "wat/was 2.0":
-            return self.sub_status.get("eq_2.0", False) and self.sub_status.get("run_2.0", False)
-        if col == "wat/was 3.0":
-            return self.sub_status.get("eq_3.0", False) and self.sub_status.get("run_3.0", False)
-        if col == "result":
-            return self.all_ok
-        return False
+        return self.col_state(col) == cc.ST_PASS
+
+    @property
+    def result_state(self) -> str:
+        return cc.agg_states(self.sub_state(k) for k in SUB_CHECKS)
+
+    @property
+    def has_failures(self) -> bool:
+        return any(self.sub_state(k) == cc.ST_FAIL for k in SUB_CHECKS)
 
     @property
     def all_ok(self) -> bool:
-        return all(self.sub_status.get(k, False) for k in SUB_CHECKS)
+        return not self.has_failures
 
 
 SUITES: dict[str, SuiteSpec] = {
@@ -596,9 +582,9 @@ def _fmt_rel_display(path: Path) -> str:
 def parse_suite_md_baseline(
     md_path: Path,
     display_cols: tuple[str, ...],
-) -> dict[tuple[str, str], dict[str, bool]]:
-    """Extrai resultado por (suite_key, arquivo.flux) de um relatorio *00.md."""
-    parsed: dict[tuple[str, str], dict[str, bool]] = {}
+) -> dict[tuple[str, str], dict[str, str]]:
+    """Extrai resultado tri-estado (`PASS`/`FAIL`/`DISABLED`) por (suite_key, arquivo.flux) de um *00.md."""
+    parsed: dict[tuple[str, str], dict[str, str]] = {}
     if not md_path.is_file():
         return parsed
     try:
@@ -630,23 +616,31 @@ def parse_suite_md_baseline(
             cols_for_row = legacy_wasmer_cols
         else:
             continue
-        row_map: dict[str, bool] = {}
+        row_map: dict[str, str] = {}
         for col, cell in zip(cols_for_row, cells):
-            icons = [ch for ch in cell if ch in (MD_GREEN, MD_RED)]
-            row_map[col] = bool(icons) and all(ch == MD_GREEN for ch in icons)
+            st = cc.cell_to_state(cell)
+            if st is not None:
+                row_map[col] = st
         parsed[(cur_suite, fname)] = row_map
     return parsed
+
+
+def _res_col_state(res: object, col: str) -> str:
+    fn = getattr(res, "col_state", None)
+    if callable(fn):
+        return cc.normalize_state(fn(col))
+    return cc.ST_PASS if res.col_ok(col) else cc.ST_FAIL
 
 
 def append_suite_regression_md(
     lines: list[str],
     results: list,
-    baseline: dict[tuple[str, str], dict[str, bool]],
+    baseline: dict[tuple[str, str], dict[str, str]],
     base_md: Path,
     out_md: Path,
     display_cols: tuple[str, ...],
 ) -> tuple[int, int]:
-    """Anexa secao de comparacao de regressao entre `out_md` (01) e `base_md` (00)."""
+    """Anexa secao de comparacao de regressao tri-estado entre `out_md` (01) e `base_md` (00)."""
     lines.append("## 📊 Relatório de Regressão vs Baseline Fixa")
     lines.append("")
     lines.append(f"- **Baseline de referência (fixa):** `{_fmt_rel_display(base_md)}`")
@@ -667,41 +661,61 @@ def append_suite_regression_md(
 
     lines.append("| Métrica | Baseline 00 | Atual 01 | Delta |")
     lines.append("| :--- | ---: | ---: | ---: |")
-    n_base = len(baseline)
-    n_cur = len(results)
     for col in display_cols:
-        if any(col not in baseline[k] for k in baseline):
-            base_ok = sum(1 for v in baseline.values() if v.get(col, False))
-            base_tot = sum(1 for v in baseline.values() if col in v)
-            cur_ok = sum(1 for r in results if r.col_ok(col))
-            if base_tot == 0:
-                lines.append(f"| `{col}` | N/A | {cur_ok}/{n_cur} | — |")
-                continue
-            delta = cur_ok - base_ok
-            d_str = f"+{delta}" if delta > 0 else ("=" if delta == 0 else str(delta))
-            lines.append(f"| `{col}` | {base_ok}/{base_tot} | {cur_ok}/{n_cur} | {d_str} |")
-        else:
-            base_ok = sum(1 for v in baseline.values() if v.get(col, False))
-            cur_ok = sum(1 for r in results if r.col_ok(col))
-            delta = cur_ok - base_ok
-            d_str = f"+{delta}" if delta > 0 else ("=" if delta == 0 else str(delta))
-            lines.append(f"| `{col}` | {base_ok}/{n_base} | {cur_ok}/{n_cur} | {d_str} |")
+        base_vals = [cc.normalize_state(v[col]) for v in baseline.values() if col in v]
+        if not base_vals:
+            c_ok, _c_fail, c_dis, _c_hab, c_tot = cc.count_states(_res_col_state(r, col) for r in results)
+            c_green = c_ok + c_dis
+            cur_s = f"{c_green}/{c_tot}" + (f" ({c_dis} {MD_DISABLED})" if c_dis else "")
+            lines.append(f"| `{col}` | N/A | {cur_s} | — |")
+            continue
+        b_ok, b_fail, b_dis, _b_hab, b_tot = cc.count_states(base_vals)
+        c_ok, c_fail, c_dis, _c_hab, c_tot = cc.count_states(_res_col_state(r, col) for r in results)
+        b_green = b_ok + b_dis
+        c_green = c_ok + c_dis
+        base_s = f"{b_green}/{b_tot}" + (f" ({b_dis} {MD_DISABLED})" if b_dis else "")
+        cur_s = f"{c_green}/{c_tot}" + (f" ({c_dis} {MD_DISABLED})" if c_dis else "")
+        delta_ok = c_green - b_green
+        d_str = f"+{delta_ok}" if delta_ok > 0 else ("=" if delta_ok == 0 else str(delta_ok))
+        if b_fail != c_fail and c_dis != b_dis:
+            df = c_fail - b_fail
+            df_str = f"+{df}" if df > 0 else str(df)
+            d_str = f"{d_str} (falhas: {df_str})"
+        lines.append(f"| `{col}` | {base_s} | {cur_s} | {d_str} |")
     lines.append("")
 
     reg_items: list[str] = []
     imp_items: list[str] = []
+    scope_items: list[str] = []
     for key in sorted(common_keys):
         sk, fname = key
         r = cur_by_key[key]
         b = baseline[key]
-        reg_cols = [c for c in display_cols if c in b and b[c] and not r.col_ok(c)]
-        imp_cols = [c for c in display_cols if c in b and not b[c] and r.col_ok(c)]
+        reg_cols: list[str] = []
+        imp_cols: list[str] = []
+        scope_cols: list[str] = []
+        for c in display_cols:
+            if c not in b:
+                continue
+            prev_st = cc.normalize_state(b[c])
+            curr_st = _res_col_state(r, c)
+            tr = cc.classify_transition(prev_st, curr_st)
+            if tr == "REGRESSION":
+                reg_cols.append(f"{c} (✅→❌)")
+            elif tr == "REGRESSION_NEW_ENABLE":
+                reg_cols.append(f"{c} ({MD_DISABLED}→❌)")
+            elif tr == "IMPROVEMENT":
+                imp_cols.append(c)
+            elif tr in ("SCOPE_DISABLED", "SCOPE_DISABLED_FROM_FAIL", "SCOPE_ENABLED"):
+                scope_cols.append(f"{c} ({cc.state_icon(prev_st)}→{cc.state_icon(curr_st)})")
         if reg_cols:
             reg_items.append(f"**[{sk.upper()}] `{fname}`**: regrediu em `{', '.join(reg_cols)}`")
         if imp_cols:
             imp_items.append(f"**[{sk.upper()}] `{fname}`**: melhorou em `{', '.join(imp_cols)}`")
+        if scope_cols:
+            scope_items.append(f"**[{sk.upper()}] `{fname}`**: {', '.join(scope_cols)}")
 
-    lines.append(f"### ❌ Regressões Detectadas (✅ → ❌): {len(reg_items)}")
+    lines.append(f"### ❌ Regressões Detectadas (✅/{MD_DISABLED} → ❌): {len(reg_items)}")
     lines.append("")
     if reg_items:
         lines.extend([f"- {it}" for it in reg_items])
@@ -716,6 +730,12 @@ def append_suite_regression_md(
     else:
         lines.append("Nenhuma melhoria pontual em relação à baseline.")
     lines.append("")
+
+    if scope_items:
+        lines.append(f"### {MD_DISABLED} Mudanças de Habilitação / Escopo vs Baseline: {len(scope_items)}")
+        lines.append("")
+        lines.extend([f"- {it}" for it in scope_items])
+        lines.append("")
 
     if added_keys or removed_keys:
         lines.append("### 📂 Diferenças de Conjunto de Arquivos vs Baseline")
@@ -926,8 +946,12 @@ def _compare_stdout(
     ref_raw: str | None,
     ref_norm: str | None,
     failures: list[FailureDetail],
+    *,
+    in_disabled: bool = False,
 ) -> bool:
     if ref_norm is None or ref_raw is None:
+        if in_disabled:
+            return True
         failures.append(FailureDetail(item_name, sub_col, "NO_IN_REF", None, out_raw))
         return False
     out_norm = bc.normalizar_saida(out_raw.rstrip())
@@ -942,22 +966,32 @@ def _eval_static_error_all(
     item: ItemSpec,
     expected_code: str,
     stdin_text: str,
+    meta: dict[str, object],
     work_dir: Path,
     timeout: int,
-) -> tuple[dict[str, bool], list[FailureDetail]]:
+) -> tuple[dict[str, str], dict[str, tuple[str, str]], list[FailureDetail]]:
     """Valida testes negativos estáticos `#L EXPECT_ERROR:` nos 10 sub-checks."""
     work_dir.mkdir(parents=True, exist_ok=True)
-    sub_status: dict[str, bool] = {}
+    sub_status: dict[str, str] = {}
+    disabled_reasons: dict[str, tuple[str, str]] = {}
     failures: list[FailureDetail] = []
     exp_msg = f"esperava [{expected_code}]"
 
-    def _check_cmd(sub_key: str, cmd: list[str]) -> bool:
+    def _disabled(sk: str) -> tuple[str, str] | None:
+        return cc.check_target_disabled(meta, sk, extra_bin_dirs=(bc.BIN_DIR,))
+
+    def _check_cmd(sub_key: str, cmd: list[str]) -> str:
+        dis = _disabled(sub_key)
+        if dis is not None:
+            sub_status[sub_key] = cc.ST_DISABLED
+            disabled_reasons[sub_key] = dis
+            return cc.ST_DISABLED
         r = bc._run(cmd, timeout=timeout, input_text=stdin_text, cwd=bc.RAIZ)
         ok, detail = _match_expected_error(r, expected_code)
-        sub_status[sub_key] = ok
+        sub_status[sub_key] = cc.ST_PASS if ok else cc.ST_FAIL
         if not ok:
             failures.append(FailureDetail(item.name, sub_key, "ERR_MISMATCH", exp_msg, detail))
-        return ok
+        return sub_status[sub_key]
 
     _check_cmd("in", [fluxc, "--target", "in", str(item.path)])
     _check_cmd("vm", [fluxc, "--no-run", "--target", "vm", "-o", str(work_dir / "e_vm"), str(item.path)])
@@ -966,39 +1000,45 @@ def _eval_static_error_all(
 
     for ver in WAS_VERSIONS:
         vtag = ver.replace(".", "_")
-        r_wat = bc._run(
-            [fluxc, "--no-run", "--target", f"wat-{ver}", "-o", str(work_dir / f"e_wat_{vtag}"), str(item.path)],
-            timeout=timeout,
-            input_text=stdin_text,
-            cwd=bc.RAIZ,
-        )
-        r_was = bc._run(
-            [fluxc, "--no-run", "--target", f"was-{ver}", "-o", str(work_dir / f"e_was_{vtag}"), str(item.path)],
-            timeout=timeout,
-            input_text=stdin_text,
-            cwd=bc.RAIZ,
-        )
-        ok_wat, det_wat = _match_expected_error(r_wat, expected_code)
-        ok_was, det_was = _match_expected_error(r_was, expected_code)
-        ok_eq = ok_wat and ok_was
-        sub_status[f"eq_{ver}"] = ok_eq
-        if not ok_eq:
-            failures.append(
-                FailureDetail(
-                    item.name,
-                    f"eq_{ver}",
-                    "ERR_MISMATCH",
-                    exp_msg,
-                    f"wat-{ver}={'OK' if ok_wat else det_wat} ; was-{ver}={'OK' if ok_was else det_was}",
-                )
+        eq_key = f"eq_{ver}"
+        dis_eq = _disabled(eq_key)
+        if dis_eq is not None:
+            sub_status[eq_key] = cc.ST_DISABLED
+            disabled_reasons[eq_key] = dis_eq
+        else:
+            r_wat = bc._run(
+                [fluxc, "--no-run", "--target", f"wat-{ver}", "-o", str(work_dir / f"e_wat_{vtag}"), str(item.path)],
+                timeout=timeout,
+                input_text=stdin_text,
+                cwd=bc.RAIZ,
             )
+            r_was = bc._run(
+                [fluxc, "--no-run", "--target", f"was-{ver}", "-o", str(work_dir / f"e_was_{vtag}"), str(item.path)],
+                timeout=timeout,
+                input_text=stdin_text,
+                cwd=bc.RAIZ,
+            )
+            ok_wat, det_wat = _match_expected_error(r_wat, expected_code)
+            ok_was, det_was = _match_expected_error(r_was, expected_code)
+            ok_eq = ok_wat and ok_was
+            sub_status[eq_key] = cc.ST_PASS if ok_eq else cc.ST_FAIL
+            if not ok_eq:
+                failures.append(
+                    FailureDetail(
+                        item.name,
+                        eq_key,
+                        "ERR_MISMATCH",
+                        exp_msg,
+                        f"wat-{ver}={'OK' if ok_wat else det_wat} ; was-{ver}={'OK' if ok_was else det_was}",
+                    )
+                )
 
         _check_cmd(
             f"run_{ver}",
             [fluxc, "--run", "--target", f"was-{ver}", "-o", str(work_dir / f"e_run_{vtag}"), str(item.path)],
         )
 
-    return sub_status, failures
+    return sub_status, disabled_reasons, failures
 
 
 def _eval_positive_all(
@@ -1006,47 +1046,72 @@ def _eval_positive_all(
     fluxwas: str,
     item: ItemSpec,
     stdin_text: str,
+    meta: dict[str, object],
     work_dir: Path,
     timeout: int,
-) -> tuple[dict[str, bool], list[FailureDetail]]:
-    """Executa todos os 10 sub-checks internos e compara saídas contra `in`."""
+) -> tuple[dict[str, str], dict[str, tuple[str, str]], list[FailureDetail]]:
+    """Executa todos os sub-checks habilitados e compara saídas contra `in`."""
     work_dir.mkdir(parents=True, exist_ok=True)
-    sub_status: dict[str, bool] = {}
+    sub_status: dict[str, str] = {}
+    disabled_reasons: dict[str, tuple[str, str]] = {}
     failures: list[FailureDetail] = []
     stem = item.path.stem
 
+    def _disabled(sk: str) -> tuple[str, str] | None:
+        return cc.check_target_disabled(meta, sk, extra_bin_dirs=(bc.BIN_DIR,))
+
     # 1. Referência: Interpretador AST (`in`)
-    _reset_stateful_artifacts(item.name)
-    r_in = bc._run([fluxc, "--target", "in", str(item.path)], timeout=timeout, input_text=stdin_text, cwd=bc.RAIZ)
-    ok_in = (r_in.returncode == 0) and (r_in.stdout is not None)
-    ref_raw = r_in.stdout if ok_in else None
-    ref_norm = bc.normalizar_saida(ref_raw.rstrip()) if ok_in and ref_raw is not None else None
-    sub_status["in"] = ok_in
-    if not ok_in:
-        kind_in = "TIMEOUT" if _is_timeout(r_in) else "IN_FAIL"
-        failures.append(
-            FailureDetail(item.name, "in", kind_in, None, _combined_msg(r_in) or f"rc={r_in.returncode}")
-        )
+    dis_in = _disabled("in")
+    in_disabled = dis_in is not None
+    if dis_in is not None:
+        sub_status["in"] = cc.ST_DISABLED
+        disabled_reasons["in"] = dis_in
+        ref_raw = None
+        ref_norm = None
+    else:
+        _reset_stateful_artifacts(item.name)
+        r_in = bc._run([fluxc, "--target", "in", str(item.path)], timeout=timeout, input_text=stdin_text, cwd=bc.RAIZ)
+        ok_in = (r_in.returncode == 0) and (r_in.stdout is not None)
+        ref_raw = r_in.stdout if ok_in else None
+        ref_norm = bc.normalizar_saida(ref_raw.rstrip()) if ok_in and ref_raw is not None else None
+        sub_status["in"] = cc.ST_PASS if ok_in else cc.ST_FAIL
+        if not ok_in:
+            kind_in = "TIMEOUT" if _is_timeout(r_in) else "IN_FAIL"
+            failures.append(
+                FailureDetail(item.name, "in", kind_in, None, _combined_msg(r_in) or f"rc={r_in.returncode}")
+            )
 
     # 2a. Compilação para Bytecode (`vm`) -> 1º ícone de `vm+vmr`
     vm_base = work_dir / f"{stem}_vm"
     fvmbc_path = Path(str(vm_base) + ".fvmbc")
-    r_vm = bc._run(
-        [fluxc, "--no-run", "--target", "vm", "-o", str(vm_base), str(item.path)],
-        timeout=timeout,
-        cwd=bc.RAIZ,
-    )
-    ok_vm = (r_vm.returncode == 0) and fvmbc_path.is_file() and fvmbc_path.stat().st_size > 0
-    sub_status["vm"] = ok_vm
-    if not ok_vm:
-        kind_vm = "TIMEOUT" if _is_timeout(r_vm) else "COMP_VM_FAIL"
-        failures.append(
-            FailureDetail(item.name, "vm", kind_vm, ref_raw, _combined_msg(r_vm) or f"rc={r_vm.returncode}")
+    dis_vm = _disabled("vm")
+    if dis_vm is not None:
+        sub_status["vm"] = cc.ST_DISABLED
+        disabled_reasons["vm"] = dis_vm
+    else:
+        r_vm = bc._run(
+            [fluxc, "--no-run", "--target", "vm", "-o", str(vm_base), str(item.path)],
+            timeout=timeout,
+            cwd=bc.RAIZ,
         )
+        ok_vm = (r_vm.returncode == 0) and fvmbc_path.is_file() and fvmbc_path.stat().st_size > 0
+        sub_status["vm"] = cc.ST_PASS if ok_vm else cc.ST_FAIL
+        if not ok_vm:
+            kind_vm = "TIMEOUT" if _is_timeout(r_vm) else "COMP_VM_FAIL"
+            failures.append(
+                FailureDetail(item.name, "vm", kind_vm, ref_raw, _combined_msg(r_vm) or f"rc={r_vm.returncode}")
+            )
 
     # 2b. Execução na VM (`vmr`) -> 2º ícone de `vm+vmr`
-    if not fvmbc_path.is_file():
-        sub_status["vmr"] = False
+    dis_vmr = _disabled("vmr")
+    if dis_vmr is not None:
+        sub_status["vmr"] = cc.ST_DISABLED
+        disabled_reasons["vmr"] = dis_vmr
+    elif sub_status["vm"] == cc.ST_DISABLED:
+        sub_status["vmr"] = cc.ST_DISABLED
+        disabled_reasons["vmr"] = disabled_reasons["vm"]
+    elif not fvmbc_path.is_file():
+        sub_status["vmr"] = cc.ST_FAIL
         failures.append(FailureDetail(item.name, "vmr", "NO_FVMBC", ref_raw, "artefato .fvmbc não foi gerado na etapa vm"))
     else:
         _reset_stateful_artifacts(item.name)
@@ -1057,52 +1122,59 @@ def _eval_positive_all(
             cwd=bc.RAIZ,
         )
         if _is_timeout(r_vmr):
-            sub_status["vmr"] = False
+            sub_status["vmr"] = cc.ST_FAIL
             failures.append(FailureDetail(item.name, "vmr", "TIMEOUT", ref_raw, "TIMEOUT"))
         elif r_vmr.returncode != 0:
-            sub_status["vmr"] = False
+            sub_status["vmr"] = cc.ST_FAIL
             failures.append(
                 FailureDetail(item.name, "vmr", "EXEC_VMR_FAIL", ref_raw, _combined_msg(r_vmr) or f"rc={r_vmr.returncode}")
             )
         else:
-            sub_status["vmr"] = _compare_stdout(
-                item.name, "vmr", r_vmr.stdout or "", ref_raw, ref_norm, failures
+            ok_vmr = _compare_stdout(
+                item.name, "vmr", r_vmr.stdout or "", ref_raw, ref_norm, failures, in_disabled=in_disabled
             )
+            sub_status["vmr"] = cc.ST_PASS if ok_vmr else cc.ST_FAIL
 
     # 3. Compilação e Execução Nativa (`llvm`)
-    lv_base = work_dir / f"{stem}_lv"
-    exe_path = Path(str(lv_base) + ".exe")
-    r_lvc = bc._run(
-        [fluxc, "--no-run", "--target", "lv", "-o", str(lv_base), str(item.path)],
-        timeout=max(timeout, 60),
-        cwd=bc.RAIZ,
-    )
-    if _is_timeout(r_lvc):
-        sub_status["llvm"] = False
-        failures.append(FailureDetail(item.name, "llvm", "TIMEOUT", ref_raw, "TIMEOUT na compilação LLVM"))
-    elif r_lvc.returncode != 0 or not exe_path.is_file():
-        sub_status["llvm"] = False
-        failures.append(
-            FailureDetail(item.name, "llvm", "COMP_LLVM_FAIL", ref_raw, _combined_msg(r_lvc) or f"rc={r_lvc.returncode}")
-        )
+    dis_lv = _disabled("llvm")
+    if dis_lv is not None:
+        sub_status["llvm"] = cc.ST_DISABLED
+        disabled_reasons["llvm"] = dis_lv
     else:
-        _reset_stateful_artifacts(item.name)
-        r_lvr = bc._run([str(exe_path)], timeout=timeout, input_text=stdin_text, cwd=bc.RAIZ)
-        if r_lvr.returncode != 0 and not r_lvr.stdout and not _is_timeout(r_lvr):
-            time.sleep(0.25)
-            r_lvr = bc._run([str(exe_path)], timeout=timeout, input_text=stdin_text, cwd=bc.RAIZ)
-        if _is_timeout(r_lvr):
-            sub_status["llvm"] = False
-            failures.append(FailureDetail(item.name, "llvm", "TIMEOUT", ref_raw, "TIMEOUT na execução .exe"))
-        elif r_lvr.returncode != 0:
-            sub_status["llvm"] = False
+        lv_base = work_dir / f"{stem}_lv"
+        exe_path = Path(str(lv_base) + ".exe")
+        r_lvc = bc._run(
+            [fluxc, "--no-run", "--target", "lv", "-o", str(lv_base), str(item.path)],
+            timeout=max(timeout, 60),
+            cwd=bc.RAIZ,
+        )
+        if _is_timeout(r_lvc):
+            sub_status["llvm"] = cc.ST_FAIL
+            failures.append(FailureDetail(item.name, "llvm", "TIMEOUT", ref_raw, "TIMEOUT na compilação LLVM"))
+        elif r_lvc.returncode != 0 or not exe_path.is_file():
+            sub_status["llvm"] = cc.ST_FAIL
             failures.append(
-                FailureDetail(item.name, "llvm", "EXEC_LLVM_FAIL", ref_raw, _combined_msg(r_lvr) or f"rc={r_lvr.returncode}")
+                FailureDetail(item.name, "llvm", "COMP_LLVM_FAIL", ref_raw, _combined_msg(r_lvc) or f"rc={r_lvc.returncode}")
             )
         else:
-            sub_status["llvm"] = _compare_stdout(
-                item.name, "llvm", r_lvr.stdout or "", ref_raw, ref_norm, failures
-            )
+            _reset_stateful_artifacts(item.name)
+            r_lvr = bc._run([str(exe_path)], timeout=timeout, input_text=stdin_text, cwd=bc.RAIZ)
+            if r_lvr.returncode != 0 and not r_lvr.stdout and not _is_timeout(r_lvr):
+                time.sleep(0.25)
+                r_lvr = bc._run([str(exe_path)], timeout=timeout, input_text=stdin_text, cwd=bc.RAIZ)
+            if _is_timeout(r_lvr):
+                sub_status["llvm"] = cc.ST_FAIL
+                failures.append(FailureDetail(item.name, "llvm", "TIMEOUT", ref_raw, "TIMEOUT na execução .exe"))
+            elif r_lvr.returncode != 0:
+                sub_status["llvm"] = cc.ST_FAIL
+                failures.append(
+                    FailureDetail(item.name, "llvm", "EXEC_LLVM_FAIL", ref_raw, _combined_msg(r_lvr) or f"rc={r_lvr.returncode}")
+                )
+            else:
+                ok_lv = _compare_stdout(
+                    item.name, "llvm", r_lvr.stdout or "", ref_raw, ref_norm, failures, in_disabled=in_disabled
+                )
+                sub_status["llvm"] = cc.ST_PASS if ok_lv else cc.ST_FAIL
 
     # 4. Pipelines WebAssembly 1.0, 2.0 e 3.0 (`wat/was X.0`: eq_X.0 + run_X.0)
     for ver in WAS_VERSIONS:
@@ -1110,107 +1182,125 @@ def _eval_positive_all(
         eq_key = f"eq_{ver}"
         run_key = f"run_{ver}"
 
+        dis_eq = _disabled(eq_key)
+        dis_run = _disabled(run_key)
+        if dis_eq is not None and dis_run is not None:
+            sub_status[eq_key] = cc.ST_DISABLED
+            sub_status[run_key] = cc.ST_DISABLED
+            disabled_reasons[eq_key] = dis_eq
+            disabled_reasons[run_key] = dis_run
+            continue
+
         wat_base = work_dir / f"{stem}_wat_{vtag}"
         wat_path = Path(str(wat_base) + ".wat")
         was_dir_base = work_dir / f"{stem}_was_dir_{vtag}"
         was_dir_path = Path(str(was_dir_base) + ".wasm")
         was_conv_path = work_dir / f"{stem}_was_conv_{vtag}.wasm"
 
-        # 4a. Tradução independente .flux -> .wat
-        r_wat = bc._run(
-            [fluxc, "--no-run", "--target", f"wat-{ver}", "-o", str(wat_base), str(item.path)],
-            timeout=timeout,
-            cwd=bc.RAIZ,
-        )
-        wat_ok = (r_wat.returncode == 0) and wat_path.is_file() and wat_path.stat().st_size > 0
-
-        # 4b. Tradução independente .flux -> .wasm direto
+        # 4b. Tradução independente .flux -> .wasm direto (necessária para eq e run)
         r_was = bc._run(
             [fluxc, "--no-run", "--target", f"was-{ver}", "-o", str(was_dir_base), str(item.path)],
             timeout=timeout,
             cwd=bc.RAIZ,
         )
         was_dir_ok = (r_was.returncode == 0) and was_dir_path.is_file() and was_dir_path.stat().st_size > 0
-
-        # 4c. Conversão interna .wat -> .wasm via `fluxwas wat2was -s X.0`
         conv_ok = False
-        r_conv = None
-        if wat_ok:
-            r_conv = bc._run(
-                [fluxwas, "wat2was", "-s", ver, str(wat_path), "-o", str(was_conv_path)],
+
+        if dis_eq is not None:
+            sub_status[eq_key] = cc.ST_DISABLED
+            disabled_reasons[eq_key] = dis_eq
+        else:
+            # 4a. Tradução independente .flux -> .wat
+            r_wat = bc._run(
+                [fluxc, "--no-run", "--target", f"wat-{ver}", "-o", str(wat_base), str(item.path)],
                 timeout=timeout,
                 cwd=bc.RAIZ,
             )
-            conv_ok = (r_conv.returncode == 0) and was_conv_path.is_file() and was_conv_path.stat().st_size > 0
+            wat_ok = (r_wat.returncode == 0) and wat_path.is_file() and wat_path.stat().st_size > 0
 
-        # 4d. Avaliação do 1º ícone (`eq_X.0`): todas as 3 etapas + igualdade byte a byte
-        if not wat_ok:
-            sub_status[eq_key] = False
-            k_wat = "TIMEOUT" if _is_timeout(r_wat) else "COMP_WAT_FAIL"
-            failures.append(
-                FailureDetail(item.name, eq_key, k_wat, None, _combined_msg(r_wat) or f"rc={r_wat.returncode}")
-            )
-        elif not conv_ok:
-            sub_status[eq_key] = False
-            k_conv = "TIMEOUT" if (r_conv is not None and _is_timeout(r_conv)) else "WAT2WAS_FAIL"
-            msg_conv = _combined_msg(r_conv) if r_conv is not None else "sem resposta"
-            failures.append(FailureDetail(item.name, eq_key, k_conv, None, msg_conv))
-        elif not was_dir_ok:
-            sub_status[eq_key] = False
-            k_was = "TIMEOUT" if _is_timeout(r_was) else "COMP_WAS_FAIL"
-            failures.append(
-                FailureDetail(item.name, eq_key, k_was, None, _combined_msg(r_was) or f"rc={r_was.returncode}")
-            )
-        else:
-            b_dir = was_dir_path.read_bytes()
-            b_conv = was_conv_path.read_bytes()
-            if b_dir == b_conv:
-                sub_status[eq_key] = True
-            else:
-                sub_status[eq_key] = False
-                diff_kind, diff_desc = diagnose_wasm_binary_diff(b_dir, b_conv)
-                h_dir = hashlib.sha256(b_dir).hexdigest()[:12]
-                h_conv = hashlib.sha256(b_conv).hexdigest()[:12]
-                failures.append(
-                    FailureDetail(
-                        item.name,
-                        eq_key,
-                        diff_kind,
-                        f"sha256 direto={h_dir} ({len(b_dir)}B)",
-                        f"sha256 wat2was={h_conv} ({len(b_conv)}B) — {diff_desc}",
-                    )
+            # 4c. Conversão interna .wat -> .wasm via `fluxwas wat2was -s X.0`
+            r_conv = None
+            if wat_ok:
+                r_conv = bc._run(
+                    [fluxwas, "wat2was", "-s", ver, str(wat_path), "-o", str(was_conv_path)],
+                    timeout=timeout,
+                    cwd=bc.RAIZ,
                 )
+                conv_ok = (r_conv.returncode == 0) and was_conv_path.is_file() and was_conv_path.stat().st_size > 0
+
+            # 4d. Avaliação do 1º ícone (`eq_X.0`): todas as 3 etapas + igualdade byte a byte
+            if not wat_ok:
+                sub_status[eq_key] = cc.ST_FAIL
+                k_wat = "TIMEOUT" if _is_timeout(r_wat) else "COMP_WAT_FAIL"
+                failures.append(
+                    FailureDetail(item.name, eq_key, k_wat, None, _combined_msg(r_wat) or f"rc={r_wat.returncode}")
+                )
+            elif not conv_ok:
+                sub_status[eq_key] = cc.ST_FAIL
+                k_conv = "TIMEOUT" if (r_conv is not None and _is_timeout(r_conv)) else "WAT2WAS_FAIL"
+                msg_conv = _combined_msg(r_conv) if r_conv is not None else "sem resposta"
+                failures.append(FailureDetail(item.name, eq_key, k_conv, None, msg_conv))
+            elif not was_dir_ok:
+                sub_status[eq_key] = cc.ST_FAIL
+                k_was = "TIMEOUT" if _is_timeout(r_was) else "COMP_WAS_FAIL"
+                failures.append(
+                    FailureDetail(item.name, eq_key, k_was, None, _combined_msg(r_was) or f"rc={r_was.returncode}")
+                )
+            else:
+                b_dir = was_dir_path.read_bytes()
+                b_conv = was_conv_path.read_bytes()
+                if b_dir == b_conv:
+                    sub_status[eq_key] = cc.ST_PASS
+                else:
+                    sub_status[eq_key] = cc.ST_FAIL
+                    diff_kind, diff_desc = diagnose_wasm_binary_diff(b_dir, b_conv)
+                    h_dir = hashlib.sha256(b_dir).hexdigest()[:12]
+                    h_conv = hashlib.sha256(b_conv).hexdigest()[:12]
+                    failures.append(
+                        FailureDetail(
+                            item.name,
+                            eq_key,
+                            diff_kind,
+                            f"sha256 direto={h_dir} ({len(b_dir)}B)",
+                            f"sha256 wat2was={h_conv} ({len(b_conv)}B) — {diff_desc}",
+                        )
+                    )
 
         # 4e. Avaliação independente do 2º ícone (`run_X.0`): execução interna do .wasm vs `in`
-        wasm_to_run = was_dir_path if was_dir_ok else (was_conv_path if conv_ok else None)
-        if wasm_to_run is None:
-            sub_status[run_key] = False
-            failures.append(
-                FailureDetail(item.name, run_key, "NO_WASM", ref_raw, f"nenhum binário .wasm {ver} disponível para execução")
-            )
+        if dis_run is not None:
+            sub_status[run_key] = cc.ST_DISABLED
+            disabled_reasons[run_key] = dis_run
         else:
-            _reset_stateful_artifacts(item.name)
-            r_run = bc._run(
-                [fluxwas, "run", "-s", ver, str(wasm_to_run)],
-                timeout=timeout,
-                input_text=stdin_text,
-                cwd=bc.RAIZ,
-            )
-            if _is_timeout(r_run):
-                sub_status[run_key] = False
-                failures.append(FailureDetail(item.name, run_key, "TIMEOUT", ref_raw, "TIMEOUT"))
-            elif r_run.returncode != 0:
-                sub_status[run_key] = False
+            wasm_to_run = was_dir_path if was_dir_ok else (was_conv_path if conv_ok else None)
+            if wasm_to_run is None:
+                sub_status[run_key] = cc.ST_FAIL
                 failures.append(
-                    FailureDetail(item.name, run_key, "EXEC_WAS_FAIL", ref_raw, _combined_msg(r_run) or f"rc={r_run.returncode}")
+                    FailureDetail(item.name, run_key, "NO_WASM", ref_raw, f"nenhum binário .wasm {ver} disponível para execução")
                 )
             else:
-                sub_status[run_key] = _compare_stdout(
-                    item.name, run_key, r_run.stdout or "", ref_raw, ref_norm, failures
+                _reset_stateful_artifacts(item.name)
+                r_run = bc._run(
+                    [fluxwas, "run", "-s", ver, str(wasm_to_run)],
+                    timeout=timeout,
+                    input_text=stdin_text,
+                    cwd=bc.RAIZ,
                 )
+                if _is_timeout(r_run):
+                    sub_status[run_key] = cc.ST_FAIL
+                    failures.append(FailureDetail(item.name, run_key, "TIMEOUT", ref_raw, "TIMEOUT"))
+                elif r_run.returncode != 0:
+                    sub_status[run_key] = cc.ST_FAIL
+                    failures.append(
+                        FailureDetail(item.name, run_key, "EXEC_WAS_FAIL", ref_raw, _combined_msg(r_run) or f"rc={r_run.returncode}")
+                    )
+                else:
+                    ok_run = _compare_stdout(
+                        item.name, run_key, r_run.stdout or "", ref_raw, ref_norm, failures, in_disabled=in_disabled
+                    )
+                    sub_status[run_key] = cc.ST_PASS if ok_run else cc.ST_FAIL
 
     _reset_stateful_artifacts(item.name)
-    return sub_status, failures
+    return sub_status, disabled_reasons, failures
 
 
 def avaliar_item_all(
@@ -1223,20 +1313,21 @@ def avaliar_item_all(
     """Avalia um arquivo `.flux` em diretório isolado com limpeza garantida."""
     t0 = time.monotonic()
     work_dir = run_tmp / f"a_{item.global_idx:05d}"
-    stdin_text = bc.stdin_para(item.path)
+    meta = cc.load_example_meta(item.path)
+    stdin_text = bc.stdin_para(item.path, meta=meta)
     expected_code = bc.obter_erro_esperado(item.path)
 
-    def _run_inner() -> tuple[dict[str, bool], list[FailureDetail]]:
+    def _run_inner() -> tuple[dict[str, str], dict[str, tuple[str, str]], list[FailureDetail]]:
         if expected_code:
-            return _eval_static_error_all(fluxc, item, expected_code, stdin_text, work_dir, timeout)
-        return _eval_positive_all(fluxc, fluxwas, item, stdin_text, work_dir, timeout)
+            return _eval_static_error_all(fluxc, item, expected_code, stdin_text, meta, work_dir, timeout)
+        return _eval_positive_all(fluxc, fluxwas, item, stdin_text, meta, work_dir, timeout)
 
     try:
         if bc._needs_serial(item.name):
             with bc._SHARED_IO_LOCK:
-                sub_status, failures = _run_inner()
+                sub_status, disabled_reasons, failures = _run_inner()
         else:
-            sub_status, failures = _run_inner()
+            sub_status, disabled_reasons, failures = _run_inner()
     finally:
         if work_dir.exists():
             shutil.rmtree(work_dir, ignore_errors=True)
@@ -1244,6 +1335,7 @@ def avaliar_item_all(
     return ItemResult(
         item=item,
         sub_status=sub_status,
+        disabled_reasons=disabled_reasons,
         failures=failures,
         elapsed_s=time.monotonic() - t0,
     )
@@ -1273,28 +1365,28 @@ def _atomic_write_text(path: Path, text: str) -> None:
                 pass
 
 
-def _icon1(ok: bool) -> str:
-    return bc.MD_GREEN if ok else bc.MD_RED
+def _icon1(st: str | bool) -> str:
+    return cc.state_icon(st)
 
 
-def _icon2(ok1: bool, ok2: bool) -> str:
-    return f"{_icon1(ok1)}{_icon1(ok2)}"
+def _icon2(st1: str | bool, st2: str | bool) -> str:
+    return cc.pair_icon(st1, st2)
 
 
 def _md_cell(res: ItemResult, col: str) -> str:
     if col == "in":
-        return f"  {_icon1(res.sub_status.get('in', False))}   "
+        return f"  {_icon1(res.sub_state('in'))}   "
     if col == "vm+vmr":
         return f" {_icon2(*res.pair_status('vm', 'vmr'))} "
     if col == "llvm":
-        return f"  {_icon1(res.sub_status.get('llvm', False))}   "
+        return f"  {_icon1(res.sub_state('llvm'))}   "
     if col == "wat/was 1.0":
         return f"   {_icon2(*res.pair_status('eq_1.0', 'run_1.0'))}    "
     if col == "wat/was 2.0":
         return f"   {_icon2(*res.pair_status('eq_2.0', 'run_2.0'))}    "
     if col == "wat/was 3.0":
         return f"   {_icon2(*res.pair_status('eq_3.0', 'run_3.0'))}    "
-    return f"  {_icon1(res.all_ok)}   "
+    return f"  {_icon1(res.result_state)}   "
 
 
 def _md_header(col_width: int) -> list[str]:
@@ -1308,7 +1400,24 @@ def _md_row(name: str, res: ItemResult, col_width: int) -> str:
     return "| " + " | ".join(cells) + " |"
 
 
-def _append_synthetic_summary_md(lines: list[str], items_res: list[ItemResult], heading: str = "") -> None:
+def _collect_disabled_entries(items_res: list[ItemResult]) -> list[cc.DisabledEntry]:
+    entries: list[cc.DisabledEntry] = []
+    for r in items_res:
+        suite_lbl = r.item.suite_key.upper()
+        for sk in SUB_CHECKS:
+            if r.sub_state(sk) == cc.ST_DISABLED:
+                cat, reason = r.disabled_reasons.get(sk, ("TARGET_UNSUPPORTED", "Alvo desabilitado"))
+                entries.append((suite_lbl, r.item.name, sk, SUB_LABELS.get(sk, sk), cat, reason))
+    return entries
+
+
+def _append_synthetic_summary_md(
+    lines: list[str],
+    items_res: list[ItemResult],
+    heading: str = "",
+    *,
+    show_disabled_section: bool = True,
+) -> None:
     total = len(items_res)
     if total == 0:
         return
@@ -1319,48 +1428,80 @@ def _append_synthetic_summary_md(lines: list[str], items_res: list[ItemResult], 
     num_w = max(3, len(str(total)))
     lines.append("#### Resumo por Coluna da Tabela")
     lines.append("")
-    lines.append("| Coluna | Aprovados | Total | Taxa | Status |")
-    lines.append("| :--- | ---: | ---: | ---: | :---: |")
+    lines.append("| Coluna | Verdes (OK+🟦) | Aprovados | Reprovados | Não Hab. | Total | Taxa | Status |")
+    lines.append("| :--- | ---: | ---: | ---: | ---: | ---: | ---: | :---: |")
     for col in DISPLAY_COLS:
-        ok_cnt = sum(1 for r in items_res if r.col_ok(col))
-        pct = (100.0 * ok_cnt / total) if total else 0.0
-        ic = _icon1(ok_cnt == total)
-        lines.append(f"| `{col}` | {ok_cnt:>{num_w}} | {total:>{num_w}} | {pct:6.2f}% | {ic} |")
+        ok_cnt, fail_cnt, dis_cnt, _hab_cnt, tot_cnt = cc.count_states(r.col_state(col) for r in items_res)
+        green_cnt = ok_cnt + dis_cnt
+        rate_s = cc.format_green_rate(ok_cnt, fail_cnt, dis_cnt)
+        ic = _icon1(cc.summary_col_state(ok_cnt, fail_cnt, dis_cnt))
+        lines.append(
+            f"| `{col}` | {green_cnt:>{num_w}} | {ok_cnt:>{num_w}} | {fail_cnt:>{num_w}} | {dis_cnt:>{num_w}} | "
+            f"{tot_cnt:>{num_w}} | {rate_s} | {ic} |"
+        )
     lines.append("")
 
-    # Distribuição dos pares 2-ícones (✅✅ / ✅❌ / ❌✅ / ❌❌)
     pair_specs = [
         ("vm+vmr", "vm", "vmr"),
         ("wat/was 1.0", "eq_1.0", "run_1.0"),
         ("wat/was 2.0", "eq_2.0", "run_2.0"),
         ("wat/was 3.0", "eq_3.0", "run_3.0"),
     ]
-    lines.append("#### Distribuição das Colunas Duplas (`✅✅` / `✅❌` / `❌✅` / `❌❌`)")
+    base_pairs = (
+        (cc.ST_PASS, cc.ST_PASS),
+        (cc.ST_PASS, cc.ST_FAIL),
+        (cc.ST_FAIL, cc.ST_PASS),
+        (cc.ST_FAIL, cc.ST_FAIL),
+    )
+    dis_pairs = (
+        (cc.ST_PASS, cc.ST_DISABLED),
+        (cc.ST_FAIL, cc.ST_DISABLED),
+        (cc.ST_DISABLED, cc.ST_PASS),
+        (cc.ST_DISABLED, cc.ST_FAIL),
+        (cc.ST_DISABLED, cc.ST_DISABLED),
+    )
+    active_dis_pairs = [
+        dp
+        for dp in dis_pairs
+        if any(r.pair_status(k1, k2) == dp for _, k1, k2 in pair_specs for r in items_res)
+    ]
+    shown_pairs = [*base_pairs, *active_dis_pairs]
+    pair_hdrs = [f"`{cc.pair_icon(a, b)}`" for a, b in shown_pairs]
+    lines.append("#### Distribuição das Colunas Duplas")
     lines.append("")
-    lines.append("| Coluna Dupla | `✅✅` | `✅❌` | `❌✅` | `❌❌` |")
-    lines.append("| :--- | ---: | ---: | ---: | ---: |")
+    lines.append("| Coluna Dupla | " + " | ".join(pair_hdrs) + " |")
+    lines.append("| :--- | " + " | ".join("---:" for _ in shown_pairs) + " |")
     for lbl, k1, k2 in pair_specs:
-        gg = sum(1 for r in items_res if r.pair_status(k1, k2) == (True, True))
-        gr = sum(1 for r in items_res if r.pair_status(k1, k2) == (True, False))
-        rg = sum(1 for r in items_res if r.pair_status(k1, k2) == (False, True))
-        rr = sum(1 for r in items_res if r.pair_status(k1, k2) == (False, False))
-        lines.append(f"| `{lbl}` | {gg} | {gr} | {rg} | {rr} |")
+        counts_row = [str(sum(1 for r in items_res if r.pair_status(k1, k2) == p)) for p in shown_pairs]
+        lines.append(f"| `{lbl}` | " + " | ".join(counts_row) + " |")
     lines.append("")
 
     lines.append("#### Quebra Granular por Sub-Check (10 verificações por arquivo)")
     lines.append("")
     sub_tot_ok = 0
-    sub_tot_all = total * len(SUB_CHECKS)
+    sub_tot_fail = 0
+    sub_tot_dis = 0
     for sk in SUB_CHECKS:
-        ok_cnt = sum(1 for r in items_res if r.sub_status.get(sk, False))
-        sub_tot_ok += ok_cnt
-        pct = (100.0 * ok_cnt / total) if total else 0.0
-        ic = _icon1(ok_cnt == total)
-        lines.append(f"- **{SUB_LABELS[sk]}**: {ic} `{ok_cnt}/{total}` ({pct:.2f}%)")
-    all_ic = _icon1(sub_tot_ok == sub_tot_all)
-    all_pct = (100.0 * sub_tot_ok / sub_tot_all) if sub_tot_all else 0.0
-    lines.append(f"- **TOTAL DE SUB-CHECKS**: {all_ic} `{sub_tot_ok}/{sub_tot_all}` ({all_pct:.2f}%)")
+        ok_c, fail_c, dis_c, _hab_c, tot_c = cc.count_states(r.sub_state(sk) for r in items_res)
+        sub_tot_ok += ok_c
+        sub_tot_fail += fail_c
+        sub_tot_dis += dis_c
+        green_c = ok_c + dis_c
+        rate_s = cc.format_green_rate(ok_c, fail_c, dis_c).strip()
+        ic = _icon1(cc.summary_col_state(ok_c, fail_c, dis_c))
+        dis_note = cc.format_status_notes(fail_c, dis_c, md=True)
+        lines.append(f"- **{SUB_LABELS[sk]}**: {ic} `{green_c}/{tot_c}` ({rate_s}){dis_note}")
+    sub_tot_green = sub_tot_ok + sub_tot_dis
+    sub_tot_all = sub_tot_ok + sub_tot_fail + sub_tot_dis
+    all_ic = _icon1(cc.summary_col_state(sub_tot_ok, sub_tot_fail, sub_tot_dis))
+    all_rate = cc.format_green_rate(sub_tot_ok, sub_tot_fail, sub_tot_dis).strip()
+    all_dis_note = cc.format_status_notes(sub_tot_fail, sub_tot_dis, md=True)
+    lines.append(f"- **TOTAL DE SUB-CHECKS**: {all_ic} `{sub_tot_green}/{sub_tot_all}` ({all_rate}){all_dis_note}")
     lines.append("")
+
+    dis_entries = _collect_disabled_entries(items_res)
+    if show_disabled_section or dis_entries:
+        cc.append_disabled_section_md(lines, dis_entries)
 
     kind_counts = Counter(fd.kind for r in items_res for fd in r.failures)
     if kind_counts:
@@ -1413,7 +1554,7 @@ def render_markdown(
     fluxwas_path: str,
     started_at: str,
     finished: bool,
-    baseline: dict[tuple[str, str], dict[str, bool]] | None = None,
+    baseline: dict[tuple[str, str], dict[str, str]] | None = None,
     base_md: Path | None = None,
     out_md: Path | None = None,
 ) -> str:
@@ -1431,7 +1572,7 @@ def render_markdown(
         f"> **Status**: {status_lbl} | **Atualizado em**: `{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}` (início `{started_at}`)",
         f"> **Suítes**: {suites_str}",
         f"> **Compilador**: `{fluxc_path}` | **Toolchain Wasm Interna**: `{fluxwas_path}`",
-        "> **Colunas**: `in` (referência AST) | `vm+vmr` (1º bytecode `.fvmbc`, 2º execução VM) | `llvm` (nativo `.exe`) | `wat/was 1.0`, `2.0`, `3.0` (1º `flux->wat` + `fluxwas wat2was` == `flux->was` direto; 2º execução `fluxwas run` == `in`) | `result` (`✅` se 10/10 verdes)",
+        f"> **Colunas**: `in` (referência AST) | `vm+vmr` (1º bytecode `.fvmbc`, 2º execução VM) | `llvm` (nativo `.exe`) | `wat/was 1.0`, `2.0`, `3.0` (1º `flux->wat` + `fluxwas wat2was` == `flux->was` direto; 2º execução `fluxwas run` == `in`) | `result` (`✅` se habilitados verdes, `{MD_DISABLED}` se não habilitado)",
         "",
     ]
 
@@ -1489,12 +1630,12 @@ def render_markdown(
                 lines.append("")
 
         if len(suite_keys) > 1:
-            _append_synthetic_summary_md(lines, suite_res, heading=f"Relatório Sintético — {spec.title}")
+            _append_synthetic_summary_md(lines, suite_res, heading=f"Relatório Sintético — {spec.title}", show_disabled_section=False)
 
     lines.append("## 📈 Relatório Sintético Consolidado")
     lines.append("")
     if all_committed:
-        _append_synthetic_summary_md(lines, all_committed)
+        _append_synthetic_summary_md(lines, all_committed, show_disabled_section=True)
     else:
         lines.append("_Nenhum arquivo concluído ainda._")
         lines.append("")
@@ -1522,10 +1663,8 @@ def _imprimir_cabecalho_suite(spec: SuiteSpec, items: list[ItemSpec]) -> tuple[i
     total = len(items)
     base_w = 67 if not spec.grouped else 77
     name_w = max([base_w] + [len(it.name) for it in items])
-    w_tot = max(3, len(str(total)))
     print(f"\n[*] Suíte {spec.key.upper()}: {spec.title} ({total} arquivo(s))", flush=True)
-    for ln in _md_header(name_w):
-        print(ln, flush=True)
+    w_tot = cc.print_console_table_header(total, name_w, [MD_HEAD[c] for c in DISPLAY_COLS])
     return name_w, w_tot
 
 
@@ -1536,8 +1675,11 @@ def _imprimir_linha_console(
     name_w: int,
     w_tot: int,
 ) -> None:
-    _ = (suite_done, suite_total, w_tot)
-    print(_md_row(res.item.name, res, name_w), flush=True)
+    cells = [_md_cell(res, c) for c in DISPLAY_COLS]
+    print(
+        cc.format_console_progress_row(suite_done, suite_total, w_tot, res.item.name, name_w, cells),
+        flush=True,
+    )
 
 
 def _imprimir_resumo_final_console(
@@ -1554,32 +1696,41 @@ def _imprimir_resumo_final_console(
         print("Nenhum arquivo executado.")
         return
 
-    print("1) Resumo por Coluna:")
+    print("1) Resumo por Coluna (Verdes [Corretos + Não Hab.] / Total):")
     for col in DISPLAY_COLS:
-        ok_cnt = sum(1 for r in results if r.col_ok(col))
-        pct = 100.0 * ok_cnt / total
-        ic = _icon1(ok_cnt == total)
-        print(f"   {col:<13}: {ic} {ok_cnt:>4}/{total:<4} ({pct:6.2f}%)")
+        ok_cnt, fail_cnt, dis_cnt, _hab_cnt, tot_cnt = cc.count_states(r.col_state(col) for r in results)
+        green_cnt = ok_cnt + dis_cnt
+        rate_s = cc.format_green_rate(ok_cnt, fail_cnt, dis_cnt)
+        ic = _icon1(cc.summary_col_state(ok_cnt, fail_cnt, dis_cnt))
+        dis_note = cc.format_status_notes(fail_cnt, dis_cnt)
+        print(f"   {col:<13}: {ic} {green_cnt:>4}/{tot_cnt:<4} ({rate_s}){dis_note}")
 
-    print("\n2) Distribuição das Colunas com 2 Ícones (✅✅ / ✅❌ / ❌✅ / ❌❌):")
+    print("\n2) Distribuição das Colunas com 2 Ícones:")
     for lbl, k1, k2 in (
         ("vm+vmr", "vm", "vmr"),
         ("wat/was 1.0", "eq_1.0", "run_1.0"),
         ("wat/was 2.0", "eq_2.0", "run_2.0"),
         ("wat/was 3.0", "eq_3.0", "run_3.0"),
     ):
-        gg = sum(1 for r in results if r.pair_status(k1, k2) == (True, True))
-        gr = sum(1 for r in results if r.pair_status(k1, k2) == (True, False))
-        rg = sum(1 for r in results if r.pair_status(k1, k2) == (False, True))
-        rr = sum(1 for r in results if r.pair_status(k1, k2) == (False, False))
-        print(f"   {lbl:<13}: ✅✅={gg:<4}  ✅❌={gr:<4}  ❌✅={rg:<4}  ❌❌={rr:<4}")
+        gg = sum(1 for r in results if r.pair_status(k1, k2) == (cc.ST_PASS, cc.ST_PASS))
+        gr = sum(1 for r in results if r.pair_status(k1, k2) == (cc.ST_PASS, cc.ST_FAIL))
+        rg = sum(1 for r in results if r.pair_status(k1, k2) == (cc.ST_FAIL, cc.ST_PASS))
+        rr = sum(1 for r in results if r.pair_status(k1, k2) == (cc.ST_FAIL, cc.ST_FAIL))
+        dis_p = sum(1 for r in results if cc.ST_DISABLED in r.pair_status(k1, k2))
+        dis_note = f"  {MD_DISABLED}={dis_p}" if dis_p else ""
+        print(f"   {lbl:<13}: ✅✅={gg:<4}  ✅❌={gr:<4}  ❌✅={rg:<4}  ❌❌={rr:<4}{dis_note}")
 
     print("\n3) Quebra Granular dos 10 Sub-Checks:")
     for sk in SUB_CHECKS:
-        ok_cnt = sum(1 for r in results if r.sub_status.get(sk, False))
-        pct = 100.0 * ok_cnt / total
-        ic = _icon1(ok_cnt == total)
-        print(f"   {SUB_LABELS[sk]:<46}: {ic} {ok_cnt:>4}/{total:<4} ({pct:6.2f}%)")
+        ok_cnt, fail_cnt, dis_cnt, _hab_cnt, tot_cnt = cc.count_states(r.sub_state(sk) for r in results)
+        green_cnt = ok_cnt + dis_cnt
+        rate_s = cc.format_green_rate(ok_cnt, fail_cnt, dis_cnt)
+        ic = _icon1(cc.summary_col_state(ok_cnt, fail_cnt, dis_cnt))
+        dis_note = cc.format_status_notes(fail_cnt, dis_cnt)
+        print(f"   {SUB_LABELS[sk]:<46}: {ic} {green_cnt:>4}/{tot_cnt:<4} ({rate_s}){dis_note}")
+
+    dis_entries = _collect_disabled_entries(results)
+    cc.print_disabled_section_console(dis_entries)
 
     kind_counts = Counter(fd.kind for r in results for fd in r.failures)
     if kind_counts:

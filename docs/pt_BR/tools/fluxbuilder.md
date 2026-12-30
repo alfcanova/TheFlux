@@ -1,45 +1,36 @@
-# 🛠️ `fluxbuilder` — fluxbuilder — Utilitário de Scaffolding, Integração e Diagnóstico de Projetos
+# 🛠️ `fluxbuilder` — fluxbuilder — Utilitário de Scaffolding, Hardware Probe, Sonda Poliglota e Diagnóstico
 
 > **Binário Canônico**: `bin/fluxbuilder.exe (Windows) / bin/fluxbuilder (Linux)`  
 > **Código-Fonte**: [`src/tools/fluxbuilder/fluxbuilder.flux`](file:///D:/Projetos/TheFlux/src/tools/fluxbuilder/fluxbuilder.flux)  
-> **Versão Oficial**: `v1.0.0`  
-> **Status**: ✅ Homologado no ecossistema TheFlux v1.0.0
+> **Versão Oficial**: `v1.2.0`  
+> **Status**: ✅ Homologado no ecossistema TheFlux v1.2.0
 
 ---
 
 ## 1. Visão Geral e Funcionalidades
 
-O **`fluxbuilder`** é o utilitário nativo de gerenciamento do ciclo inicial de desenvolvimento de projetos TheFlux. Oferece tanto um assistente interativo em terminal (*Wizard*) guiado por prompts amigáveis quanto suporte completo a modo não-interativo via flags de linha de comando para automação em pipelines de CI/CD.
+O **`fluxbuilder`** é o utilitário nativo de gerenciamento do ciclo inicial de projetos TheFlux. Oferece um assistente interativo (*Wizard*), modo não-interativo para CI/CD, **Reparo Idempotente** (`--repair`), **Diagnóstico de Ambiente** (`--doctor`), **Inventário Nativo de Hardware** (`-H` / `--hw`) integrado à `OsHardware` e **Sonda de Toolchains Poliglotas** (`--polyglot-probe`).
 
-Além de inicializar novos projetos com estrutura de diretórios padronizada e manifestos declarativos (`flux.toml`), o `fluxbuilder` implementa os modos exclusivos de **Reparo Idempotente** (`--repair`) e **Diagnóstico de Ambiente** (`--doctor`), garantindo que o compilador `fluxc`, o toolchain C/LLVM `clang` e o ecossistema Git estejam configurados corretamente.
+Ao inicializar ou reparar projetos, o `fluxbuilder` detecta automaticamente a CPU/ISA do host para recomendar perfis de otimização (`--opt-profile portable|native`), verifica o runtime Rust (`lib/libfluxrt.a` e `lib/fluxrt.lib`) e valida os compiladores externos instalados no sistema (C, C++, Rust, Zig, Go, CUDA, Python, Pascal, Fortran e ASM/NASM).
 
 ---
 
-## 2. Modos de Operação
+## 2. Modos de Operação e Arquitetura
 
 ### 2.1 Assistente Interativo (Modo Wizard)
-Quando executado sem argumentos adicionais (`fluxbuilder` ou `fluxbuilder <NomeDoProjeto>`), o utilitário inicia uma sessão interativa no terminal:
-- Pergunta o nome sanitizado do projeto (transformado automaticamente em *kebab-case* para pastas e identificador válido para o manifesto).
-- Solicita versão semântica (com padrão `1.0.0`).
-- Solicita autor e e-mail (validando rigorosamente a presença do caractere `@`).
-- Permite selecionar o banco de dados inicial: `PostgreSQL`, `SQLite`, `MySQL` ou `None`.
-- Permite selecionar o modo de linkagem do binário final: `Static` (executável autocontido) ou `Dynamic` (dependências dinâmicas compartilhadas).
-- Solicita lista inicial de pacotes/dependências.
-- Oferece escolha de licença: `MIT`, `Apache-2.0`, `GPLv3` ou `Proprietary`.
-- Pergunta se deseja inicializar o repositório Git local (`git init`).
+Executado sem opções (`fluxbuilder` ou `fluxbuilder <NomeDoProjeto>`), o utilitário coleta interativamente:
+- Nome sanitizado do projeto, versão inicial (padrão `1.0.0`), autor e e-mail (validado com `@`).
+- Banco de dados (`PostgreSQL`, `SQLite`, `MySQL` ou `None`) e modo de linkagem (`Static` ou `Dynamic`).
+- Dependências iniciais, licença (`MIT`, `Apache-2.0`, `GPLv3`, `Proprietary`), repositório Git (`--git`) e perfil de otimização de CPU (`portable` ou `native`).
 
-### 2.2 Modo Não-Interativo (CI/CD e Automação)
-Ativado pelas flags `-n` (`--non-interactive`) e/ou `-y` (`--yes`), permite provisionar projetos instantaneamente sem intervenção humana, consumindo os parâmetros passados diretamente na linha de comando.
+### 2.2 Modo Não-Interativo (`-n` / `-y`), Reparo (`--repair`) e Doctor (`--doctor`)
+- `-n` / `--non-interactive` e `-y` / `--yes`: provisionamento determinístico sem prompts.
+- `-r` / `--repair [dir]`: restaura estrutura mínima (`project_config.yaml`, `src/`, `tests/`, `docs/`) sem sobrescrever código existente.
+- `-c` / `--doctor`: valida `fluxc`, `clang`, `git`, runtime Rust (`fluxrt`) e ferramentas auxiliares.
 
-### 2.3 Modo Reparo Idempotente (`--repair` / `-r`)
-Inspeciona um projeto existente (ou diretório alvo) e restaura arquivos estruturais ausentes (`flux.toml`, diretórios `src/`, `tests/`, `docs/`, `.gitignore`, `README.md`) **sem sobrescrever ou corromper qualquer código-fonte existente**.
-
-### 2.4 Modo Diagnóstico do Sistema (`--doctor` / `-c`)
-Realiza uma bateria de checagens de sanidade no ambiente:
-1. Verifica se o compilador `fluxc` está acessível no PATH ou em `bin/fluxc.exe`.
-2. Valida versão e execução do `clang` (compilador C de suporte e linker AOT).
-3. Valida a presença e funcionamento do `git`.
-4. Emite relatório com marcadores `[OK]`, `[AVISO]` e `[ERRO]`.
+### 2.3 Inventário de Hardware (`-H` / `--hw`) e Sonda Poliglota (`--polyglot-probe`)
+- **`-H` / `--hw`**: exibe inventário completo obtido via `OsStdLib::hw*` (SO, CPU, ISA SIMD/AVX/NEON/RVV, RAM, discos, dispositivos USB, rede e GPUs/VRAM).
+- **`--polyglot-probe`**: testa todas as toolchains nativas suportadas pelo compilador poliglota (`C`, `C++`, `Rust`, `Zig`, `Fortran`, `Pascal`, `NASM/ASM`, `Go`, `CUDA`, `Python`) exibindo versão detectada ou estado `[AUSENTE]` (`POLY001`).
 
 ---
 
@@ -48,19 +39,22 @@ Realiza uma bateria de checagens de sanidade no ambiente:
 | Flag Curta | Flag Longa | Argumento | Padrão | Descrição |
 |---|---|---|---|---|
 | `-r` | `--repair` | `[diretório]` | `.` | Executa o Modo Reparo idempotente no diretório alvo |
-| `-c` | `--doctor` | *nenhum* | — | Executa o diagnóstico completo do ambiente |
-| `-n` | `--non-interactive` | *nenhum* | `false` | Desativa perguntas interativas, usando valores passados |
-| `-y` | `--yes` | *nenhum* | `false` | Assume respostas afirmativas/padrão para todas as opções |
-| — | `--name` | `<nome>` | `app` | Nome do projeto (sanitizado e slugificado) |
-| — | `--ver` | `<versao>` | `1.0.0` | Versão semântica inicial do projeto |
-| — | `--author` | `<autor>` | `Developer` | Nome do autor ou organização mantenedora |
-| — | `--email` | `<email>` | `dev@local` | E-mail de contato do autor (exige `@`) |
-| — | `--db` | `<engine>` | `None` | Motor de banco de dados (`PostgreSQL`, `SQLite`, `MySQL`, `None`) |
-| — | `--link` | `<modo>` | `Static` | Tipo de linkagem binária (`Static` ou `Dynamic`) |
-| — | `--pkgs` | `<pacotes>` | `""` | Lista de pacotes e dependências separadas por vírgula |
-| — | `--license` | `<licenca>` | `MIT` | Modelo de licença (`MIT`, `Apache-2.0`, `GPLv3`, `Proprietary`) |
-| — | `--git` | `<true\|false>` | `true` | Determina se o repositório Git local deve ser inicializado |
-| `-h` | `--help` | *nenhum* | — | Exibe o manual de ajuda e sintaxe |
+| `-c` | `--doctor` | *nenhum* | — | Executa diagnóstico do ambiente (compilador, LLVM/Clang, Git, runtime) |
+| `-H` | `--hw` | *nenhum* | — | Exibe inventário completo de SO, CPU, ISA, RAM, Discos e Periféricos |
+| — | `--polyglot-probe` | *nenhum* | — | Sonda toolchains nativas poliglotas disponíveis no sistema |
+| `-n` | `--non-interactive` | *nenhum* | `false` | Desativa perguntas interativas usando parâmetros passados |
+| `-y` | `--yes` | *nenhum* | `false` | Assume respostas padrão para todas as perguntas |
+| — | `--name` | `<nome>` | `meu_app` | Nome do projeto (sanitizado e slugificado) |
+| — | `--ver` | `<versao>` | `1.0.0` | Versão inicial do projeto |
+| — | `--author` | `<autor>` | `TheFlux Developer` | Nome do autor / desenvolvedor |
+| — | `--email` | `<email>` | `developer@theflux.org` | E-mail de contato (exige `@`) |
+| — | `--db` | `<engine>` | `PostgreSQL` | Banco de dados (`PostgreSQL`, `SQLite`, `MySQL`, `None`) |
+| — | `--link` | `<modo>` | `Static` | Modo de linkagem (`Static` ou `Dynamic`) |
+| — | `--pkgs` | `<pacotes>` | `IoStdLib, MathStdLib` | Pacotes iniciais separados por vírgula |
+| — | `--license` | `<licenca>` | `MIT` | Licença (`MIT`, `Apache-2.0`, `GPLv3`, `Proprietary`) |
+| — | `--opt-profile` | `<modo>` | `portable` | Perfil de otimização (`portable` para distribuição ou `native` local) |
+| — | `--git` | `<true\|false>` | `true` | Inicializar repositório Git local |
+| `-h` | `--help` | *nenhum* | — | Exibe este manual de ajuda |
 | `-v` | `--version` | *nenhum* | — | Exibe a versão oficial do utilitário |
 
 ---
@@ -70,35 +64,21 @@ Realiza uma bateria de checagens de sanidade no ambiente:
 ### 4.1 Códigos de Término (Exit Codes)
 | Código de Saída | Significado | Condição |
 |:---:|---|---|
-| `0` | **Sucesso** | Projeto criado, reparado ou diagnosticado com sucesso |
-| `1` | **Erro de Validação ou Ambiente** | E-mail inválido, diretório inacessível ou falha crítica no doctor |
+| `0` | **Sucesso** | Projeto criado/reparado ou sonda executada com sucesso |
+| `1` / `2` | **Erro de Validação ou Ambiente** | E-mail inválido no modo não-interativo (`2`) ou falha de ambiente no doctor (`1`) |
 
-### 4.2 Artefatos Gerados no Sistema de Arquivos
-- `flux.toml`: Manifesto de configuração contendo metadados de compilação, pacotes, linkagem e banco de dados.
-- `src/main.flux`: Arquivo principal com ponto de entrada `program (...)` funcional.
-- `tests/`: Diretório preparado para testes unitários e de integração.
-- `docs/`: Diretório de documentação do projeto.
-- `.gitignore`: Configuração oficial TheFlux para ignorar binários `bin/`, arquivos temporários `.ll`, `.o` e builds.
-- `README.md`: Documentação inicial do projeto com instruções de compilação.
-- `LICENSE`: Arquivo de licença contendo os termos legais escolhidos.
+### 4.2 Artefatos Gerados
+- `project_config.yaml` / manifestos do projeto, `src/main.flux`, `tests/`, `docs/`, `.gitignore`, `README.md`, `LICENSE`.
 
 ---
 
-## 5. Exemplos Canônicos de Uso e Fluxos de Trabalho
+## 5. Exemplos Canônicos de Uso
 
 ```powershell
-# 1. Iniciar assistente interativo na pasta atual
 fluxbuilder
-
-# 2. Criar novo projeto em subpasta
 fluxbuilder MeuServicoWeb
-
-# 3. Criação automatizada não-interativa em pipeline de CI
-fluxbuilder -n --name api_gateway --ver 1.0.0 --author "Dev Team" --email dev@empresa.com --db PostgreSQL
-
-# 4. Reparar estrutura sem sobrescrever código
+fluxbuilder --polyglot-probe
+fluxbuilder --hw
+fluxbuilder -n --name api_gateway --email dev@empresa.com --db PostgreSQL --opt-profile native
 fluxbuilder --repair .
-
-# 5. Executar diagnóstico do ambiente
-fluxbuilder --doctor
 ```

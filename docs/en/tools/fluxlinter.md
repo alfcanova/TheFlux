@@ -2,35 +2,29 @@
 
 > **Canonical Binary**: `bin/fluxlinter.exe (Windows) / bin/fluxlinter (Linux)`  
 > **Source Code**: [`src/tools/fluxlinter/fluxlinter.flux`](file:///D:/Projetos/TheFlux/src/tools/fluxlinter/fluxlinter.flux)  
-> **Official Version**: `v1.0.0`  
-> **Status**: ✅ Certified across TheFlux v1.0.0 ecosystem
+> **Official Version**: `v1.2.0`  
+> **Status**: ✅ Certified across TheFlux v1.2.0 ecosystem
 
 ---
 
 ## 1. Overview and Capabilities
 
-**`fluxlinter`** is the official canonical linter and static analysis engine for TheFlux. Heavily inspired by the architecture and developer experience of Clippy in the Rust ecosystem (`rustc`), it conducts deep AST and token-stream inspections to catch latent bugs, suspicious logic, code smells, and stylistic deviations prior to compilation.
-
-The tool categorizes lints across 4 formal severity categories and provides automated **Autofix** (`--fix`) capabilities, enabling instant and safe remediation of stylistic and complexity issues directly on disk.
+**`fluxlinter`** is TheFlux's official static analyzer and linter. Inspired by Rust's Clippy, it inspects AST and token streams to detect bugs, suspicious patterns, style violations, and unnecessary complexity, with automated `--fix` remediation.
 
 ---
 
-## 2. Operational Modes
+## 2. Operational Modes & Architecture
 
-### 2.1 Categories and Registered Rules (11 Official Lints)
-| Category | Default Level | Registered Lint Rules |
+### 2.1 Categories and 11 Registered Rules
+| Category | Default Severity | Rules |
 |---|:---:|---|
-| **`correctness`** | `deny` | `division_by_zero` (integer division or modulo by literal zero)<br>`unreachable_route_arm` (route pattern arm placed after wildcard `_`)<br>`empty_infinite_loop` (infinite loop missing exit via `break` or `emit`) |
-| **`suspicious`** | `warn` | `self_assignment` (redundant self-assignment `x = x`)<br>`tautological_comparison` (always-true/false comparison `a == a`)<br>`missing_operation_emit` (agent operation missing terminal `emit` path) |
-| **`style`** | `warn` | `redundant_mut` (variable marked `mut` never reassigned; suggests `imut`)<br>`legacy_comment` (legacy `#` comments instead of `#L`)<br>`naming_convention` (contract or agent not adhering to PascalCase) |
-| **`complexity`** | `warn` | `collapsible_route` (boolean route arm collapsible to direct expression)<br>`superfluous_guard_parens` (redundant parentheses in guard `(c) ==>`) |
+| **`correctness`** | `deny` | `division_by_zero`, `unreachable_route_arm`, `empty_infinite_loop` |
+| **`suspicious`** | `warn` | `self_assignment`, `tautological_comparison`, `missing_operation_emit` |
+| **`style`** | `warn` | `redundant_mut`, `legacy_comment`, `naming_convention` |
+| **`complexity`** | `warn` | `collapsible_route`, `superfluous_guard_parens` |
 
-### 2.2 Severity Configuration System
-Developers can override rule severity individually or across entire categories:
-- `-W, --warn <lint|cat>`: Emits non-blocking warnings on stdout.
-- `-D, --deny <lint|cat>`: Treats infractions as fatal build errors (exit code `1`).
-- `-A, --allow <lint|cat>`: Silences and ignores the specified check.
-- `-F, --forbid <lint|cat>`: Elevates check to an irrevocable build constraint.
+### 2.2 Severity Overrides
+- `-W`/`--warn`, `-D`/`--deny`, `-A`/`--allow`, `-F`/`--forbid` accept a lint name (`fluxlinter::...`) or category name.
 
 ---
 
@@ -38,17 +32,17 @@ Developers can override rule severity individually or across entire categories:
 
 | Short Flag | Long Flag | Argument | Default | Description |
 |---|---|---|---|---|
-| `-W` | `--warn` | `<lint\|cat>` | — | Configures lint rule or category severity to warning |
-| `-D` | `--deny` | `<lint\|cat>` | — | Configures lint rule or category as a fatal build error (exit 1) |
-| `-A` | `--allow` | `<lint\|cat>` | — | Silences and bypasses the specified rule or category |
-| `-F` | `--forbid` | `<lint\|cat>` | — | Establishes an irrevocable strict ban on the rule |
-| `-f` | `--fix` | *none* | `false` | Applies automated safe fixes directly in-place on disk |
-| `-d` | `--diff` | *none* | `false` | Prints unified diff patch of proposed fixes without altering disk |
-| `-l` | `--list` | *none* | — | Lists all 11 registered lints with descriptions and categories |
-| `-e` | `--explain` | `<lint>` | — | Prints detailed documentation and code examples for a lint |
-| `-r` | `--recursive` | *none* | `false` | Recursively inspects nested subdirectories |
-| `-h` | `--help` | *none* | — | Displays the help manual and syntax guide |
-| `-v` | `--version` | *none* | — | Displays the official version string |
+| `-W` | `--warn` | `<lint\|cat>` | — | Sets lint rule or category to warning |
+| `-D` | `--deny` | `<lint\|cat>` | — | Elevates lint rule or category to error (exit code `1`) |
+| `-A` | `--allow` | `<lint\|cat>` | — | Silences rule or category |
+| `-F` | `--forbid` | `<lint\|cat>` | — | Irrevocably forbids rule or category |
+| `-f` | `--fix` | *none* | `false` | Applies safe automated fixes in-place |
+| `-d` | `--diff` | *none* | `false` | Prints unified diff without modifying disk |
+| `-l` | `--list` | *none* | — | Lists all 11 registered lints (`--list-lints`) |
+| `-e` | `--explain` | `<lint>` | — | Shows full explanation and examples for a lint |
+| `-r` | `--recursive` | *none* | `false` | Traverses subdirectories recursively |
+| `-h` | `--help` | *none* | — | Displays CLI help |
+| `-v` | `--version` | *none* | — | Prints version (`fluxlinter version 1.2.0`) |
 
 ---
 
@@ -57,34 +51,17 @@ Developers can override rule severity individually or across entire categories:
 ### 4.1 Exit Codes
 | Exit Code | Meaning | Condition |
 |:---:|---|---|
-| `0` | **Success** | No blocking infractions found (only warnings or pristine code) |
-| `1` | **Lint Failure** | At least one check with `deny` severity was triggered |
-
-### 4.2 Diagnostic Reports (stdout/stderr)
-Each diagnostic emission includes:
-- Exact source coordinates: `<file>:<line>:<column>`
-- Severity tier: `error:`, `warning:`, or `suggestion:`
-- Fully-qualified rule identifier: `[fluxlinter::<rule>]`
-- Visual source snippet with caret pointing indicators `^`
-- Actionable automated remediation suggestions.
+| `0` | **Success** | No `deny`-level violations triggered |
+| `1` | **Lint Failure** | One or more `deny` violations detected |
 
 ---
 
-## 5. Canonical Usage Examples and Workflows
+## 5. Canonical Usage Examples
 
 ```powershell
-# 1. Run static analysis with default severities
-fluxlinter src\* -r
-
-# 2. Enforce strict compliance (treat style warnings as build errors in CI)
+fluxlinter examples\Canon\ExampleOfRoute.flux
 fluxlinter -D style src\* -r
-
-# 3. Automatically remediate lint issues on disk
-fluxlinter -f src\main.flux
-
-# 4. View in-depth documentation and code snippets for a lint
-fluxlinter --explain fluxlinter::division_by_zero
-
-# 5. List all registered lint rules
+fluxlinter -d -r src\tools
+fluxlinter --explain fluxlinter::redundant_mut
 fluxlinter --list
 ```

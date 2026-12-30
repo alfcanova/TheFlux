@@ -16,6 +16,153 @@ contract (StructIntrospectionContract) {
 }
 
 agent (StructStdLib) impl StructIntrospectionContract {
+      #L Helpers internos sobre metadados reais emitidos pelo compilador (FmirBuilder)
+      op _stParseInt (as string: txt) as int64 ==> {
+            mut as int64: n = stdCollectionLength(txt)
+            mut as int64: i = 1
+            mut as bool: neg = false
+            route {
+                  n >= 1 and txt[1] == "-" ==> {
+                        neg = true
+                        i = 2
+                  }
+            }
+            mut as int64: val = 0
+            infinite (i <= n) {
+                  mut as string: ch = txt[i]
+                  mut as int64: d = -1
+                  route {
+                        ch == "0" ==> { d = 0 }
+                        ch == "1" ==> { d = 1 }
+                        ch == "2" ==> { d = 2 }
+                        ch == "3" ==> { d = 3 }
+                        ch == "4" ==> { d = 4 }
+                        ch == "5" ==> { d = 5 }
+                        ch == "6" ==> { d = 6 }
+                        ch == "7" ==> { d = 7 }
+                        ch == "8" ==> { d = 8 }
+                        ch == "9" ==> { d = 9 }
+                  }
+                  route {
+                        d >= 0 ==> { val = val * 10 + d }
+                        _ ==> { break }
+                  }
+                  i = i + 1
+            }
+            route {
+                  neg ==> { emit(nice, 0 - val, "ok") }
+                  _ ==> { emit(nice, val, "ok") }
+            }
+      }
+
+      op _stFindMeta (as string: name) as map ==> {
+            mut as map: res = map{}
+            res["found"] = false
+            res["size"] = 0
+            res["align"] = 0
+            res["fields"] = []
+            route { name == "" ==> { emit(nice, res, "ok") } }
+
+            mut as string: packed = stdStructMetaPacked()
+            mut as int64: plen = stdCollectionLength(packed)
+            mut as string: needle = "|" + name + ";"
+            mut as int64: nlen = stdCollectionLength(needle)
+            route { plen < nlen ==> { emit(nice, res, "ok") } }
+
+            mut as int64: start = 0
+            mut as int64: i = 1
+            mut as int64: lim = plen - nlen + 1
+            infinite (i <= lim) {
+                  route {
+                        packed[i..(i + nlen - 1)] == needle ==> {
+                              start = i + nlen
+                              break
+                        }
+                  }
+                  i = i + 1
+            }
+            route { start <= 0 ==> { emit(nice, res, "ok") } }
+
+            mut as int64: stop = start
+            infinite (stop <= plen) {
+                  route {
+                        packed[stop] == "|" ==> { break }
+                  }
+                  stop = stop + 1
+            }
+            mut as string: body = packed[start..(stop - 1)]
+            mut as int64: blen = stdCollectionLength(body)
+            mut as int64: s1 = 0
+            mut as int64: s2 = 0
+            mut as int64: bi = 1
+            infinite (bi <= blen) {
+                  route {
+                        body[bi] == ";" ==> {
+                              route {
+                                    s1 == 0 ==> { s1 = bi }
+                                    s2 == 0 ==> { s2 = bi; break }
+                              }
+                        }
+                  }
+                  bi = bi + 1
+            }
+            route { s1 <= 0 or s2 <= s1 ==> { emit(nice, res, "ok") } }
+
+            res["found"] = true
+            res["size"] = _stParseInt(body[1..(s1 - 1)])
+            res["align"] = _stParseInt(body[(s1 + 1)..(s2 - 1)])
+
+            mut as list of data: flist = []
+            mut as int64: nf = 0
+            route {
+                  s2 < blen ==> {
+                        mut as string: fcsv = body[(s2 + 1)..blen]
+                        mut as int64: flen = stdCollectionLength(fcsv)
+                        mut as int64: cur = 1
+                        infinite (cur <= flen + 1) {
+                              mut as int64: comma = cur
+                              infinite (comma <= flen) {
+                                    route { fcsv[comma] == "," ==> { break } }
+                                    comma = comma + 1
+                              }
+                              mut as string: item = fcsv[cur..(comma - 1)]
+                              mut as int64: ilen = stdCollectionLength(item)
+                              mut as int64: c1 = 0
+                              mut as int64: c2 = 0
+                              mut as int64: c3 = 0
+                              mut as int64: ii = 1
+                              infinite (ii <= ilen) {
+                                    route {
+                                          item[ii] == ":" ==> {
+                                                route {
+                                                      c1 == 0 ==> { c1 = ii }
+                                                      c2 == 0 ==> { c2 = ii }
+                                                      c3 == 0 ==> { c3 = ii; break }
+                                                }
+                                          }
+                                    }
+                                    ii = ii + 1
+                              }
+                              route {
+                                    c1 > 1 and c2 > c1 and c3 > c2 and c3 < ilen ==> {
+                                          mut as map: fm = map{}
+                                          fm["name"] = item[1..(c1 - 1)]
+                                          fm["type"] = item[(c1 + 1)..(c2 - 1)]
+                                          fm["mut"] = item[(c2 + 1)..(c3 - 1)] == "mut"
+                                          fm["offset"] = _stParseInt(item[(c3 + 1)..ilen])
+                                          nf = nf + 1
+                                          flist[nf] = fm
+                                    }
+                              }
+                              cur = comma + 1
+                              route { cur > flen ==> { break } }
+                        }
+                  }
+            }
+            res["fields"] = flist
+            emit(nice, res, "ok")
+      }
+
       #L StructIntrospectionContract
       #L ==============================================================================
 
@@ -52,28 +199,16 @@ agent (StructStdLib) impl StructIntrospectionContract {
       }
 
       op structFields (as string: name) as list of data ==> {
+            mut as map: meta = _stFindMeta(name)
             mut as list of data: fields = []
+            mut as int64: nf = 0
             route {
-                  name == "Evento" ==> {
-                        fields = ["nome", "QUANDO", "contador"]
-                  }
-                  name == "Transacao" ==> {
-                        fields = ["id", "valor", "timestamp_ms"]
-                  }
-                  name == "Pessoa" ==> {
-                        fields = ["nome", "idade"]
-                  }
-                  name == "PacoteRede" ==> {
-                        fields = ["origem", "destino", "payload", "checksum"]
-                  }
-                  _ ==> {
-                        route {
-                              name != "" ==> {
-                                    mut as map: m = _extractStructMap(name)
-                                    infinite (k in m) {
-                                          fields = fields + ["" + k]
-                                    }
-                              }
+                  meta["found"] == true ==> {
+                        mut as list of data: fls = meta["fields"]
+                        infinite (item in fls) {
+                              mut as map: fm = item as map
+                              nf = nf + 1
+                              fields[nf] = "" + fm["name"]
                         }
                   }
             }
@@ -82,69 +217,22 @@ agent (StructStdLib) impl StructIntrospectionContract {
 
       op structFieldCount (as string: name) as int64 ==> {
             mut as list of data: fields = structFields(name)
-            mut as int64: count = 0
-            infinite (f in fields) {
-                  count = count + 1
-            }
-            emit(nice, count, "ok")
+            emit(nice, stdCollectionLength(fields), "ok")
       }
 
       op structFieldType (as string: name, as string: field) as string ==> {
-            mut as string: t = "string"
+            mut as map: meta = _stFindMeta(name)
+            mut as string: t = ""
             route {
-                  name == "Evento" ==> {
-                        route {
-                              field == "QUANDO" ==> {
-                                    t = "datetime"
-                              }
-                              field == "contador" ==> {
-                                    t = "int64"
-                              }
-                              _ ==> {
-                                    t = "string"
-                              }
-                        }
-                  }
-                  name == "Transacao" ==> {
-                        route {
-                              field == "valor" ==> {
-                                    t = "float64"
-                              }
-                              field == "timestamp_ms" ==> {
-                                    t = "int64"
-                              }
-                              _ ==> {
-                                    t = "string"
-                              }
-                        }
-                  }
-                  name == "Pessoa" ==> {
-                        route {
-                              field == "idade" ==> {
-                                    t = "int64"
-                              }
-                              _ ==> {
-                                    t = "string"
-                              }
-                        }
-                  }
-                  name == "PacoteRede" ==> {
-                        route {
-                              field == "payload" ==> {
-                                    t = "string"
-                              }
-                              _ ==> {
-                                    t = "int64"
-                              }
-                        }
-                  }
-                  _ ==> {
-                        route {
-                              _isFieldMutable(field) ==> {
-                                    t = "string"
-                              }
-                              _ ==> {
-                                    t = "int64"
+                  meta["found"] == true ==> {
+                        mut as list of data: fls = meta["fields"]
+                        infinite (item in fls) {
+                              mut as map: fm = item as map
+                              route {
+                                    ("" + fm["name"]) == field ==> {
+                                          t = "" + fm["type"]
+                                          break
+                                    }
                               }
                         }
                   }
@@ -153,20 +241,40 @@ agent (StructStdLib) impl StructIntrospectionContract {
       }
 
       op structIsFieldMutable (as string: name, as string: field) as bool ==> {
-            mut as bool: m = _isFieldMutable(field)
+            mut as map: meta = _stFindMeta(name)
+            mut as bool: m = false
+            route {
+                  meta["found"] == true ==> {
+                        mut as list of data: fls = meta["fields"]
+                        infinite (item in fls) {
+                              mut as map: fm = item as map
+                              route {
+                                    ("" + fm["name"]) == field ==> {
+                                          m = fm["mut"] == true
+                                          break
+                                    }
+                              }
+                        }
+                  }
+            }
             emit(nice, m, "ok")
       }
 
       op structMutableFields (as string: name) as list of data ==> {
-            mut as list of data: all_f = structFields(name)
+            mut as map: meta = _stFindMeta(name)
             mut as list of data: muts = []
             mut as int64: sz = 0
-            infinite (f in all_f) {
-                  mut as string: sf = "" + f
-                  route {
-                        _isFieldMutable(sf) ==> {
-                              sz = sz + 1
-                              muts[sz] = sf
+            route {
+                  meta["found"] == true ==> {
+                        mut as list of data: fls = meta["fields"]
+                        infinite (item in fls) {
+                              mut as map: fm = item as map
+                              route {
+                                    fm["mut"] == true ==> {
+                                          sz = sz + 1
+                                          muts[sz] = "" + fm["name"]
+                                    }
+                              }
                         }
                   }
             }
@@ -174,15 +282,20 @@ agent (StructStdLib) impl StructIntrospectionContract {
       }
 
       op structImmutableFields (as string: name) as list of data ==> {
-            mut as list of data: all_f = structFields(name)
+            mut as map: meta = _stFindMeta(name)
             mut as list of data: imuts = []
             mut as int64: sz = 0
-            infinite (f in all_f) {
-                  mut as string: sf = "" + f
-                  route {
-                        not _isFieldMutable(sf) ==> {
-                              sz = sz + 1
-                              imuts[sz] = sf
+            route {
+                  meta["found"] == true ==> {
+                        mut as list of data: fls = meta["fields"]
+                        infinite (item in fls) {
+                              mut as map: fm = item as map
+                              route {
+                                    fm["mut"] == false ==> {
+                                          sz = sz + 1
+                                          imuts[sz] = "" + fm["name"]
+                                    }
+                              }
                         }
                   }
             }

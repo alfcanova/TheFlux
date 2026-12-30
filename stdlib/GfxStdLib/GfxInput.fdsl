@@ -5,6 +5,8 @@
 
 contract (GfxInputContract) {
       op gfxInputNew () as map
+      op gfxBindNativeInput (as map: input_state, as int64: win_id) as map
+      op gfxSyncNativeInput (as map: input_state) as map
       op gfxSetInputState (as map: input_state, as string: key_name, as bool: is_down) as map
       op gfxPollInput (as map: input_state, as string: key_name) as bool
       op gfxSetMousePosition (as map: input_state, as int64: x, as int64: y) as map
@@ -13,6 +15,67 @@ contract (GfxInputContract) {
 }
 
 agent (GfxStdLib) impl GfxInputContract {
+      #L Helpers internos de mapeamento de teclas e eventos nativos
+      op _gfxUpper (as string: s) as string ==> {
+            mut as string: lo = "abcdefghijklmnopqrstuvwxyz"
+            mut as string: hi = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+            mut as string: out = ""
+            infinite (ch in s) {
+                  mut as string: mapped = ch
+                  mut as int64: idx = 1
+                  infinite (lch in lo) {
+                        route {
+                              lch == ch ==> {
+                                    mapped = hi[idx..idx]
+                                    break
+                              }
+                        }
+                        idx = idx + 1
+                  }
+                  out = out + mapped
+            }
+            emit(nice, out, "ok")
+      }
+
+      op _gfxKeyCodeToName (as int64: kc) as string ==> {
+            mut as string: letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+            mut as string: digits = "0123456789"
+            route {
+                  kc == 32 ==> { emit(nice, "SPACE", "ok") }
+                  kc == 13 ==> { emit(nice, "ENTER", "ok") }
+                  kc == 27 ==> { emit(nice, "ESC", "ok") }
+                  kc == 9 ==> { emit(nice, "TAB", "ok") }
+                  kc == 8 ==> { emit(nice, "BACKSPACE", "ok") }
+                  kc == 37 ==> { emit(nice, "LEFT", "ok") }
+                  kc == 38 ==> { emit(nice, "UP", "ok") }
+                  kc == 39 ==> { emit(nice, "RIGHT", "ok") }
+                  kc == 40 ==> { emit(nice, "DOWN", "ok") }
+                  kc >= 65 and kc <= 90 ==> {
+                        mut as int64: i = kc - 64
+                        emit(nice, letters[i..i], "ok")
+                  }
+                  kc >= 97 and kc <= 122 ==> {
+                        mut as int64: i = kc - 96
+                        emit(nice, letters[i..i], "ok")
+                  }
+                  kc >= 48 and kc <= 57 ==> {
+                        mut as int64: i = kc - 47
+                        emit(nice, digits[i..i], "ok")
+                  }
+            }
+            emit(nice, "", "ok")
+      }
+
+      op _gfxInputWinId (as map: input_state) as int64 ==> {
+            mut as int64: wid = 0
+            route {
+                  _mapHasKey(input_state, "native_win") ==> {
+                        wid = input_state["native_win"] as int64
+                  }
+            }
+            emit(nice, wid, "ok")
+      }
+
       #L 9. GfxInputContract
       #L =====================================================================
 
@@ -20,21 +83,116 @@ agent (GfxStdLib) impl GfxInputContract {
             mut as map: inp = map{}
             inp["mouse_x"] = 0
             inp["mouse_y"] = 0
+            inp["mouse_left"] = false
+            inp["mouse_right"] = false
+            inp["native_win"] = 0
+            inp["last_event"] = 0
+            inp["last_key"] = 0
+            inp["window_closed"] = false
             emit(nice, inp, "ok")
       }
 
+      op gfxBindNativeInput (as map: input_state, as int64: win_id) as map ==> {
+            input_state["native_win"] = win_id
+            emit(nice, input_state, "ok")
+      }
+
+      op gfxSyncNativeInput (as map: input_state) as map ==> {
+            mut as int64: win_id = _gfxInputWinId(input_state)
+            route {
+                  win_id > 0 ==> {
+                        mut as int64: step = 0
+                        infinite {
+                              step = step + 1
+                              route {
+                                    step > 32 ==> { break }
+                              }
+                              mut as int64: ev = stdGfxEventPoll(win_id)
+                              input_state["last_event"] = ev
+                              route {
+                                    ev == 0 ==> { break }
+                                    ev == -1 ==> {
+                                          input_state["window_closed"] = true
+                                          break
+                                    }
+                                    ev == 1 ==> {
+                                          input_state["mouse_left"] = true
+                                          input_state["mouse_x"] = stdGfxEventX()
+                                          input_state["mouse_y"] = stdGfxEventY()
+                                    }
+                                    ev == 2 ==> {
+                                          input_state["mouse_right"] = true
+                                          input_state["mouse_x"] = stdGfxEventX()
+                                          input_state["mouse_y"] = stdGfxEventY()
+                                    }
+                                    ev == 3 ==> {
+                                          input_state["mouse_x"] = stdGfxEventX()
+                                          input_state["mouse_y"] = stdGfxEventY()
+                                    }
+                                    ev == 4 ==> {
+                                          mut as int64: kc = stdGfxEventKey()
+                                          input_state["last_key"] = kc
+                                          mut as string: kn = _gfxKeyCodeToName(kc)
+                                          route {
+                                                kn != "" ==> {
+                                                      input_state["k_" + kn] = true
+                                                }
+                                          }
+                                    }
+                                    ev == 5 ==> {
+                                          mut as int64: kc = stdGfxEventKey()
+                                          mut as string: kn = _gfxKeyCodeToName(kc)
+                                          route {
+                                                kn != "" ==> {
+                                                      input_state["k_" + kn] = false
+                                                }
+                                          }
+                                    }
+                                    ev == 6 ==> {
+                                          input_state["mouse_left"] = false
+                                          input_state["mouse_x"] = stdGfxEventX()
+                                          input_state["mouse_y"] = stdGfxEventY()
+                                    }
+                                    ev == 7 ==> {
+                                          input_state["mouse_right"] = false
+                                          input_state["mouse_x"] = stdGfxEventX()
+                                          input_state["mouse_y"] = stdGfxEventY()
+                                    }
+                              }
+                        }
+                  }
+            }
+            emit(nice, input_state, "ok")
+      }
+
       op gfxSetInputState (as map: input_state, as string: key_name, as bool: is_down) as map ==> {
-            mut as string: k = "k_" + key_name
+            mut as string: k = "k_" + _gfxUpper(key_name)
             input_state[k] = is_down
             emit(nice, input_state, "ok")
       }
 
       op gfxPollInput (as map: input_state, as string: key_name) as bool ==> {
-            mut as string: k = "k_" + key_name
+            mut as string: uk = _gfxUpper(key_name)
+            mut as string: k = "k_" + uk
             mut as bool: down = false
             route {
                   _mapHasKey(input_state, k) ==> {
                         down = input_state[k] == true
+                  }
+            }
+            route {
+                  not down ==> {
+                        mut as int64: win_id = _gfxInputWinId(input_state)
+                        route {
+                              win_id > 0 ==> {
+                                    mut as int64: ev = stdGfxEventPoll(win_id)
+                                    route {
+                                          ev == 4 ==> {
+                                                down = _gfxKeyCodeToName(stdGfxEventKey()) == uk
+                                          }
+                                    }
+                              }
+                        }
                   }
             }
             emit(nice, down, "ok")
@@ -47,6 +205,17 @@ agent (GfxStdLib) impl GfxInputContract {
       }
 
       op gfxGetMouseX (as map: input_state) as int64 ==> {
+            mut as int64: win_id = _gfxInputWinId(input_state)
+            route {
+                  win_id > 0 ==> {
+                        mut as int64: ev = stdGfxEventPoll(win_id)
+                        route {
+                              ev == 1 or ev == 2 or ev == 3 or ev == 6 or ev == 7 ==> {
+                                    emit(nice, stdGfxEventX(), "ok")
+                              }
+                        }
+                  }
+            }
             mut as int64: mx = 0
             route {
                   _mapHasKey(input_state, "mouse_x") ==> {
@@ -57,6 +226,17 @@ agent (GfxStdLib) impl GfxInputContract {
       }
 
       op gfxGetMouseY (as map: input_state) as int64 ==> {
+            mut as int64: win_id = _gfxInputWinId(input_state)
+            route {
+                  win_id > 0 ==> {
+                        mut as int64: ev = stdGfxEventPoll(win_id)
+                        route {
+                              ev == 1 or ev == 2 or ev == 3 or ev == 6 or ev == 7 ==> {
+                                    emit(nice, stdGfxEventY(), "ok")
+                              }
+                        }
+                  }
+            }
             mut as int64: my = 0
             route {
                   _mapHasKey(input_state, "mouse_y") ==> {

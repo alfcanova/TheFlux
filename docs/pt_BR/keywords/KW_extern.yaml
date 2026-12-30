@@ -1,0 +1,65 @@
+keyword: extern
+category: Interoperabilidade e FFI
+description: 'Declara um contrato de interface externa FFI (`extern "<abi>"`) vinculando símbolos C-ABI de bibliotecas nativas do sistema
+  (`libc`, `win32`, `posix`), bibliotecas dinâmicas/estáticas (`from "<lib>"`), arquivos objeto ou fontes estrangeiros (`file "<arq>"`),
+  ou funções exportadas por blocos `foreign "<lang>"` no mesmo módulo. Permite mapear assinaturas tipadas e funções variádicas (`...`)
+  com alias opcional (`op alias = "simbolo_c"`).'
+syntax: |-
+  extern "<abi>" [from "<biblioteca>" | file "<caminho>"] contract (<NomePascalCase>) {
+     op <nomeOp> [= "<simbolo_externo>"] (<params> | ... ) [as <tipo_retorno>]
+  }
+pseudocode: |-
+  CONTRATO_EXTERNO abi="C" biblioteca="libc":
+     op strlen_custom = "strlen"(s: rawptr) -> uint64
+     op printf(fmt: rawptr, ...) -> int32
+usages:
+- name: Vinculação C-ABI a biblioteca de sistema (from)
+  description: Mapeia símbolos da libc ou APIs nativas do sistema operacional usando assinatura TheFlux e alias opcional.
+  examples:
+  - code: |-
+      extern "C" from "libc" contract (LibcMiniContract) {
+         op myStrlen = "strlen" (as string: s) as int64
+         op myAbs = "abs" (as int32: x) as int32
+      }
+- name: Contrato para símbolos de bloco foreign
+  description: Conecta operações camelCase em TheFlux a símbolos exportados em blocos `foreign "go"`, `foreign "nasm"` ou `foreign "cuda"`.
+  examples:
+  - code: |-
+      extern "go" contract (PolyHelperGoContract) {
+         op polyGoMulAdd = "poly_go_mul_add" (as int64: a, as int64: b, as int64: c) as int64
+      }
+- name: Função variádica C-ABI
+  description: Declara funções C com lista variável de argumentos usando `...`.
+  examples:
+  - code: |-
+      extern "C" from "libc" contract (VarArgsC) {
+         op cPrintf = "printf" (as string: fmt, ...) as int32
+      }
+restrictions:
+- Todas as invocações de operações declaradas em `extern ... contract` devem ocorrer dentro de um bloco explícito `unsafe { ... }` (caso contrário, erro `SEM017`).
+- Contratos `extern` são suportados nos alvos nativos e de execução host (`--target llvm`, `--target in`, `--target vm` e `--target vmr`).
+- Em alvos WebAssembly (`wat-*` e `was-*`), referenciar símbolos de ABI/FFI nativa do host ou bibliotecas dinâmicas dispara erro `SEM019` (`WASM_UNSUPPORTED_HOST_ABI`), ou `POLY003` quando vinculado a código estrangeiro nativo (`extern ... file`).
+- Tipos de parâmetros e retorno em contratos `extern` devem ser compatíveis com C-ABI (`int8`..`int64`, `uint8`..`uint64`, `float32`, `float64`, `bool`, `string`, `rawptr`, `void` ou structs `repr(C)`).
+errors:
+- code: "SEM019"
+  mnemonic: "WASM_UNSUPPORTED_HOST_ABI"
+  severity: "Error"
+  trigger: "Uso de contrato `extern` nativo do host, bibliotecas dinâmicas (`lowDylib*`) ou FFI do sistema operacional (`win32`/`posix`/`libc`) ao compilar para WebAssembly (`wat-*`/`was-*`)"
+  message: "APIs nativas e contratos ABI do sistema host não são suportados no alvo WebAssembly (wat-*/was-*)"
+  hint: "Compile para '--target llvm', '--target in' ou '--target vm'/'vmr' ao usar extern nativo, dylibs ou APIs do SO host"
+  example_bad: |
+    extern "C" from "libc" contract (HostC) {
+       op hostPid = "getpid" () as int32
+    }
+    # Compilado com --target was-1.0 -> [SEM019 - WASM_UNSUPPORTED_HOST_ABI]
+  example_good: |
+    # Execute em alvos nativos/host (--target llvm / in / vmr):
+    extern "C" from "libc" contract (HostC) {
+       op hostPid = "getpid" () as int32
+    }
+    program (Main) {
+       unsafe {
+          mut as int32: pid = hostPid()
+          print(pid)
+       }
+    }

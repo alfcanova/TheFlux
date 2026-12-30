@@ -1,19 +1,19 @@
 #L ==============================================================================
-#L TheFlux Tool: fluxlsp (v1.1.0)
+#L TheFlux Tool: fluxlsp (v1.2.0)
 #L Servidor de Linguagem (Language Server Protocol) e Suporte a IDEs
 #L Compativel com Visual Studio Code (JSON-RPC 2.0 / stdio) e Notepad++ (--xml)
 #L ==============================================================================
 
 function (lspPrintBanner) () as int64 {
       print("==============================================================================")
-      print("       TheFlux Language Server Protocol & IDE Support (v1.1.0)")
+      print("       TheFlux Language Server Protocol & IDE Support (v1.2.0)")
       print("       Servidor LSP Nativo para VS Code e Gerador Notepad++ UDL 2.1")
       print("==============================================================================")
       emit(nice, 0, "ok")
 }
 
 function (lspPrintHelp) () as int64 {
-      print("fluxlsp - Servidor LSP e Utilitario de Integracao com IDEs TheFlux (v1.1.0)")
+      print("fluxlsp - Servidor LSP e Utilitario de Integracao com IDEs TheFlux (v1.2.0)")
       print("")
       print("Sintaxe:")
       print("  fluxlsp [opcoes]")
@@ -40,7 +40,7 @@ function (lspPrintHelp) () as int64 {
 }
 
 function (lspPrintVersion) () as int64 {
-      print("fluxlsp version 1.1.0 (TheFlux Language Server Protocol & IDE Support)")
+      print("fluxlsp version 1.2.0 (TheFlux Language Server Protocol & IDE Support)")
       emit(nice, 0, "ok")
 }
 
@@ -1110,7 +1110,7 @@ function (lspWriteXml) (as string: target_path) as int64 {
 
 function (lspGetInitializeCapabilities) () as string {
       mut as string: cap = "{\"capabilities\":{\"textDocumentSync\":1,\"hoverProvider\":true,\"completionProvider\":{\"resolveProvider\":false,\"triggerCharacters\":[\".\",\":\",\"#\"]},\"definitionProvider\":true,\"documentFormattingProvider\":true,\"documentSymbolProvider\":true}"
-      cap = cap + ",\"serverInfo\":{\"name\":\"fluxlsp\",\"version\":\"1.1.0\"}}"
+      cap = cap + ",\"serverInfo\":{\"name\":\"fluxlsp\",\"version\":\"1.2.0\"}}"
       emit(nice, cap, "ok")
 }
 

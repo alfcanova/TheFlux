@@ -5,20 +5,179 @@
 
 contract (SemanticCoreContract) {
       op semanticAnalyze (as map: arena, as int64: root_id) as map
+      op semanticIsUnsafeIntrinsic (as string: op_name, as map: ext_syms) as bool
+      op semanticCheckUnsafeTree (as map: arena, as int64: node_id, as bool: in_unsafe, as map: ext_syms, as int64: depth) as list of data
 }
 
 agent (CompilerLib) impl SemanticCoreContract {
+      op semanticIsUnsafeIntrinsic (as string: op_name, as map: ext_syms) as bool ==> {
+            route {
+                  op_name == "" ==> { emit(nice, false, "ok") }
+                  stdMapContainsKey(ext_syms, op_name) ==> { emit(nice, true, "ok") }
+                  op_name == "lowRawNull" or op_name == "lowRawIsNull" or op_name == "lowRawToAddr" or op_name == "lowRawDiff" ==> {
+                        emit(nice, false, "ok")
+                  }
+                  op_name == "lowCpuTargetOs" or op_name == "lowCpuTargetArch" or op_name == "lowCpuFmaF64" or op_name == "lowCpuSqrtF64" ==> {
+                        emit(nice, false, "ok")
+                  }
+                  op_name == "stdLowCpuTargetOs" or op_name == "stdLowCpuTargetArch" or op_name == "stdLowCpuFmaF64" or op_name == "stdLowCpuSqrtF64" ==> {
+                        emit(nice, false, "ok")
+                  }
+                  _ ==> {}
+            }
+            mut as int64: nlen = stdCollectionLength(op_name)
+            route {
+                  (nlen >= 6 and op_name[1..6] == "lowRaw") or (nlen >= 9 and op_name[1..9] == "stdLowRaw") ==> { emit(nice, true, "ok") }
+                  (nlen >= 9 and op_name[1..9] == "lowAtomic") or (nlen >= 12 and op_name[1..12] == "stdLowAtomic") ==> { emit(nice, true, "ok") }
+                  (nlen >= 6 and op_name[1..6] == "lowTls") or (nlen >= 9 and op_name[1..9] == "stdLowTls") ==> { emit(nice, true, "ok") }
+                  (nlen >= 8 and op_name[1..8] == "lowDylib") or (nlen >= 11 and op_name[1..11] == "stdLowDylib") ==> { emit(nice, true, "ok") }
+                  (nlen >= 5 and op_name[1..5] == "win32") or (nlen >= 5 and op_name[1..5] == "posix") or (nlen >= 4 and op_name[1..4] == "libc") ==> { emit(nice, true, "ok") }
+                  (nlen >= 6 and op_name[1..6] == "lowCpu") or (nlen >= 9 and op_name[1..9] == "stdLowCpu") ==> { emit(nice, true, "ok") }
+                  op_name == "stdLowExternResolve" or op_name == "stdLowExternCall" or op_name == "stdLowExternInvokeTagged" ==> { emit(nice, true, "ok") }
+                  _ ==> { emit(nice, false, "ok") }
+            }
+      }
+
+      op semanticCheckUnsafeTree (as map: arena, as int64: node_id, as bool: in_unsafe, as map: ext_syms, as int64: depth) as list of data ==> {
+            mut as list of data: errs = []
+            route {
+                  node_id <= 0 or depth > 128 ==> { emit(nice, errs, "ok") }
+                  _ ==> {}
+            }
+            mut as string: kind = astArenaNodeKind(arena, node_id)
+            mut as string: val = astArenaNodeValue(arena, node_id)
+            mut as bool: next_unsafe = in_unsafe
+
+            route {
+                  kind == "STMT_UNSAFE" or kind == "UNSAFE" ==> {
+                        next_unsafe = true
+                  }
+                  kind == "INLINE_ASM" ==> {
+                        route {
+                              not in_unsafe ==> {
+                                    errs = stdListPushBack(errs, "[SEM017 - UNSAFE_REQUIRED]: 'inline \"asm\"' exige bloco explicito 'unsafe { ... }'.")
+                              }
+                              _ ==> {}
+                        }
+                  }
+                  kind == "INLINE_POLY" ==> {
+                        route {
+                              not in_unsafe ==> {
+                                    errs = stdListPushBack(errs, "[SEM017 - UNSAFE_REQUIRED]: 'inline \"" + val + "\"' exige bloco explicito 'unsafe { ... }'.")
+                              }
+                              _ ==> {}
+                        }
+                  }
+                  kind == "CALL" ==> {
+                        route {
+                              not in_unsafe and semanticIsUnsafeIntrinsic(val, ext_syms) ==> {
+                                    errs = stdListPushBack(errs, "[SEM017 - UNSAFE_REQUIRED]: chamada de baixo nivel/FFI '" + val + "' exige bloco explicito 'unsafe { ... }'.")
+                              }
+                              _ ==> {}
+                        }
+                  }
+                  _ ==> {}
+            }
+
+            mut as int64: lid = astArenaNodeLeft(arena, node_id)
+            mut as int64: rid = astArenaNodeRight(arena, node_id)
+            mut as list of data: sub_l = semanticCheckUnsafeTree(arena, lid, next_unsafe, ext_syms, depth + 1)
+            mut as int64: nl = stdCollectionLength(sub_l)
+            mut as int64: il = 1
+            infinite {
+                  route {
+                        il > nl ==> { break }
+                        _ ==> { errs = stdListPushBack(errs, sub_l[il]); il = il + 1 }
+                  }
+            }
+            mut as list of data: sub_r = semanticCheckUnsafeTree(arena, rid, next_unsafe, ext_syms, depth + 1)
+            mut as int64: nr = stdCollectionLength(sub_r)
+            mut as int64: ir = 1
+            infinite {
+                  route {
+                        ir > nr ==> { break }
+                        _ ==> { errs = stdListPushBack(errs, sub_r[ir]); ir = ir + 1 }
+                  }
+            }
+            mut as list of data: ch = astArenaNodeChildren(arena, node_id)
+            mut as int64: nc = stdCollectionLength(ch)
+            mut as int64: ic = 1
+            infinite {
+                  route {
+                        ic > nc ==> { break }
+                        _ ==> {
+                              mut as list of data: sub_c = semanticCheckUnsafeTree(arena, ch[ic], next_unsafe, ext_syms, depth + 1)
+                              mut as int64: nsc = stdCollectionLength(sub_c)
+                              mut as int64: isc = 1
+                              infinite {
+                                    route {
+                                          isc > nsc ==> { break }
+                                          _ ==> { errs = stdListPushBack(errs, sub_c[isc]); isc = isc + 1 }
+                                    }
+                              }
+                              ic = ic + 1
+                        }
+                  }
+            }
+            emit(nice, errs, "ok")
+      }
+
       op semanticAnalyze (as map: arena, as int64: root_id) as map ==> {
             mut as map: symtab = symbolTableNew()
             mut as list of data: errors = []
+            mut as map: ext_syms = map{}
 
             #L Registra tipos primitivos globais
             symtab = symbolTableInsert(symtab, "int64", "TYPE", "type", false)
             symtab = symbolTableInsert(symtab, "int32", "TYPE", "type", false)
+            symtab = symbolTableInsert(symtab, "int16", "TYPE", "type", false)
+            symtab = symbolTableInsert(symtab, "int8", "TYPE", "type", false)
+            symtab = symbolTableInsert(symtab, "int128", "TYPE", "type", false)
+            symtab = symbolTableInsert(symtab, "uint64", "TYPE", "type", false)
+            symtab = symbolTableInsert(symtab, "uint32", "TYPE", "type", false)
+            symtab = symbolTableInsert(symtab, "uint16", "TYPE", "type", false)
+            symtab = symbolTableInsert(symtab, "uint8", "TYPE", "type", false)
+            symtab = symbolTableInsert(symtab, "uint128", "TYPE", "type", false)
             symtab = symbolTableInsert(symtab, "float64", "TYPE", "type", false)
+            symtab = symbolTableInsert(symtab, "float32", "TYPE", "type", false)
+            symtab = symbolTableInsert(symtab, "rawptr", "TYPE", "type", false)
+            symtab = symbolTableInsert(symtab, "void", "TYPE", "type", false)
             symtab = symbolTableInsert(symtab, "bool", "TYPE", "type", false)
             symtab = symbolTableInsert(symtab, "string", "TYPE", "type", false)
             symtab = symbolTableInsert(symtab, "data", "TYPE", "type", false)
+
+            #L Pre-pass: registra simbolos extern declarados para checagem SEM017
+            mut as list of data: pre_decls = astArenaNodeChildren(arena, root_id)
+            mut as int64: n_pre = stdCollectionLength(pre_decls)
+            mut as int64: pi = 1
+            infinite {
+                  route {
+                        pi > n_pre ==> { break }
+                        _ ==> {
+                              mut as int64: pdid = pre_decls[pi]
+                              mut as string: pkind = astArenaNodeKind(arena, pdid)
+                              route {
+                                    pkind == "DECL_EXTERN_CONTRACT" ==> {
+                                          mut as list of data: eops = astArenaNodeChildren(arena, pdid)
+                                          mut as int64: ne = stdCollectionLength(eops)
+                                          mut as int64: ei = 1
+                                          infinite {
+                                                route {
+                                                      ei > ne ==> { break }
+                                                      _ ==> {
+                                                            mut as string: eon = astArenaNodeValue(arena, eops[ei])
+                                                            route { eon != "" ==> { ext_syms[eon] = true } _ ==> {} }
+                                                            ei = ei + 1
+                                                      }
+                                                }
+                                          }
+                                    }
+                                    _ ==> {}
+                              }
+                              pi = pi + 1
+                        }
+                  }
+            }
 
             #L Itera declaracoes de nivel superior
             mut as list of data: decl_ids = astArenaNodeChildren(arena, root_id)
@@ -43,6 +202,20 @@ agent (CompilerLib) impl SemanticCoreContract {
                                                 _ ==> {}
                                           }
                                           symtab = symbolTableInsert(symtab, val, "AGENT", "agent", false)
+                                          route {
+                                                val != "LowLevelStdLib" and val != "CompilerLib" ==> {
+                                                      mut as list of data: ag_errs = semanticCheckUnsafeTree(arena, did, false, ext_syms, 0)
+                                                      mut as int64: nae = stdCollectionLength(ag_errs)
+                                                      mut as int64: iae = 1
+                                                      infinite {
+                                                            route {
+                                                                  iae > nae ==> { break }
+                                                                  _ ==> { errors = stdListPushBack(errors, ag_errs[iae]); iae = iae + 1 }
+                                                            }
+                                                      }
+                                                }
+                                                _ ==> {}
+                                          }
                                     }
                                     kind == "DECL_CONTRACT" ==> {
                                           mut as map: c_res = validateNamingConvention(val, "CONTRACT")
@@ -111,7 +284,36 @@ agent (CompilerLib) impl SemanticCoreContract {
                                                 }
                                           }
                                           symtab = symbolTableExitScope(symtab)
+                                          mut as list of data: p_uerrs = semanticCheckUnsafeTree(arena, did, false, ext_syms, 0)
+                                          mut as int64: npu = stdCollectionLength(p_uerrs)
+                                          mut as int64: ipu = 1
+                                          infinite {
+                                                route {
+                                                      ipu > npu ==> { break }
+                                                      _ ==> { errors = stdListPushBack(errors, p_uerrs[ipu]); ipu = ipu + 1 }
+                                                }
+                                          }
                                     }
+                                    kind == "DECL_FUNCTION" or kind == "DECL_OP" or kind == "DECL_EXPORT" ==> {
+                                          mut as list of data: fn_errs = semanticCheckUnsafeTree(arena, did, false, ext_syms, 0)
+                                          mut as int64: nfe = stdCollectionLength(fn_errs)
+                                          mut as int64: ife = 1
+                                          infinite {
+                                                route {
+                                                      ife > nfe ==> { break }
+                                                      _ ==> { errors = stdListPushBack(errors, fn_errs[ife]); ife = ife + 1 }
+                                                }
+                                          }
+                                    }
+                                    kind == "DECL_EXTERN_CONTRACT" ==> {
+                                          mut as map: ec_res = validateNamingConvention(val, "CONTRACT")
+                                          route {
+                                                not ec_res["valid"] ==> { errors = stdListPushBack(errors, ec_res["error"]) }
+                                                _ ==> {}
+                                          }
+                                          symtab = symbolTableInsert(symtab, val, "CONTRACT", "contract", false)
+                                    }
+                                    kind == "DECL_FOREIGN_BLOCK" ==> {}
                                     _ ==> {}
                               }
                               i = i + 1

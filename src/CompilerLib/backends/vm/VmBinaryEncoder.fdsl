@@ -16,11 +16,129 @@ contract (VmBinaryEncoderContract) {
       op vmbEmitInsnRR (as map: fn_st, as int64: op_id, as int64: aux, as int64: dst, as int64: s1, as int64: s2) as map
       op vmbEmitInsnImm (as map: fn_st, as int64: op_id, as int64: aux, as int64: dst, as int64: imm32) as map
       op vmbResolveValReg (as map: st, as map: fn_st, as string: tok) as map
+      op vmbTypesCsvToSigSpec (as string: csv) as string
+      op vmbParamsSpecToSigSpec (as string: spec) as string
+      op vmbPushExtCallArgs (as map: st, as map: fn_st, as string: lib_s, as string: sym_s, as string: ret_s, as string: sig_s, as list of data: arg_regs, as int64: dr) as map
       op vmbEncodeFunction (as map: st, as list of data: instrs, as list of data: params, as map: global_map, as map: func_idx_map, as bool: is_main) as map
       op vmbEncodeFmirToHex (as map: fmir_module) as string
 }
 
 agent (CompilerLib) impl VmBinaryEncoderContract {
+      op vmbTypesCsvToSigSpec (as string: csv) as string ==> {
+            mut as list of data: items = vmbSplitCommaArgs(csv)
+            mut as int64: ni = stdCollectionLength(items)
+            mut as string: sig = ""
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > ni ==> { break }
+                        _ ==> {
+                              mut as string: t = vmbTrimStr("" + items[i])
+                              route {
+                                    t == "string" ==> { sig = sig + "s" }
+                                    t == "float64" or t == "f64" or t == "double" or t == "float" ==> { sig = sig + "d" }
+                                    t == "float32" or t == "f32" ==> { sig = sig + "f" }
+                                    t == "rawptr" ==> { sig = sig + "p" }
+                                    _ ==> { sig = sig + "i" }
+                              }
+                              i = i + 1
+                        }
+                  }
+            }
+            emit(nice, sig, "ok")
+      }
+
+      op vmbParamsSpecToSigSpec (as string: spec) as string ==> {
+            mut as list of data: items = vmbSplitCommaArgs(spec)
+            mut as int64: ni = stdCollectionLength(items)
+            mut as string: sig = ""
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > ni ==> { break }
+                        _ ==> {
+                              mut as string: it = vmbTrimStr("" + items[i])
+                              mut as int64: il = stdCollectionLength(it)
+                              mut as int64: cpos = 0
+                              mut as int64: k = 1
+                              infinite {
+                                    route {
+                                          k > il ==> { break }
+                                          it[k] == ":" ==> { cpos = k; break }
+                                          _ ==> { k = k + 1 }
+                                    }
+                              }
+                              mut as string: ft = "int64"
+                              route { cpos > 0 and cpos < il ==> { ft = vmbTrimStr(it[(cpos + 1)..il]) } _ ==> {} }
+                              route {
+                                    ft == "string" ==> { sig = sig + "s" }
+                                    ft == "float64" or ft == "f64" or ft == "double" or ft == "float" ==> { sig = sig + "d" }
+                                    ft == "float32" or ft == "f32" ==> { sig = sig + "f" }
+                                    ft == "rawptr" ==> { sig = sig + "p" }
+                                    _ ==> { sig = sig + "i" }
+                              }
+                              i = i + 1
+                        }
+                  }
+            }
+            emit(nice, sig, "ok")
+      }
+
+      op vmbPushExtCallArgs (as map: st_in, as map: fst_in, as string: lib_s, as string: sym_s, as string: ret_s, as string: sig_s, as list of data: arg_regs, as int64: dr) as map ==> {
+            mut as map: st = st_in
+            mut as map: fn_st = fst_in
+            mut as list of data: all_regs = []
+
+            mut as list of data: meta_strs = [lib_s, sym_s, ret_s, sig_s]
+            mut as int64: mi = 1
+            infinite {
+                  route {
+                        mi > 4 ==> { break }
+                        _ ==> {
+                              st = vmbInternString(st, "" + meta_strs[mi])
+                              mut as int64: sid = st["last_id"] as int64
+                              st = vmbInternConst(st, 4, sid, "S:" + sid)
+                              mut as int64: r = fn_st["next_reg"] as int64
+                              fn_st["next_reg"] = r + 1
+                              fn_st = vmbEmitInsnImm(fn_st, 2, 0, r, st["last_cid"] as int64)
+                              all_regs = stdListPushBack(all_regs, r)
+                              mi = mi + 1
+                        }
+                  }
+            }
+            mut as int64: nu = stdCollectionLength(arg_regs)
+            mut as int64: ui = 1
+            infinite {
+                  route {
+                        ui > nu ==> { break }
+                        _ ==> {
+                              all_regs = stdListPushBack(all_regs, arg_regs[ui])
+                              ui = ui + 1
+                        }
+                  }
+            }
+            mut as int64: tot = stdCollectionLength(all_regs)
+            mut as int64: ak = 1
+            infinite {
+                  route {
+                        ak > tot ==> { break }
+                        (ak + 1) <= tot ==> {
+                              fn_st = vmbEmitInsnRR(fn_st, 37, 0, 0, all_regs[ak] as int64, all_regs[ak + 1] as int64)
+                              ak = ak + 2
+                        }
+                        _ ==> {
+                              fn_st = vmbEmitInsnRR(fn_st, 36, 0, 0, all_regs[ak] as int64, 0)
+                              ak = ak + 1
+                        }
+                  }
+            }
+            st = vmbInternString(st, "stdLowExternCall")
+            fn_st = vmbEmitInsnImm(fn_st, 39, tot, dr, st["last_id"] as int64)
+            mut as map: ret = map{}
+            ret["st"] = st
+            ret["fn_st"] = fn_st
+            emit(nice, ret, "ok")
+      }
       op vmbU16LeHex (as int64: v) as string ==> {
             mut as int64: u = v & 65535
             emit(nice, was3ByteToHex(u & 255) + was3ByteToHex((u >>> 8) & 255), "ok")
@@ -455,7 +573,7 @@ agent (CompilerLib) impl VmBinaryEncoderContract {
                               mut as string: op = "" + inst["op"]
                               mut as string: r = "" + inst["res"]
                               route {
-                                    op == "LABEL" or op == "JUMP" or op == "JUMP_IF_FALSE" or op == "JUMP_IF_TRUE" or op == "SHORT_CIRCUIT_BRANCH" or op == "PRINT" or op == "EMIT" or op == "MAP_SET" or op == "STRUCT_SET_FIELD" or op == "SET_FIELD" or op == "SET_INDEX" or op == "LIST_PUSH" or op == "SET_ADD" or op == "NOP" ==> {}
+                                    op == "LABEL" or op == "JUMP" or op == "JUMP_IF_FALSE" or op == "JUMP_IF_TRUE" or op == "SHORT_CIRCUIT_BRANCH" or op == "PRINT" or op == "EMIT" or op == "MAP_SET" or op == "STRUCT_SET_FIELD" or op == "SET_FIELD" or op == "SET_INDEX" or op == "LIST_PUSH" or op == "SET_ADD" or op == "NOP" or op == "UNSAFE_BEGIN" or op == "UNSAFE_END" ==> {}
                                     _ ==> {
                                           route {
                                                 r != "" and not stdMapContainsKey(reg_map, r) ==> {
@@ -492,6 +610,19 @@ agent (CompilerLib) impl VmBinaryEncoderContract {
             mut as map: var_f_ty = map{}
             mut as map: decl_var_types = map{}
             mut as map: reg_widen = map{}
+            mut as map: reg_str_vals = map{}
+            mut as map: ext_funcs = map{}
+            route { stdMapContainsKey(st, "extern_funcs") ==> { ext_funcs = st["extern_funcs"] } _ ==> {} }
+            mut as map: repr_structs = map{}
+            route { stdMapContainsKey(st, "repr_structs") ==> { repr_structs = st["repr_structs"] } _ ==> {} }
+            mut as map: poly_inline = map{}
+            route { stdMapContainsKey(st, "poly_inline") ==> { poly_inline = st["poly_inline"] } _ ==> {} }
+            mut as map: poly_sym_libs = map{}
+            route { stdMapContainsKey(st, "poly_sym_libs") ==> { poly_sym_libs = st["poly_sym_libs"] } _ ==> {} }
+            mut as map: poly_file_libs = map{}
+            route { stdMapContainsKey(st, "poly_file_libs") ==> { poly_file_libs = st["poly_file_libs"] } _ ==> {} }
+            mut as list of data: poly_shared_libs = []
+            route { stdMapContainsKey(st, "poly_shared_libs") ==> { poly_shared_libs = st["poly_shared_libs"] } _ ==> {} }
 
             #L 3. Lowering linear para instrucoes fixas de 8 bytes (FLXB v2)
             mut as int64: i = 1
@@ -507,7 +638,40 @@ agent (CompilerLib) impl VmBinaryEncoderContract {
                               mut as map: cur_rmap = fn_st["reg_map"]
 
                               route {
-                                    op == "NOP" ==> {}
+                                    op == "NOP" or op == "UNSAFE_BEGIN" or op == "UNSAFE_END" ==> {}
+                                    op == "CALL_INLINE_POLY" ==> {
+                                          mut as list of data: parg_toks = vmbSplitCommaArgs(a2)
+                                          mut as int64: npa = stdCollectionLength(parg_toks)
+                                          mut as list of data: parg_regs = []
+                                          mut as int64: pai = 1
+                                          infinite {
+                                                route {
+                                                      pai > npa ==> { break }
+                                                      _ ==> {
+                                                            mut as map: pra = vmbResolveValReg(st, fn_st, "" + parg_toks[pai])
+                                                            st = pra["st"]
+                                                            fn_st = pra["fn_st"]
+                                                            parg_regs = stdListPushBack(parg_regs, pra["reg"] as int64)
+                                                            pai = pai + 1
+                                                      }
+                                                }
+                                          }
+                                          mut as int64: pdr = 65535
+                                          route { res != "" and stdMapContainsKey(cur_rmap, res) ==> { pdr = cur_rmap[res] as int64 } _ ==> {} }
+                                          mut as map: psite = map{}
+                                          route { stdMapContainsKey(poly_inline, a1) ==> { psite = poly_inline[a1] } _ ==> {} }
+                                          mut as string: pdll = ""
+                                          route { stdMapContainsKey(poly_sym_libs, a1) ==> { pdll = "" + poly_sym_libs[a1] } _ ==> {} }
+                                          mut as string: psym = ""
+                                          mut as string: pret = "int64"
+                                          mut as string: psig = ""
+                                          route { stdMapContainsKey(psite, "sym") ==> { psym = "" + psite["sym"] } _ ==> {} }
+                                          route { stdMapContainsKey(psite, "ret_type") ==> { pret = "" + psite["ret_type"] } _ ==> {} }
+                                          route { stdMapContainsKey(psite, "params_spec") ==> { psig = vmbParamsSpecToSigSpec("" + psite["params_spec"]) } _ ==> {} }
+                                          mut as map: pc_res = vmbPushExtCallArgs(st, fn_st, pdll, psym, pret, psig, parg_regs, pdr)
+                                          st = pc_res["st"]
+                                          fn_st = pc_res["fn_st"]
+                                    }
                                     op == "LABEL" ==> {
                                           label_pc[a1] = fn_st["code_len"] as int64
                                     }
@@ -586,6 +750,7 @@ agent (CompilerLib) impl VmBinaryEncoderContract {
                                           mut as int64: cid = st["last_cid"] as int64
                                           mut as int64: dr = cur_rmap[res] as int64
                                           fn_st = vmbEmitInsnImm(fn_st, 2, 0, dr, cid)
+                                          reg_str_vals[res] = a1
                                     }
                                     op == "CONST_BOOL" ==> {
                                           mut as int64: bv = 0
@@ -1067,8 +1232,82 @@ agent (CompilerLib) impl VmBinaryEncoderContract {
                                                       }
                                                 }
                                           }
+                                          mut as string: ba1_call = vmbBareName(a1)
                                           #L Slice funcional de string: texto(2..3) (sem empilhar ARG)
                                           route {
+                                                a1 == "lowSizeOfStruct" or a1 == "lowAlignOfStruct" or ba1_call == "lowSizeOfStruct" or ba1_call == "lowAlignOfStruct" ==> {
+                                                      mut as string: st_nm = ""
+                                                      route { argc >= 1 and stdMapContainsKey(reg_str_vals, "" + arg_toks[1]) ==> { st_nm = "" + reg_str_vals["" + arg_toks[1]] } _ ==> {} }
+                                                      mut as int64: val_out = 0
+                                                      route {
+                                                            stdMapContainsKey(repr_structs, st_nm) ==> {
+                                                                  mut as map: stm = repr_structs[st_nm]
+                                                                  route { a1 == "lowSizeOfStruct" or ba1_call == "lowSizeOfStruct" ==> { val_out = stm["size"] as int64 } _ ==> { val_out = stm["align"] as int64 } }
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                      st = vmbInternConst(st, 2, val_out, "I:" + val_out)
+                                                      route { dr != 65535 ==> { fn_st = vmbEmitInsnImm(fn_st, 2, 0, dr, st["last_cid"] as int64) } _ ==> {} }
+                                                }
+                                                a1 == "lowOffsetOf" or ba1_call == "lowOffsetOf" ==> {
+                                                      mut as string: st_nm2 = ""
+                                                      mut as string: fl_nm2 = ""
+                                                      route { argc >= 1 and stdMapContainsKey(reg_str_vals, "" + arg_toks[1]) ==> { st_nm2 = "" + reg_str_vals["" + arg_toks[1]] } _ ==> {} }
+                                                      route { argc >= 2 and stdMapContainsKey(reg_str_vals, "" + arg_toks[2]) ==> { fl_nm2 = "" + reg_str_vals["" + arg_toks[2]] } _ ==> {} }
+                                                      mut as int64: off_out = 0
+                                                      route {
+                                                            stdMapContainsKey(repr_structs, st_nm2) ==> {
+                                                                  mut as map: stm2 = repr_structs[st_nm2]
+                                                                  mut as list of data: fls = stm2["fields"]
+                                                                  mut as int64: nflds = stdCollectionLength(fls)
+                                                                  mut as int64: fli = 1
+                                                                  infinite {
+                                                                        route {
+                                                                              fli > nflds ==> { break }
+                                                                              _ ==> {
+                                                                                    mut as map: flm = fls[fli]
+                                                                                    route { ("" + flm["name"]) == fl_nm2 ==> { off_out = flm["offset"] as int64; break } _ ==> {} }
+                                                                                    fli = fli + 1
+                                                                              }
+                                                                        }
+                                                                  }
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                      st = vmbInternConst(st, 2, off_out, "I:" + off_out)
+                                                      route { dr != 65535 ==> { fn_st = vmbEmitInsnImm(fn_st, 2, 0, dr, st["last_cid"] as int64) } _ ==> {} }
+                                                }
+                                                stdMapContainsKey(ext_funcs, a1) or stdMapContainsKey(ext_funcs, ba1_call) ==> {
+                                                      mut as string: ek_key = a1
+                                                      route { not stdMapContainsKey(ext_funcs, ek_key) ==> { ek_key = ba1_call } _ ==> {} }
+                                                      mut as map: ed_m = ext_funcs[ek_key]
+                                                      mut as string: elib = "" + ed_m["src_path"]
+                                                      mut as string: eskind = "" + ed_m["src_kind"]
+                                                      route {
+                                                            eskind == "file" and stdMapContainsKey(poly_file_libs, elib) ==> { elib = "" + poly_file_libs[elib] }
+                                                            elib == "" and stdCollectionLength(poly_shared_libs) > 0 ==> {
+                                                                  mut as int64: psi = 1
+                                                                  mut as int64: npsi = stdCollectionLength(poly_shared_libs)
+                                                                  infinite {
+                                                                        route {
+                                                                              psi > npsi ==> { break }
+                                                                              _ ==> {
+                                                                                    mut as string: psl_item = "" + poly_shared_libs[psi]
+                                                                                    route { elib == "" ==> { elib = psl_item } _ ==> { elib = elib + "|" + psl_item } }
+                                                                                    psi = psi + 1
+                                                                              }
+                                                                        }
+                                                                  }
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                      mut as string: ecsym = "" + ed_m["csym"]
+                                                      mut as string: eret = "" + ed_m["ret_type"]
+                                                      mut as string: esig = vmbTypesCsvToSigSpec("" + ed_m["param_types_csv"])
+                                                      mut as map: ec_res = vmbPushExtCallArgs(st, fn_st, elib, ecsym, eret, esig, arg_regs, dr)
+                                                      st = ec_res["st"]
+                                                      fn_st = ec_res["fn_st"]
+                                                }
                                                 local_fid < 0 and a1 != "spy" and a1 != "stdSpy" and argc == 1 and (stdMapContainsKey(cur_rmap, a1) or stdMapContainsKey(global_map, a1)) ==> {
                                                       mut as map: rv_s = vmbResolveValReg(st, fn_st, a1)
                                                       st = rv_s["st"]
@@ -1248,6 +1487,18 @@ agent (CompilerLib) impl VmBinaryEncoderContract {
             st["num_consts"] = 0
             st["last_id"] = 0
             st["last_cid"] = 0
+            st["extern_funcs"] = map{}
+            route { stdMapContainsKey(fmir_module, "extern_funcs") ==> { st["extern_funcs"] = fmir_module["extern_funcs"] } _ ==> {} }
+            st["repr_structs"] = map{}
+            route { stdMapContainsKey(fmir_module, "repr_structs") ==> { st["repr_structs"] = fmir_module["repr_structs"] } _ ==> {} }
+            st["poly_inline"] = map{}
+            route { stdMapContainsKey(fmir_module, "poly_inline") ==> { st["poly_inline"] = fmir_module["poly_inline"] } _ ==> {} }
+            st["poly_sym_libs"] = map{}
+            route { stdMapContainsKey(fmir_module, "poly_sym_libs") ==> { st["poly_sym_libs"] = fmir_module["poly_sym_libs"] } _ ==> {} }
+            st["poly_file_libs"] = map{}
+            route { stdMapContainsKey(fmir_module, "poly_file_libs") ==> { st["poly_file_libs"] = fmir_module["poly_file_libs"] } _ ==> {} }
+            st["poly_shared_libs"] = []
+            route { stdMapContainsKey(fmir_module, "poly_shared_libs") ==> { st["poly_shared_libs"] = fmir_module["poly_shared_libs"] } _ ==> {} }
 
             #L 1. Coleta funcoes alcancaveis e monta indice 0-based (0 = main, 1..N = funcoes)
             mut as list of data: sel_keys = vmCollectReachableFunctions(fmir_module)

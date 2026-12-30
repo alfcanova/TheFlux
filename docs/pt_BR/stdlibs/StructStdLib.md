@@ -1,7 +1,7 @@
-# 📚 `StructStdLib` — Introspecção, Validação de Esquema e Clonagem Profunda de Estruturas
+# 📚 `StructStdLib` — Introspecção, Layout Real (`repr(C)`) e Clonagem de Estruturas
 
 > **Pilar Arquitetural**: Pilar 2 (Estruturas & Estados)  
-> **Status**: ✅ Homologado com 100% de Paridade nos 6 Backends (`in`, `vm`, `vmr`, `llvm`, `wat`, `wasm`)  
+> **Status**: ✅ Homologado na v1.2.0 (`in`, FVM v2 `vm`/`vmr`, `llvm`, `wat`/`was` 1.0/2.0/3.0)  
 > **Arquivo Mestre**: `stdlib/StructStdLib/StructStdLib.fdsl`  
 > **Modo de Importação**: `use StructStdLib` ou `use StructStdLib::<Modulo>::<operacao>`
 
@@ -11,12 +11,12 @@
 
 A biblioteca padrão **`StructStdLib`** integra o ecossistema oficial da linguagem TheFlux, fornecendo suporte de nível de sistema e algoritmos nativos certificados.
 
-Utilitários para manipulação reflexiva de estruturas (`struct`): introspecção de nomes de campos e tipos associados, verificação de conformidade estrutural, cópia profunda (deep clone) e serialização em memória.
+Introspecção e métricas reais de memória para `struct` (`StructMemory.fdsl` com metadados `stdStructMetaPacked` emitidos pelo compilador): tamanho real (`structSizeOf`), alinhamento (`structAlignOf`), offset exato de cada campo (`structFieldOffset`), validação de esquema e cópia profunda.
 
 ### 1.1 Características e Princípios de Design
 - **Compilação e Fusão Estática**: Todos os módulos de domínio são fundidos no agente unificado `StructStdLib` em tempo de compilação, sem sobrecarga (*overhead*) de despacho indireto.
 - **Isolamento e Segurança**: As operações verificam limites operacionais e utilizam despacho por contratos formais rigorosos.
-- **Compatibilidade Multi-Backend**: Execução bit-a-bit idêntica em interpretador (`in`), bytecode (`vm`, `vmr`), nativo AOT (`llvm`) e WebAssembly (`wat`, `wasm`).
+- **Compatibilidade Multi-Alvo**: Integração nativa no interpretador (`in`), FVM v2 (`vm`, `vmr` binário `FLXB`), nativo AOT (`llvm` sobre `libfluxrt` Rust) e alvos WebAssembly (`wat`/`was` 1.0, 2.0 e 3.0, exceto APIs de host ou hardware bloqueadas por `SEM018`/`SEM019`).
 
 ---
 

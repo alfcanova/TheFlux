@@ -1,0 +1,609 @@
+#L ==============================================================================
+#L TheFlux Standard Library: HashStdLib
+#L Dominio Interno: HashCryptoModern (SHA-3/Keccak, BLAKE2s, BLAKE2b, BLAKE3, Ascon)
+#L ==============================================================================
+
+agent (HashStdLib) {
+      #L -- Keccak-f[1600] / SHA-3 (FIPS 202) ---------------------------------
+      op _hashKeccakBytes (as list of int64: bs, as int64: rate_bytes, as int64: suffix, as int64: out_bytes) as list of int64 ==> {
+            mut as list of int64: rc_h = [0, 0, 2147483648, 2147483648, 0, 0, 2147483648, 2147483648, 0, 0, 0, 0, 0, 2147483648, 2147483648, 2147483648, 2147483648, 2147483648, 0, 2147483648, 2147483648, 2147483648, 0, 2147483648]
+            mut as list of int64: rc_l = [1, 32898, 32906, 2147516416, 32907, 2147483649, 2147516545, 32777, 138, 136, 2147516425, 2147483658, 2147516555, 139, 32905, 32771, 32770, 128, 32778, 2147483658, 2147516545, 32896, 2147483649, 2147516424]
+            mut as list of int64: rho = [0, 1, 62, 28, 27, 36, 44, 6, 55, 20, 3, 10, 43, 25, 39, 41, 45, 15, 21, 8, 18, 2, 61, 56, 14]
+            mut as list of int64: pi_dst = [1, 11, 21, 6, 16, 17, 2, 12, 22, 7, 8, 18, 3, 13, 23, 24, 9, 19, 4, 14, 15, 25, 10, 20, 5]
+            mut as list of int64: chi1 = [2, 3, 4, 5, 1, 7, 8, 9, 10, 6, 12, 13, 14, 15, 11, 17, 18, 19, 20, 16, 22, 23, 24, 25, 21]
+            mut as list of int64: chi2 = [3, 4, 5, 1, 2, 8, 9, 10, 6, 7, 13, 14, 15, 11, 12, 18, 19, 20, 16, 17, 23, 24, 25, 21, 22]
+            mut as list of int64: th_p = [5, 1, 2, 3, 4]
+            mut as list of int64: th_n = [2, 3, 4, 5, 1]
+            mut as list of int64: sh = _hZeros(25)
+            mut as list of int64: sl = _hZeros(25)
+            mut as list of int64: bh = _hZeros(25)
+            mut as list of int64: bl = _hZeros(25)
+            mut as list of int64: ch = _hZeros(5)
+            mut as list of int64: cl = _hZeros(5)
+            mut as list of int64: dh = _hZeros(5)
+            mut as list of int64: dl = _hZeros(5)
+            mut as int64: mask = 4294967295
+
+            #L Construcao do buffer com padding pad10*1
+            mut as int64: nb = stdCollectionLength(bs)
+            mut as int64: total = ((nb /i rate_bytes) + 1) * rate_bytes
+            mut as list of int64: pad = _hZeros(total)
+            mut as int64: pi = 1
+            infinite (pi <= nb) {
+                  pad[pi] = bs[pi] & 255
+                  pi = pi + 1
+            }
+            pad[nb + 1] = pad[nb + 1] ^ suffix
+            pad[total] = pad[total] ^ 128
+
+            mut as int64: off = 0
+            infinite (off < total) {
+                  mut as int64: bi = 0
+                  infinite (bi < rate_bytes) {
+                        mut as int64: lane = (bi /i 8) + 1
+                        mut as int64: sb = bi /r 8
+                        mut as int64: bv = pad[off + bi + 1]
+                        route {
+                              sb < 4 ==> { sl[lane] = sl[lane] ^ (bv << (sb * 8)) }
+                              _ ==> { sh[lane] = sh[lane] ^ (bv << ((sb - 4) * 8)) }
+                        }
+                        bi = bi + 1
+                  }
+
+                  mut as int64: rnd = 1
+                  infinite (rnd <= 24) {
+                        #L Theta
+                        mut as int64: x = 1
+                        infinite (x <= 5) {
+                              ch[x] = (sh[x] ^ sh[x + 5] ^ sh[x + 10] ^ sh[x + 15] ^ sh[x + 20]) & mask
+                              cl[x] = (sl[x] ^ sl[x + 5] ^ sl[x + 10] ^ sl[x + 15] ^ sl[x + 20]) & mask
+                              x = x + 1
+                        }
+                        x = 1
+                        infinite (x <= 5) {
+                              mut as int64: xp = th_p[x]
+                              mut as int64: xn = th_n[x]
+                              dh[x] = (ch[xp] ^ ((ch[xn] << 1) | (cl[xn] >> 31))) & mask
+                              dl[x] = (cl[xp] ^ ((cl[xn] << 1) | (ch[xn] >> 31))) & mask
+                              x = x + 1
+                        }
+                        #L Theta xor + Rho + Pi em uma passagem direta
+                        mut as int64: s_i = 1
+                        mut as int64: col_i = 1
+                        infinite (s_i <= 25) {
+                              mut as int64: dst = pi_dst[s_i]
+                              mut as int64: rrot = rho[s_i]
+                              mut as int64: vh = (sh[s_i] ^ dh[col_i]) & mask
+                              mut as int64: vl = (sl[s_i] ^ dl[col_i]) & mask
+                              route {
+                                    rrot == 0 ==> {
+                                          bh[dst] = vh
+                                          bl[dst] = vl
+                                    }
+                                    rrot < 32 ==> {
+                                          bh[dst] = ((vh << rrot) | (vl >> (32 - rrot))) & mask
+                                          bl[dst] = ((vl << rrot) | (vh >> (32 - rrot))) & mask
+                                    }
+                                    rrot == 32 ==> {
+                                          bh[dst] = vl
+                                          bl[dst] = vh
+                                    }
+                                    _ ==> {
+                                          mut as int64: rk = rrot - 32
+                                          bh[dst] = ((vl << rk) | (vh >> (32 - rk))) & mask
+                                          bl[dst] = ((vh << rk) | (vl >> (32 - rk))) & mask
+                                    }
+                              }
+                              col_i = col_i + 1
+                              route { col_i > 5 ==> { col_i = 1 } }
+                              s_i = s_i + 1
+                        }
+
+                        #L Chi
+                        mut as int64: c_i = 1
+                        infinite (c_i <= 25) {
+                              mut as int64: j1 = chi1[c_i]
+                              mut as int64: j2 = chi2[c_i]
+                              sh[c_i] = (bh[c_i] ^ ((mask ^ bh[j1]) & bh[j2])) & mask
+                              sl[c_i] = (bl[c_i] ^ ((mask ^ bl[j1]) & bl[j2])) & mask
+                              c_i = c_i + 1
+                        }
+
+                        #L Iota
+                        sh[1] = (sh[1] ^ rc_h[rnd]) & mask
+                        sl[1] = (sl[1] ^ rc_l[rnd]) & mask
+                        rnd = rnd + 1
+                  }
+                  off = off + rate_bytes
+            }
+            emit(nice, _hWords64LeToBytes(sh, sl, out_bytes), "ok")
+      }
+
+      #L -- BLAKE2s (RFC 7693) ------------------------------------------------
+      op _hcB2sCompress (as list of int64: h_in, as list of int64: m, as int64: t0, as int64: t1, as int64: f0) as list of int64 ==> {
+            mut as list of int64: iv = [1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924, 528734635, 1541459225]
+            mut as list of int64: sig = [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15, 14,10,4,8,9,15,13,6,1,12,0,2,11,7,5,3, 11,8,12,0,5,2,15,13,10,14,3,6,7,1,9,4, 7,9,3,1,13,12,11,14,2,6,5,10,4,0,15,8, 9,0,5,7,2,4,10,15,14,1,11,12,6,8,3,13, 2,12,6,10,0,11,8,3,4,13,7,5,15,14,1,9, 12,5,1,15,14,13,4,10,0,7,6,3,9,2,8,11, 13,11,7,14,12,1,3,9,5,0,15,4,8,6,2,10, 6,15,14,9,11,3,0,8,12,2,13,7,1,4,10,5, 10,2,8,4,7,6,1,5,15,11,9,14,3,12,13,0]
+            mut as list of int64: va = [1, 2, 3, 4, 1, 2, 3, 4]
+            mut as list of int64: vb = [5, 6, 7, 8, 6, 7, 8, 5]
+            mut as list of int64: vc = [9, 10, 11, 12, 11, 12, 9, 10]
+            mut as list of int64: vd = [13, 14, 15, 16, 16, 13, 14, 15]
+            mut as int64: mask = 4294967295
+            mut as list of int64: v = _hZeros(16)
+            mut as int64: i = 1
+            infinite (i <= 8) {
+                  v[i] = h_in[i] & mask
+                  v[i + 8] = iv[i]
+                  i = i + 1
+            }
+            v[13] = (v[13] ^ t0) & mask
+            v[14] = (v[14] ^ t1) & mask
+            v[15] = (v[15] ^ f0) & mask
+
+            mut as int64: rnd = 0
+            infinite (rnd < 10) {
+                  mut as int64: base = rnd * 16
+                  mut as int64: g = 1
+                  infinite (g <= 8) {
+                        mut as int64: ia = va[g]
+                        mut as int64: ib = vb[g]
+                        mut as int64: ic = vc[g]
+                        mut as int64: id = vd[g]
+                        mut as int64: x = m[sig[base + (g - 1) * 2 + 1] + 1]
+                        mut as int64: y = m[sig[base + (g - 1) * 2 + 2] + 1]
+                        v[ia] = (v[ia] + v[ib] + x) & mask
+                        v[id] = _hRotr32(v[id] ^ v[ia], 16)
+                        v[ic] = (v[ic] + v[id]) & mask
+                        v[ib] = _hRotr32(v[ib] ^ v[ic], 12)
+                        v[ia] = (v[ia] + v[ib] + y) & mask
+                        v[id] = _hRotr32(v[id] ^ v[ia], 8)
+                        v[ic] = (v[ic] + v[id]) & mask
+                        v[ib] = _hRotr32(v[ib] ^ v[ic], 7)
+                        g = g + 1
+                  }
+                  rnd = rnd + 1
+            }
+            mut as list of int64: h_out = _hZeros(8)
+            i = 1
+            infinite (i <= 8) {
+                  h_out[i] = (h_in[i] ^ v[i] ^ v[i + 8]) & mask
+                  i = i + 1
+            }
+            emit(nice, h_out, "ok")
+      }
+
+      op _hashBlake2sBytes (as list of int64: bs, as int64: out_bytes) as list of int64 ==> {
+            mut as int64: mask = 4294967295
+            mut as list of int64: h = [1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924, 528734635, 1541459225]
+            h[1] = (h[1] ^ (16842752 + out_bytes)) & mask
+            mut as int64: n = stdCollectionLength(bs)
+            mut as int64: off = 0
+            mut as int64: first = 1
+            infinite (first == 1 or off < n) {
+                  first = 0
+                  mut as int64: end_p = off + 64
+                  mut as bool: is_last = false
+                  route {
+                        end_p >= n ==> {
+                              end_p = n
+                              is_last = true
+                        }
+                  }
+                  mut as list of int64: blk = _hZeros(64)
+                  mut as int64: bi = 1
+                  mut as int64: cnt = end_p - off
+                  infinite (bi <= cnt) {
+                        blk[bi] = bs[off + bi] & 255
+                        bi = bi + 1
+                  }
+                  mut as list of int64: m = _hZeros(16)
+                  mut as int64: wi = 1
+                  infinite (wi <= 16) {
+                        mut as int64: bo = (wi - 1) * 4
+                        m[wi] = (blk[bo + 1] | (blk[bo + 2] << 8) | (blk[bo + 3] << 16) | (blk[bo + 4] << 24)) & mask
+                        wi = wi + 1
+                  }
+                  mut as int64: f0 = 0
+                  route { is_last ==> { f0 = mask } }
+                  mut as int64: t0 = end_p & mask
+                  mut as int64: t1 = (end_p >> 32) & mask
+                  h = _hcB2sCompress(h, m, t0, t1, f0)
+                  off = off + 64
+                  route { is_last ==> { break } }
+            }
+            mut as list of int64: all_b = _hWords32LeToBytes(h, 8)
+            emit(nice, _hSliceBytes(all_b, 1, out_bytes), "ok")
+      }
+
+      #L -- BLAKE2b (RFC 7693) ------------------------------------------------
+      op _hashBlake2bBytes (as list of int64: bs, as int64: out_bytes) as list of int64 ==> {
+            mut as int64: mask = 4294967295
+            mut as list of int64: hh = [1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924, 528734635, 1541459225]
+            mut as list of int64: hl = [4089235720, 2227873595, 4271175723, 1595750129, 2917565137, 725511199, 4215389547, 327033209]
+            mut as list of int64: ivh = [1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924, 528734635, 1541459225]
+            mut as list of int64: ivl = [4089235720, 2227873595, 4271175723, 1595750129, 2917565137, 725511199, 4215389547, 327033209]
+            hl[1] = (hl[1] ^ (16842752 + out_bytes)) & mask
+
+            mut as list of int64: sig = [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15, 14,10,4,8,9,15,13,6,1,12,0,2,11,7,5,3, 11,8,12,0,5,2,15,13,10,14,3,6,7,1,9,4, 7,9,3,1,13,12,11,14,2,6,5,10,4,0,15,8, 9,0,5,7,2,4,10,15,14,1,11,12,6,8,3,13, 2,12,6,10,0,11,8,3,4,13,7,5,15,14,1,9, 12,5,1,15,14,13,4,10,0,7,6,3,9,2,8,11, 13,11,7,14,12,1,3,9,5,0,15,4,8,6,2,10, 6,15,14,9,11,3,0,8,12,2,13,7,1,4,10,5, 10,2,8,4,7,6,1,5,15,11,9,14,3,12,13,0, 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15, 14,10,4,8,9,15,13,6,1,12,0,2,11,7,5,3]
+            mut as list of int64: va = [1, 2, 3, 4, 1, 2, 3, 4]
+            mut as list of int64: vb = [5, 6, 7, 8, 6, 7, 8, 5]
+            mut as list of int64: vc = [9, 10, 11, 12, 11, 12, 9, 10]
+            mut as list of int64: vd = [13, 14, 15, 16, 16, 13, 14, 15]
+
+            mut as int64: n = stdCollectionLength(bs)
+            mut as int64: off = 0
+            mut as int64: first = 1
+            infinite (first == 1 or off < n) {
+                  first = 0
+                  mut as int64: end_p = off + 128
+                  mut as bool: is_last = false
+                  route {
+                        end_p >= n ==> {
+                              end_p = n
+                              is_last = true
+                        }
+                  }
+                  mut as list of int64: blk = _hZeros(128)
+                  mut as int64: bi = 1
+                  mut as int64: cnt = end_p - off
+                  infinite (bi <= cnt) {
+                        blk[bi] = bs[off + bi] & 255
+                        bi = bi + 1
+                  }
+                  mut as list of int64: mh = _hZeros(16)
+                  mut as list of int64: ml = _hZeros(16)
+                  mut as int64: wi = 1
+                  infinite (wi <= 16) {
+                        mut as int64: bo = (wi - 1) * 8
+                        ml[wi] = (blk[bo + 1] | (blk[bo + 2] << 8) | (blk[bo + 3] << 16) | (blk[bo + 4] << 24)) & mask
+                        mh[wi] = (blk[bo + 5] | (blk[bo + 6] << 8) | (blk[bo + 7] << 16) | (blk[bo + 8] << 24)) & mask
+                        wi = wi + 1
+                  }
+                  mut as list of int64: vh = _hZeros(16)
+                  mut as list of int64: vl = _hZeros(16)
+                  mut as int64: i = 1
+                  infinite (i <= 8) {
+                        vh[i] = hh[i]
+                        vl[i] = hl[i]
+                        vh[i + 8] = ivh[i]
+                        vl[i + 8] = ivl[i]
+                        i = i + 1
+                  }
+                  vl[13] = (vl[13] ^ (end_p & mask)) & mask
+                  vh[13] = (vh[13] ^ ((end_p >> 32) & mask)) & mask
+                  route {
+                        is_last ==> {
+                              vl[15] = vl[15] ^ mask
+                              vh[15] = vh[15] ^ mask
+                        }
+                  }
+
+                  mut as int64: rnd = 0
+                  infinite (rnd < 12) {
+                        mut as int64: base = rnd * 16
+                        mut as int64: g = 1
+                        infinite (g <= 8) {
+                              mut as int64: ia = va[g]
+                              mut as int64: ib = vb[g]
+                              mut as int64: ic = vc[g]
+                              mut as int64: id = vd[g]
+                              mut as int64: mx = sig[base + (g - 1) * 2 + 1] + 1
+                              mut as int64: my = sig[base + (g - 1) * 2 + 2] + 1
+
+                              mut as int64: s1l = vl[ia] + vl[ib] + ml[mx]
+                              vl[ia] = s1l & mask
+                              vh[ia] = (vh[ia] + vh[ib] + mh[mx] + (s1l >> 32)) & mask
+                              mut as int64: xh1 = vh[id] ^ vh[ia]
+                              mut as int64: xl1 = vl[id] ^ vl[ia]
+                              vh[id] = xl1
+                              vl[id] = xh1
+
+                              mut as int64: s2l = vl[ic] + vl[id]
+                              vl[ic] = s2l & mask
+                              vh[ic] = (vh[ic] + vh[id] + (s2l >> 32)) & mask
+                              mut as int64: xh2 = vh[ib] ^ vh[ic]
+                              mut as int64: xl2 = vl[ib] ^ vl[ic]
+                              vh[ib] = _hRotr64Hi(xh2, xl2, 24)
+                              vl[ib] = _hRotr64Lo(xh2, xl2, 24)
+
+                              mut as int64: s3l = vl[ia] + vl[ib] + ml[my]
+                              vl[ia] = s3l & mask
+                              vh[ia] = (vh[ia] + vh[ib] + mh[my] + (s3l >> 32)) & mask
+                              mut as int64: xh3 = vh[id] ^ vh[ia]
+                              mut as int64: xl3 = vl[id] ^ vl[ia]
+                              vh[id] = _hRotr64Hi(xh3, xl3, 16)
+                              vl[id] = _hRotr64Lo(xh3, xl3, 16)
+
+                              mut as int64: s4l = vl[ic] + vl[id]
+                              vl[ic] = s4l & mask
+                              vh[ic] = (vh[ic] + vh[id] + (s4l >> 32)) & mask
+                              mut as int64: xh4 = vh[ib] ^ vh[ic]
+                              mut as int64: xl4 = vl[ib] ^ vl[ic]
+                              vh[ib] = _hRotr64Hi(xh4, xl4, 63)
+                              vl[ib] = _hRotr64Lo(xh4, xl4, 63)
+                              g = g + 1
+                        }
+                        rnd = rnd + 1
+                  }
+                  i = 1
+                  infinite (i <= 8) {
+                        hh[i] = (hh[i] ^ vh[i] ^ vh[i + 8]) & mask
+                        hl[i] = (hl[i] ^ vl[i] ^ vl[i + 8]) & mask
+                        i = i + 1
+                  }
+                  off = off + 128
+                  route { is_last ==> { break } }
+            }
+            emit(nice, _hWords64LeToBytes(hh, hl, out_bytes), "ok")
+      }
+
+      #L -- BLAKE3 (Especificacao Oficial: Chunks 1024B + Merkle Parent) -----
+      op _hcB3Compress (as list of int64: cv, as list of int64: m, as int64: ctr_lo, as int64: ctr_hi, as int64: blk_len, as int64: flags) as list of int64 ==> {
+            mut as list of int64: iv = [1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924, 528734635, 1541459225]
+            mut as list of int64: perm = [2, 6, 3, 10, 7, 0, 4, 13, 1, 11, 12, 5, 9, 14, 15, 8]
+            mut as list of int64: va = [1, 2, 3, 4, 1, 2, 3, 4]
+            mut as list of int64: vb = [5, 6, 7, 8, 6, 7, 8, 5]
+            mut as list of int64: vc = [9, 10, 11, 12, 11, 12, 9, 10]
+            mut as list of int64: vd = [13, 14, 15, 16, 16, 13, 14, 15]
+            mut as int64: mask = 4294967295
+            mut as list of int64: st = [cv[1], cv[2], cv[3], cv[4], cv[5], cv[6], cv[7], cv[8], iv[1], iv[2], iv[3], iv[4], ctr_lo & mask, ctr_hi & mask, blk_len & mask, flags & mask]
+            mut as list of int64: msg = []
+            mut as int64: i = 1
+            infinite (i <= 16) {
+                  msg[i] = m[i] & mask
+                  i = i + 1
+            }
+
+            mut as int64: rnd = 1
+            infinite (rnd <= 7) {
+                  mut as int64: g = 1
+                  infinite (g <= 8) {
+                        mut as int64: ia = va[g]
+                        mut as int64: ib = vb[g]
+                        mut as int64: ic = vc[g]
+                        mut as int64: id = vd[g]
+                        mut as int64: mx = msg[(g - 1) * 2 + 1]
+                        mut as int64: my = msg[(g - 1) * 2 + 2]
+                        st[ia] = (st[ia] + st[ib] + mx) & mask
+                        st[id] = _hRotr32(st[id] ^ st[ia], 16)
+                        st[ic] = (st[ic] + st[id]) & mask
+                        st[ib] = _hRotr32(st[ib] ^ st[ic], 12)
+                        st[ia] = (st[ia] + st[ib] + my) & mask
+                        st[id] = _hRotr32(st[id] ^ st[ia], 8)
+                        st[ic] = (st[ic] + st[id]) & mask
+                        st[ib] = _hRotr32(st[ib] ^ st[ic], 7)
+                        g = g + 1
+                  }
+                  mut as list of int64: next_m = []
+                  i = 1
+                  infinite (i <= 16) {
+                        next_m[i] = msg[perm[i] + 1]
+                        i = i + 1
+                  }
+                  msg = next_m
+                  rnd = rnd + 1
+            }
+            i = 1
+            infinite (i <= 8) {
+                  st[i] = (st[i] ^ st[i + 8]) & mask
+                  st[i + 8] = (st[i + 8] ^ cv[i]) & mask
+                  i = i + 1
+            }
+            emit(nice, st, "ok")
+      }
+
+      op _hcB3ParentCv (as list of int64: left_cv, as list of int64: right_cv, as list of int64: iv, as int64: flags) as list of int64 ==> {
+            mut as list of int64: pm = []
+            mut as int64: i = 1
+            infinite (i <= 8) {
+                  pm[i] = left_cv[i]
+                  pm[i + 8] = right_cv[i]
+                  i = i + 1
+            }
+            mut as list of int64: full = _hcB3Compress(iv, pm, 0, 0, 64, flags)
+            mut as list of int64: cv = []
+            i = 1
+            infinite (i <= 8) {
+                  cv[i] = full[i]
+                  i = i + 1
+            }
+            emit(nice, cv, "ok")
+      }
+
+      op _hashBlake3Bytes (as list of int64: bs) as list of int64 ==> {
+            mut as int64: mask = 4294967295
+            mut as list of int64: iv = [1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924, 528734635, 1541459225]
+            mut as int64: n = stdCollectionLength(bs)
+            mut as list of int64: cvs = []
+            mut as int64: n_chunks = 0
+            mut as int64: off = 0
+            mut as int64: first = 1
+            infinite (first == 1 or off < n) {
+                  first = 0
+                  mut as int64: chunk_end = off + 1024
+                  route { chunk_end > n ==> { chunk_end = n } }
+                  mut as list of int64: cv = [iv[1], iv[2], iv[3], iv[4], iv[5], iv[6], iv[7], iv[8]]
+                  mut as int64: c_off = off
+                  mut as int64: blk_idx = 0
+                  mut as int64: is_single_chunk = (off == 0 and chunk_end == n)
+                  mut as int64: c_first = 1
+                  infinite (c_first == 1 or c_off < chunk_end) {
+                        c_first = 0
+                        mut as int64: b_end = c_off + 64
+                        route { b_end > chunk_end ==> { b_end = chunk_end } }
+                        mut as int64: b_len = b_end - c_off
+                        mut as list of int64: blk = _hZeros(64)
+                        mut as int64: bi = 1
+                        infinite (bi <= b_len) {
+                              blk[bi] = bs[c_off + bi] & 255
+                              bi = bi + 1
+                        }
+                        mut as list of int64: mw = _hZeros(16)
+                        mut as int64: wi = 1
+                        infinite (wi <= 16) {
+                              mut as int64: bo = (wi - 1) * 4
+                              mw[wi] = (blk[bo + 1] | (blk[bo + 2] << 8) | (blk[bo + 3] << 16) | (blk[bo + 4] << 24)) & mask
+                              wi = wi + 1
+                        }
+                        mut as int64: dflags = 0
+                        route { blk_idx == 0 ==> { dflags = dflags | 1 } }
+                        route {
+                              b_end >= chunk_end ==> {
+                                    dflags = dflags | 2
+                                    route { is_single_chunk ==> { dflags = dflags | 8 } }
+                              }
+                        }
+                        mut as list of int64: st = _hcB3Compress(cv, mw, n_chunks, 0, b_len, dflags)
+                        mut as int64: ci = 1
+                        infinite (ci <= 8) {
+                              cv[ci] = st[ci]
+                              ci = ci + 1
+                        }
+                        blk_idx = blk_idx + 1
+                        c_off = c_off + 64
+                        route { b_end >= chunk_end ==> { break } }
+                  }
+                  n_chunks = n_chunks + 1
+                  mut as int64: ci = 1
+                  infinite (ci <= 8) {
+                        cvs[(n_chunks - 1) * 8 + ci] = cv[ci]
+                        ci = ci + 1
+                  }
+                  off = off + 1024
+                  route { chunk_end >= n ==> { break } }
+            }
+            infinite (n_chunks > 1) {
+                  mut as list of int64: next_cvs = []
+                  mut as int64: next_n = 0
+                  mut as int64: pairs = n_chunks /i 2
+                  mut as bool: is_final_lvl = (pairs == 1 and (n_chunks /r 2) == 0)
+                  mut as int64: p = 0
+                  infinite (p < pairs) {
+                        mut as list of int64: lcv = _hSliceBytes(cvs, p * 16 + 1, 8)
+                        mut as list of int64: rcv = _hSliceBytes(cvs, p * 16 + 9, 8)
+                        mut as int64: pflags = 4
+                        route { is_final_lvl ==> { pflags = 12 } }
+                        mut as list of int64: pcv = _hcB3ParentCv(lcv, rcv, iv, pflags)
+                        next_n = next_n + 1
+                        mut as int64: ci = 1
+                        infinite (ci <= 8) {
+                              next_cvs[(next_n - 1) * 8 + ci] = pcv[ci]
+                              ci = ci + 1
+                        }
+                        p = p + 1
+                  }
+                  route {
+                        (n_chunks /r 2) == 1 ==> {
+                              mut as int64: last_off = (n_chunks - 1) * 8
+                              next_n = next_n + 1
+                              mut as int64: ci = 1
+                              infinite (ci <= 8) {
+                                    next_cvs[(next_n - 1) * 8 + ci] = cvs[last_off + ci]
+                                    ci = ci + 1
+                              }
+                        }
+                  }
+                  cvs = next_cvs
+                  n_chunks = next_n
+            }
+            mut as list of int64: out_w = _hSliceBytes(cvs, 1, 8)
+            emit(nice, _hWords32LeToBytes(out_w, 8), "ok")
+      }
+
+      #L -- Ascon-Hash v1.2 (320-bit permutation p[12], Big-Endian lanes) -----
+      op _hcAsconP12 (as list of int64: sh_in, as list of int64: sl_in) as list of int64 ==> {
+            mut as list of int64: sh = [sh_in[1], sh_in[2], sh_in[3], sh_in[4], sh_in[5]]
+            mut as list of int64: sl = [sl_in[1], sl_in[2], sl_in[3], sl_in[4], sl_in[5]]
+            mut as list of int64: rc = [240, 225, 210, 195, 180, 165, 150, 135, 120, 105, 90, 75]
+            mut as int64: mask = 4294967295
+            mut as int64: r = 1
+            infinite (r <= 12) {
+                  sl[3] = (sl[3] ^ rc[r]) & mask
+                  sh[1] = (sh[1] ^ sh[5]) & mask
+                  sl[1] = (sl[1] ^ sl[5]) & mask
+                  sh[5] = (sh[5] ^ sh[4]) & mask
+                  sl[5] = (sl[5] ^ sl[4]) & mask
+                  sh[3] = (sh[3] ^ sh[2]) & mask
+                  sl[3] = (sl[3] ^ sl[2]) & mask
+
+                  mut as list of int64: th = [0, 0, 0, 0, 0]
+                  mut as list of int64: tl = [0, 0, 0, 0, 0]
+                  mut as int64: i = 1
+                  infinite (i <= 5) {
+                        mut as int64: nxt = (i /r 5) + 1
+                        th[i] = (sh[i] ^ ((mask ^ sh[nxt]) & sh[(nxt /r 5) + 1])) & mask
+                        tl[i] = (sl[i] ^ ((mask ^ sl[nxt]) & sl[(nxt /r 5) + 1])) & mask
+                        i = i + 1
+                  }
+                  th[2] = (th[2] ^ th[1]) & mask
+                  tl[2] = (tl[2] ^ tl[1]) & mask
+                  th[1] = (th[1] ^ th[5]) & mask
+                  tl[1] = (tl[1] ^ tl[5]) & mask
+                  th[4] = (th[4] ^ th[3]) & mask
+                  tl[4] = (tl[4] ^ tl[3]) & mask
+                  th[3] = (th[3] ^ mask) & mask
+                  tl[3] = (tl[3] ^ mask) & mask
+
+                  sh[1] = (th[1] ^ (((th[1] >> 19) | ((tl[1] << 13) & mask)) & mask) ^ (((th[1] >> 28) | ((tl[1] << 4) & mask)) & mask)) & mask
+                  sl[1] = (tl[1] ^ (((tl[1] >> 19) | ((th[1] << 13) & mask)) & mask) ^ (((tl[1] >> 28) | ((th[1] << 4) & mask)) & mask)) & mask
+                  sh[2] = (th[2] ^ (((tl[2] >> 29) | ((th[2] << 3) & mask)) & mask) ^ (((tl[2] >> 7) | ((th[2] << 25) & mask)) & mask)) & mask
+                  sl[2] = (tl[2] ^ (((th[2] >> 29) | ((tl[2] << 3) & mask)) & mask) ^ (((th[2] >> 7) | ((tl[2] << 25) & mask)) & mask)) & mask
+                  sh[3] = (th[3] ^ (((th[3] >> 1) | ((tl[3] << 31) & mask)) & mask) ^ (((th[3] >> 6) | ((tl[3] << 26) & mask)) & mask)) & mask
+                  sl[3] = (tl[3] ^ (((tl[3] >> 1) | ((th[3] << 31) & mask)) & mask) ^ (((tl[3] >> 6) | ((th[3] << 26) & mask)) & mask)) & mask
+                  sh[4] = (th[4] ^ (((th[4] >> 10) | ((tl[4] << 22) & mask)) & mask) ^ (((th[4] >> 17) | ((tl[4] << 15) & mask)) & mask)) & mask
+                  sl[4] = (tl[4] ^ (((tl[4] >> 10) | ((th[4] << 22) & mask)) & mask) ^ (((tl[4] >> 17) | ((th[4] << 15) & mask)) & mask)) & mask
+                  sh[5] = (th[5] ^ (((th[5] >> 7) | ((tl[5] << 25) & mask)) & mask) ^ (((tl[5] >> 9) | ((th[5] << 23) & mask)) & mask)) & mask
+                  sl[5] = (tl[5] ^ (((tl[5] >> 7) | ((th[5] << 25) & mask)) & mask) ^ (((th[5] >> 9) | ((tl[5] << 23) & mask)) & mask)) & mask
+                  r = r + 1
+            }
+            emit(nice, [sh[1], sh[2], sh[3], sh[4], sh[5], sl[1], sl[2], sl[3], sl[4], sl[5]], "ok")
+      }
+
+      op _hashAsconBytes (as list of int64: bs) as list of int64 ==> {
+            mut as list of int64: st = _hcAsconP12([4197376, 0, 0, 0, 0], [256, 0, 0, 0, 0])
+            mut as list of int64: sh = [st[1], st[2], st[3], st[4], st[5]]
+            mut as list of int64: sl = [st[6], st[7], st[8], st[9], st[10]]
+            mut as int64: n = stdCollectionLength(bs)
+            mut as int64: nb = ((n /i 8) + 1) * 8
+            mut as list of int64: pad = _hZeros(nb)
+            mut as int64: i = 1
+            infinite (i <= n) {
+                  pad[i] = bs[i] & 255
+                  i = i + 1
+            }
+            pad[n + 1] = 128
+            mut as int64: off = 0
+            infinite (off < nb) {
+                  mut as int64: hi = ((pad[off + 1] << 24) | (pad[off + 2] << 16) | (pad[off + 3] << 8) | pad[off + 4]) & 4294967295
+                  mut as int64: lo = ((pad[off + 5] << 24) | (pad[off + 6] << 16) | (pad[off + 7] << 8) | pad[off + 8]) & 4294967295
+                  sh[1] = sh[1] ^ hi
+                  sl[1] = sl[1] ^ lo
+                  st = _hcAsconP12(sh, sl)
+                  sh = [st[1], st[2], st[3], st[4], st[5]]
+                  sl = [st[6], st[7], st[8], st[9], st[10]]
+                  off = off + 8
+            }
+            mut as list of int64: dig = _hZeros(32)
+            mut as int64: blk = 0
+            infinite (blk < 4) {
+                  mut as int64: whi = sh[1]
+                  mut as int64: wlo = sl[1]
+                  dig[blk * 8 + 1] = (whi >> 24) & 255
+                  dig[blk * 8 + 2] = (whi >> 16) & 255
+                  dig[blk * 8 + 3] = (whi >> 8) & 255
+                  dig[blk * 8 + 4] = whi & 255
+                  dig[blk * 8 + 5] = (wlo >> 24) & 255
+                  dig[blk * 8 + 6] = (wlo >> 16) & 255
+                  dig[blk * 8 + 7] = (wlo >> 8) & 255
+                  dig[blk * 8 + 8] = wlo & 255
+                  route {
+                        blk < 3 ==> {
+                              st = _hcAsconP12(sh, sl)
+                              sh = [st[1], st[2], st[3], st[4], st[5]]
+                              sl = [st[6], st[7], st[8], st[9], st[10]]
+                        }
+                  }
+                  blk = blk + 1
+            }
+            emit(nice, dig, "ok")
+      }
+}

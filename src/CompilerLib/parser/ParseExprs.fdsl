@@ -45,6 +45,271 @@ agent (CompilerLib) impl ParseExprsContract {
             mut as map: ar = arena
 
             route {
+                  cval == "inline" and ("" + (tokenStreamPeek(ts))["type"]) == "STRING" ==> {
+                        mut as map: ltok = tokenStreamPeek(ts)
+                        mut as string: in_lang = "" + ltok["val"]
+                        ts = tokenStreamAdvance(ts)
+                        route {
+                              in_lang == "asm" ==> {
+                                    mut as map: m_aop = tokenStreamMatch(ts, "OP", "(")
+                                    route { m_aop["matched"] ==> { ts = m_aop["stream"] } _ ==> {} }
+                                    mut as string: asm_tmpl = ""
+                                    mut as map: tmpl_tok = tokenStreamPeek(ts)
+                                    route {
+                                          ("" + tmpl_tok["type"]) == "STRING" ==> {
+                                                asm_tmpl = "" + tmpl_tok["val"]
+                                                ts = tokenStreamAdvance(ts)
+                                          }
+                                          _ ==> {
+                                                mut as map: tr = parseExpression(ts, ar)
+                                                ts = tr["stream"]
+                                                ar = tr["arena"]
+                                                asm_tmpl = astArenaNodeValue(ar, tr["node_id"])
+                                          }
+                                    }
+                                    mut as string: outs_csv = ""
+                                    mut as string: out_vars_csv = ""
+                                    mut as string: ins_csv = ""
+                                    mut as string: clobs_csv = ""
+                                    mut as list of data: asm_in_ids = []
+                                    mut as int64: a_sec = 0
+                                    infinite {
+                                          ts = parseExprSkipNewlines(ts)
+                                          mut as map: atok = tokenStreamPeek(ts)
+                                          mut as string: av = "" + atok["val"]
+                                          mut as string: at = "" + atok["type"]
+                                          route {
+                                                av == ")" or tokenIsEof(atok) ==> {
+                                                      route { av == ")" ==> { ts = tokenStreamAdvance(ts) } _ ==> {} }
+                                                      break
+                                                }
+                                                av == ":" ==> {
+                                                      ts = tokenStreamAdvance(ts)
+                                                      a_sec = a_sec + 1
+                                                }
+                                                av == "," ==> {
+                                                      ts = tokenStreamAdvance(ts)
+                                                }
+                                                a_sec == 1 ==> {
+                                                      mut as string: oc = av
+                                                      ts = tokenStreamAdvance(ts)
+                                                      mut as string: ovar = ""
+                                                      mut as map: m_ovop = tokenStreamMatch(ts, "OP", "(")
+                                                      route {
+                                                            m_ovop["matched"] ==> {
+                                                                  ts = m_ovop["stream"]
+                                                                  mut as map: ovt = tokenStreamPeek(ts)
+                                                                  ovar = "" + ovt["val"]
+                                                                  ts = tokenStreamAdvance(ts)
+                                                                  mut as map: m_ovcl = tokenStreamMatch(ts, "OP", ")")
+                                                                  route { m_ovcl["matched"] ==> { ts = m_ovcl["stream"] } _ ==> {} }
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                      route { outs_csv == "" ==> { outs_csv = oc } _ ==> { outs_csv = outs_csv + "|" + oc } }
+                                                      route { out_vars_csv == "" ==> { out_vars_csv = ovar } _ ==> { out_vars_csv = out_vars_csv + "|" + ovar } }
+                                                }
+                                                a_sec == 2 ==> {
+                                                      mut as string: ic = "r"
+                                                      route {
+                                                            at == "STRING" ==> {
+                                                                  ic = av
+                                                                  ts = tokenStreamAdvance(ts)
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                      mut as map: m_iop = tokenStreamMatch(ts, "OP", "(")
+                                                      route {
+                                                            m_iop["matched"] ==> {
+                                                                  ts = m_iop["stream"]
+                                                                  mut as map: ir = parseExpression(ts, ar)
+                                                                  ts = ir["stream"]
+                                                                  ar = ir["arena"]
+                                                                  asm_in_ids = stdListPushBack(asm_in_ids, ir["node_id"])
+                                                                  mut as map: m_icl = tokenStreamMatch(ts, "OP", ")")
+                                                                  route { m_icl["matched"] ==> { ts = m_icl["stream"] } _ ==> {} }
+                                                            }
+                                                            _ ==> {
+                                                                  mut as map: ir = parseExpression(ts, ar)
+                                                                  ts = ir["stream"]
+                                                                  ar = ir["arena"]
+                                                                  asm_in_ids = stdListPushBack(asm_in_ids, ir["node_id"])
+                                                            }
+                                                      }
+                                                      route { ins_csv == "" ==> { ins_csv = ic } _ ==> { ins_csv = ins_csv + "," + ic } }
+                                                }
+                                                a_sec >= 3 ==> {
+                                                      ts = tokenStreamAdvance(ts)
+                                                      route { clobs_csv == "" ==> { clobs_csv = av } _ ==> { clobs_csv = clobs_csv + "," + av } }
+                                                }
+                                                _ ==> {
+                                                      #L Comma syntax after template ("tmpl", "memory", ...)
+                                                      route {
+                                                            at == "STRING" ==> {
+                                                                  ts = tokenStreamAdvance(ts)
+                                                                  route { clobs_csv == "" ==> { clobs_csv = av } _ ==> { clobs_csv = clobs_csv + "," + av } }
+                                                            }
+                                                            _ ==> {
+                                                                  mut as map: ir = parseExpression(ts, ar)
+                                                                  ts = ir["stream"]
+                                                                  ar = ir["arena"]
+                                                                  asm_in_ids = stdListPushBack(asm_in_ids, ir["node_id"])
+                                                                  route { ins_csv == "" ==> { ins_csv = "r" } _ ==> { ins_csv = ins_csv + ",r" } }
+                                                            }
+                                                      }
+                                                }
+                                          }
+                                    }
+                                    mut as string: asm_ret = "void"
+                                    route { outs_csv != "" ==> { asm_ret = "int64" } _ ==> {} }
+                                    mut as map: m_aas = tokenStreamMatch(ts, "KEYWORD", "as")
+                                    route {
+                                          m_aas["matched"] ==> {
+                                                ts = m_aas["stream"]
+                                                mut as map: art_res = parseTypeRef(ts, ar)
+                                                ts = art_res["stream"]
+                                                ar = art_res["arena"]
+                                                asm_ret = astArenaNodeValue(ar, art_res["node_id"])
+                                          }
+                                          _ ==> {}
+                                    }
+                                    ar = astArenaAllocNode(ar, "LIT_STRING", outs_csv, 0, 0, [])
+                                    mut as int64: nid_o = ar["last_id"]
+                                    ar = astArenaAllocNode(ar, "LIT_STRING", ins_csv, 0, 0, [])
+                                    mut as int64: nid_i = ar["last_id"]
+                                    ar = astArenaAllocNode(ar, "LIT_STRING", clobs_csv, 0, 0, [])
+                                    mut as int64: nid_c = ar["last_id"]
+                                    ar = astArenaAllocNode(ar, "LIT_STRING", out_vars_csv, 0, 0, [])
+                                    mut as int64: nid_ov = ar["last_id"]
+                                    ar = astArenaAllocNode(ar, "META_ASM", asm_ret, nid_o, nid_i, [nid_c, nid_ov])
+                                    mut as int64: nid_ma = ar["last_id"]
+                                    ar = astArenaAllocNode(ar, "INLINE_ASM", asm_tmpl, nid_ma, 0, asm_in_ids)
+                              }
+                              _ ==> {
+                                    #L Polyglot inline block: inline "<lang>" (params) [as <ret>] { <RAW_BLOCK> }
+                                    mut as list of data: arg_ids = []
+                                    mut as string: pspec_csv = ""
+                                    mut as int64: pidx = 0
+                                    mut as map: m_pop = tokenStreamMatch(ts, "OP", "(")
+                                    route {
+                                          m_pop["matched"] ==> {
+                                                ts = m_pop["stream"]
+                                                infinite {
+                                                      ts = parseExprSkipNewlines(ts)
+                                                      mut as map: ptok = tokenStreamPeek(ts)
+                                                      mut as string: pv = "" + ptok["val"]
+                                                      route {
+                                                            pv == ")" or tokenIsEof(ptok) ==> {
+                                                                  route { pv == ")" ==> { ts = tokenStreamAdvance(ts) } _ ==> {} }
+                                                                  break
+                                                            }
+                                                            pv == "," ==> {
+                                                                  ts = tokenStreamAdvance(ts)
+                                                            }
+                                                            pv == "as" ==> {
+                                                                  ts = tokenStreamAdvance(ts)
+                                                                  mut as map: pt_res = parseTypeRef(ts, ar)
+                                                                  ts = pt_res["stream"]
+                                                                  ar = pt_res["arena"]
+                                                                  mut as string: ptype = astArenaNodeValue(ar, pt_res["node_id"])
+                                                                  mut as map: m_col = tokenStreamMatch(ts, "OP", ":")
+                                                                  route { m_col["matched"] ==> { ts = m_col["stream"] } _ ==> {} }
+                                                                  mut as map: pnt = tokenStreamPeek(ts)
+                                                                  mut as string: pname = "" + pnt["val"]
+                                                                  ts = tokenStreamAdvance(ts)
+                                                                  mut as map: m_eq = tokenStreamMatch(ts, "OP", "=")
+                                                                  mut as int64: a_nid = 0
+                                                                  route {
+                                                                        m_eq["matched"] ==> {
+                                                                              ts = m_eq["stream"]
+                                                                              mut as map: ares = parseExpression(ts, ar)
+                                                                              ts = ares["stream"]
+                                                                              ar = ares["arena"]
+                                                                              a_nid = ares["node_id"]
+                                                                        }
+                                                                        _ ==> {
+                                                                              ar = astArenaAllocNode(ar, "IDENT", pname, 0, 0, [])
+                                                                              a_nid = ar["last_id"]
+                                                                        }
+                                                                  }
+                                                                  arg_ids = stdListPushBack(arg_ids, a_nid)
+                                                                  mut as string: entry = pname + ":" + ptype
+                                                                  route { pspec_csv == "" ==> { pspec_csv = entry } _ ==> { pspec_csv = pspec_csv + "," + entry } }
+                                                            }
+                                                            _ ==> {
+                                                                  pidx = pidx + 1
+                                                                  mut as map: nxt_t = tokenStreamPeekNext(ts)
+                                                                  route {
+                                                                        ("" + nxt_t["val"]) == ":" ==> {
+                                                                              mut as string: pname = pv
+                                                                              ts = tokenStreamAdvance(ts)
+                                                                              ts = tokenStreamAdvance(ts)
+                                                                              mut as map: ares = parseExpression(ts, ar)
+                                                                              ts = ares["stream"]
+                                                                              ar = ares["arena"]
+                                                                              arg_ids = stdListPushBack(arg_ids, ares["node_id"])
+                                                                              mut as string: entry = pname + ":"
+                                                                              route { pspec_csv == "" ==> { pspec_csv = entry } _ ==> { pspec_csv = pspec_csv + "," + entry } }
+                                                                        }
+                                                                        _ ==> {
+                                                                              mut as map: ares = parseExpression(ts, ar)
+                                                                              ts = ares["stream"]
+                                                                              ar = ares["arena"]
+                                                                              mut as int64: a_nid = ares["node_id"]
+                                                                              arg_ids = stdListPushBack(arg_ids, a_nid)
+                                                                              mut as string: akind = astArenaNodeKind(ar, a_nid)
+                                                                              mut as string: pname = "arg" + ("" + pidx)
+                                                                              route {
+                                                                                    akind == "IDENT" ==> { pname = astArenaNodeValue(ar, a_nid) }
+                                                                                    _ ==> {}
+                                                                              }
+                                                                              mut as string: entry = pname + ":"
+                                                                              route { pspec_csv == "" ==> { pspec_csv = entry } _ ==> { pspec_csv = pspec_csv + "," + entry } }
+                                                                        }
+                                                                  }
+                                                            }
+                                                      }
+                                                }
+                                          }
+                                          _ ==> {}
+                                    }
+                                    ts = parseExprSkipNewlines(ts)
+                                    mut as string: poly_ret = "void"
+                                    mut as map: m_pas = tokenStreamMatch(ts, "KEYWORD", "as")
+                                    route {
+                                          m_pas["matched"] ==> {
+                                                ts = m_pas["stream"]
+                                                mut as map: prt = parseTypeRef(ts, ar)
+                                                ts = prt["stream"]
+                                                ar = prt["arena"]
+                                                poly_ret = astArenaNodeValue(ar, prt["node_id"])
+                                          }
+                                          _ ==> {}
+                                    }
+                                    ts = parseExprSkipNewlines(ts)
+                                    mut as string: poly_code = ""
+                                    mut as map: rbtok = tokenStreamPeek(ts)
+                                    route {
+                                          ("" + rbtok["type"]) == "RAW_BLOCK" ==> {
+                                                poly_code = "" + rbtok["val"]
+                                                ts = tokenStreamAdvance(ts)
+                                          }
+                                          _ ==> {}
+                                    }
+                                    ar = astArenaAllocNode(ar, "LIT_STRING", poly_code, 0, 0, [])
+                                    mut as int64: pcode_nid = ar["last_id"]
+                                    ar = astArenaAllocNode(ar, "LIT_STRING", poly_ret, 0, 0, [])
+                                    mut as int64: pret_nid = ar["last_id"]
+                                    ar = astArenaAllocNode(ar, "LIT_STRING", in_lang, 0, 0, [])
+                                    mut as int64: plang_nid = ar["last_id"]
+                                    ar = astArenaAllocNode(ar, "LIT_STRING", pspec_csv, 0, 0, [])
+                                    mut as int64: pspec_nid = ar["last_id"]
+                                    ar = astArenaAllocNode(ar, "META_POLY", in_lang, pcode_nid, pret_nid, [plang_nid, pspec_nid])
+                                    mut as int64: pmeta_nid = ar["last_id"]
+                                    ar = astArenaAllocNode(ar, "INLINE_POLY", in_lang, pmeta_nid, 0, arg_ids)
+                              }
+                        }
+                  }
                   cval == "comptime" and ctype != "STRING" ==> {
                         mut as map: ptok = tokenStreamPeek(ts)
                         mut as string: pval = "" + ptok["val"]

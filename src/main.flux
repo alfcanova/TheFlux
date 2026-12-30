@@ -1,7 +1,7 @@
 #L ==============================================================================
 #L TheFlux Native Compiler: Entrypoint
 #L Arquivo: src/main.flux
-#L Versao: 1.1.0
+#L Versao: 1.2.0
 #L ==============================================================================
 
 use RuntimeStdLib
@@ -13,7 +13,7 @@ program (Main) {
 
       route {
             n_args < 1 ==> {
-                  print("TheFlux Compiler v1.1.0")
+                  print("TheFlux Compiler v1.2.0")
                   print("Usage: fluxc [options] <input.flux>")
                   print("Options:")
                   print("  --version, -v               Display compiler version")
@@ -38,6 +38,10 @@ program (Main) {
                   print("  --run                       Execute compiled target after build (default for compiled targets is --no-run)")
                   print("  --no-run                    Only compile/emit target without running (default when --target != in)")
                   print("  --explain <code>            Explain diagnostic code")
+                  print("  --link-lib <lib>            Link additional native library (-l<lib>)")
+                  print("  --link-dir <dir>            Add native library search path (-L<dir>)")
+                  print("  --link-obj <file>           Link precompiled native object/archive (.o/.a/.lib)")
+                  print("  --foreign-cc <lang>=<cmd>   Override polyglot compiler toolchain")
             }
             _ ==> {
                   #L Parser de flags de linha de comando
@@ -53,6 +57,10 @@ program (Main) {
                   mut as string: mtune_override = ""
                   mut as string: target_arch = ""
                   mut as string: target_triple = ""
+                  mut as list of string: cli_link_libs = []
+                  mut as list of string: cli_link_dirs = []
+                  mut as list of string: cli_link_objs = []
+                  mut as list of string: cli_foreign_cc = []
                   mut as bool: flag_mvp_single = false
                   mut as bool: flag_emit_names = true
                   mut as bool: flag_inspect = false
@@ -186,6 +194,34 @@ program (Main) {
                                                       _ ==> {}
                                                 }
                                           }
+                                          arg == "--link-lib" ==> {
+                                                i = i + 1
+                                                route {
+                                                      i <= n_args ==> { cli_link_libs = stdListPushBack(cli_link_libs, "" + args[i]) }
+                                                      _ ==> {}
+                                                }
+                                          }
+                                          arg == "--link-dir" ==> {
+                                                i = i + 1
+                                                route {
+                                                      i <= n_args ==> { cli_link_dirs = stdListPushBack(cli_link_dirs, "" + args[i]) }
+                                                      _ ==> {}
+                                                }
+                                          }
+                                          arg == "--link-obj" ==> {
+                                                i = i + 1
+                                                route {
+                                                      i <= n_args ==> { cli_link_objs = stdListPushBack(cli_link_objs, "" + args[i]) }
+                                                      _ ==> {}
+                                                }
+                                          }
+                                          arg == "--foreign-cc" ==> {
+                                                i = i + 1
+                                                route {
+                                                      i <= n_args ==> { cli_foreign_cc = stdListPushBack(cli_foreign_cc, "" + args[i]) }
+                                                      _ ==> {}
+                                                }
+                                          }
                                           input_file != "" ==> {
                                                 route {
                                                       extra_args == "" ==> {
@@ -241,7 +277,7 @@ program (Main) {
 
                   route {
                         flag_version ==> {
-                              print("1.1.0")
+                              print("1.2.0")
                         }
                         explain_code != "" ==> {
                               mut as string: explanation = CompilerLib::diagnosticExplain(explain_code)
@@ -655,8 +691,25 @@ program (Main) {
                                                       options["emit_names"] = flag_emit_names
                                                       options["emit_vm_json"] = flag_emit_vm_json
                                                       options["emit_wat"] = flag_emit_wat
-                                                      options["inspect"] = flag_inspect
+                                                      mut as map: poly_opts = map{}
+                                                      poly_opts["foreign_cc"] = cli_foreign_cc
+                                                      mut as map: poly_res = CompilerLib::polyProcessFmirModule(fmir_mod, target, eff_triple, poly_opts)
+                                                      route {
+                                                            poly_res["success"] != true ==> {
+                                                                  mut as list of data: perrs = poly_res["errors"]
+                                                                  mut as int64: pei = 1
+                                                                  infinite {
+                                                                        route {
+                                                                              pei > stdCollectionLength(perrs) ==> { break }
+                                                                              _ ==> { print("  - " + ("" + perrs[pei])); pei = pei + 1 }
+                                                                        }
+                                                                  }
+                                                                  stdOsExit(1)
+                                                            }
+                                                            _ ==> { fmir_mod = poly_res["module"] }
+                                                      }
 
+                                                      options["inspect"] = flag_inspect
                                                       mut as map: comp_res = CompilerLib::backendCompile(fmir_mod, target, options)
                                                       route {
                                                             not comp_res["success"] ==> {
@@ -723,16 +776,57 @@ program (Main) {
                                                                         }
                                                                         _ ==> {}
                                                                   }
+                                                                  mut as string: extra_link_str = ""
+                                                                  mut as string: link_manifest = output_path + ".link.txt"
+                                                                  route {
+                                                                        stdIoFileExists(link_manifest) ==> {
+                                                                              mut as list of string: litems = stdIoReadLines(link_manifest)
+                                                                              mut as int64: li = 1
+                                                                              infinite {
+                                                                                    route {
+                                                                                          li > stdCollectionLength(litems) ==> { break }
+                                                                                          _ ==> {
+                                                                                                mut as string: ltok = "" + litems[li]
+                                                                                                route { ltok != "" ==> { extra_link_str = extra_link_str + " " + ltok } _ ==> {} }
+                                                                                                li = li + 1
+                                                                                          }
+                                                                                    }
+                                                                              }
+                                                                        }
+                                                                        _ ==> {}
+                                                                  }
+                                                                  mut as int64: ldi = 1
+                                                                  infinite {
+                                                                        route {
+                                                                              ldi > stdCollectionLength(cli_link_dirs) ==> { break }
+                                                                              _ ==> { extra_link_str = extra_link_str + " -L\"" + ("" + cli_link_dirs[ldi]) + "\""; ldi = ldi + 1 }
+                                                                        }
+                                                                  }
+                                                                  mut as int64: loi = 1
+                                                                  infinite {
+                                                                        route {
+                                                                              loi > stdCollectionLength(cli_link_objs) ==> { break }
+                                                                              _ ==> { extra_link_str = extra_link_str + " \"" + ("" + cli_link_objs[loi]) + "\""; loi = loi + 1 }
+                                                                        }
+                                                                  }
+                                                                  mut as int64: lli = 1
+                                                                  infinite {
+                                                                        route {
+                                                                              lli > stdCollectionLength(cli_link_libs) ==> { break }
+                                                                              _ ==> { extra_link_str = extra_link_str + " -l" + ("" + cli_link_libs[lli]); lli = lli + 1 }
+                                                                        }
+                                                                  }
+
                                                                   mut as bool: is_win_target = (eff_triple == "x86_64-pc-windows-msvc" or eff_triple == "aarch64-pc-windows-msvc")
                                                                   mut as string: clang_cmd = ""
                                                                   mut as string: out_bin = output_path
                                                                   route {
                                                                         is_win_target ==> {
                                                                               out_bin = output_path + ".exe"
-                                                                              clang_cmd = "clang -O" + eff_opt + cpu_flags + " -Wno-deprecated-declarations -Wno-override-module -o \"" + out_bin + "\" \"" + output_path + ".ll\" -L\"" + arch_lib_dir + "\" -lfluxrt -ladvapi32 -lws2_32 -lkernel32 -lntdll -luserenv -ldbghelp -luser32 -lgdi32"
+                                                                              clang_cmd = "clang -O" + eff_opt + cpu_flags + " -Wno-deprecated-declarations -Wno-override-module -o \"" + out_bin + "\" \"" + output_path + ".ll\"" + extra_link_str + " -L\"" + arch_lib_dir + "\" -lfluxrt -ladvapi32 -lws2_32 -lkernel32 -lntdll -luserenv -ldbghelp -luser32 -lgdi32 -lbcrypt"
                                                                         }
                                                                         _ ==> {
-                                                                              clang_cmd = "clang --target=" + eff_triple + " -O" + eff_opt + cpu_flags + " -Wno-deprecated-declarations -Wno-override-module -o \"" + out_bin + "\" \"" + output_path + ".ll\" -L\"" + arch_lib_dir + "\" -lfluxrt -lm -lpthread -ldl"
+                                                                              clang_cmd = "clang --target=" + eff_triple + " -O" + eff_opt + cpu_flags + " -Wno-deprecated-declarations -Wno-override-module -o \"" + out_bin + "\" \"" + output_path + ".ll\"" + extra_link_str + " -L\"" + arch_lib_dir + "\" -lfluxrt -lm -lpthread -ldl"
                                                                         }
                                                                   }
                                                                   mut as int64: cl_rc = stdOsExec(clang_cmd)

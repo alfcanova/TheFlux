@@ -23,25 +23,215 @@ contract (NetIpContract) {
 }
 
 agent (NetStdLib) impl NetIpContract {
-      #L -- NetIpContract ---------------------------------------------
-      op netIpIsValid (as string: ip) as bool ==> {
-            emit(nice, stdNetIpIsValid(ip), "ok")
+      #L -- Helpers internos IPv4/IPv6 RFC puros em .fdsl --------------------
+      op _ipDecVal (as string: ch) as int64 ==> {
+            mut as string: digits = "0123456789"
+            mut as int64: i = 1
+            infinite (i <= 10) {
+                  route { digits[i] == ch ==> { emit(nice, i - 1, "ok") } }
+                  i = i + 1
+            }
+            emit(nice, -1, "ok")
       }
 
+      op _ipIsHexChar (as string: ch) as bool ==> {
+            mut as string: hx = "0123456789abcdefABCDEF"
+            mut as int64: i = 1
+            infinite (i <= 22) {
+                  route { hx[i] == ch ==> { emit(nice, true, "ok") } }
+                  i = i + 1
+            }
+            emit(nice, false, "ok")
+      }
+
+      op _ipParseV4Octets (as string: ip) as list of int64 ==> {
+            mut as int64: n = stdCollectionLength(ip)
+            route { n < 7 or n > 15 ==> { emit(nice, [], "ok") } }
+            mut as list of int64: octs = []
+            mut as int64: oc = 0
+            mut as int64: val = 0
+            mut as int64: digs = 0
+            mut as int64: i = 1
+            infinite (i <= n) {
+                  mut as string: ch = ip[i]
+                  route {
+                        ch == "." ==> {
+                              route { digs <= 0 or val > 255 or oc >= 3 ==> { emit(nice, [], "ok") } }
+                              oc = oc + 1
+                              octs[oc] = val
+                              val = 0
+                              digs = 0
+                        }
+                        _ ==> {
+                              mut as int64: d = _ipDecVal(ch)
+                              route { d < 0 or digs >= 3 ==> { emit(nice, [], "ok") } }
+                              val = val * 10 + d
+                              digs = digs + 1
+                        }
+                  }
+                  i = i + 1
+            }
+            route { oc != 3 or digs <= 0 or val > 255 ==> { emit(nice, [], "ok") } }
+            octs[4] = val
+            emit(nice, octs, "ok")
+      }
+
+      op _ipHexLower (as string: ch) as string ==> {
+            mut as string: up = "ABCDEF"
+            mut as string: lo = "abcdef"
+            mut as int64: i = 1
+            infinite (i <= 6) {
+                  route { up[i] == ch ==> { emit(nice, lo[i], "ok") } }
+                  i = i + 1
+            }
+            emit(nice, ch, "ok")
+      }
+
+      op _ipV6FirstHextet (as string: ip) as string ==> {
+            mut as int64: n = stdCollectionLength(ip)
+            mut as string: out = ""
+            mut as int64: i = 1
+            infinite (i <= n and i <= 4) {
+                  mut as string: ch = ip[i]
+                  route { ch == ":" ==> { break } }
+                  out = out + _ipHexLower(ch)
+                  i = i + 1
+            }
+            emit(nice, out, "ok")
+      }
+
+      #L -- NetIpContract ---------------------------------------------
       op netIpIsV4 (as string: ip) as bool ==> {
-            emit(nice, stdNetIpIsV4(ip), "ok")
+            emit(nice, stdCollectionLength(_ipParseV4Octets(ip)) == 4, "ok")
       }
 
       op netIpIsV6 (as string: ip) as bool ==> {
-            emit(nice, stdNetIpIsV6(ip), "ok")
+            mut as int64: n = stdCollectionLength(ip)
+            route { n < 2 ==> { emit(nice, false, "ok") } }
+            mut as int64: dbl = 0
+            mut as int64: groups = 0
+            mut as int64: gstart = 1
+            mut as int64: i = 1
+            mut as bool: has_colon = false
+            infinite (i <= n + 1) {
+                  mut as bool: at_end = i > n
+                  mut as bool: is_col = false
+                  route { not at_end ==> { is_col = ip[i] == ":" } }
+                  route {
+                        at_end or is_col ==> {
+                              route { is_col ==> { has_colon = true } }
+                              mut as int64: glen = i - gstart
+                              route {
+                                    glen == 0 ==> {
+                                          route {
+                                                not at_end and i == 1 ==> {
+                                                      route { n < 2 or ip[2] != ":" ==> { emit(nice, false, "ok") } }
+                                                }
+                                                not at_end ==> {
+                                                      dbl = dbl + 1
+                                                      route { dbl > 1 ==> { emit(nice, false, "ok") } }
+                                                }
+                                                _ ==> {
+                                                      route { i - 1 >= 2 and ip[i - 1] == ":" and ip[i - 2] != ":" ==> { emit(nice, false, "ok") } }
+                                                }
+                                          }
+                                    }
+                                    _ ==> {
+                                          mut as string: seg = ip[gstart..(i - 1)]
+                                          mut as bool: has_dot = false
+                                          mut as int64: si = 1
+                                          infinite (si <= glen) {
+                                                route { seg[si] == "." ==> { has_dot = true } }
+                                                si = si + 1
+                                          }
+                                          route {
+                                                has_dot ==> {
+                                                      route { not at_end or stdCollectionLength(_ipParseV4Octets(seg)) != 4 ==> { emit(nice, false, "ok") } }
+                                                      groups = groups + 2
+                                                }
+                                                _ ==> {
+                                                      route { glen > 4 ==> { emit(nice, false, "ok") } }
+                                                      si = 1
+                                                      infinite (si <= glen) {
+                                                            route { not _ipIsHexChar(seg[si]) ==> { emit(nice, false, "ok") } }
+                                                            si = si + 1
+                                                      }
+                                                      groups = groups + 1
+                                                }
+                                          }
+                                    }
+                              }
+                              gstart = i + 1
+                        }
+                  }
+                  i = i + 1
+            }
+            route { not has_colon ==> { emit(nice, false, "ok") } }
+            route {
+                  dbl == 1 ==> { emit(nice, groups <= 7, "ok") }
+                  _ ==> { emit(nice, groups == 8, "ok") }
+            }
+      }
+
+      op netIpIsValid (as string: ip) as bool ==> {
+            emit(nice, netIpIsV4(ip) or netIpIsV6(ip), "ok")
       }
 
       op netIpIsLoopback (as string: ip) as bool ==> {
-            emit(nice, stdNetIpIsLoopback(ip), "ok")
+            mut as list of int64: o = _ipParseV4Octets(ip)
+            route {
+                  stdCollectionLength(o) == 4 ==> { emit(nice, o[1] == 127, "ok") }
+            }
+            route {
+                  netIpIsV6(ip) ==> {
+                        route {
+                              ip == "::1" or ip == "0:0:0:0:0:0:0:1" or ip == "0000:0000:0000:0000:0000:0000:0000:0001" ==> {
+                                    emit(nice, true, "ok")
+                              }
+                        }
+                        mut as int64: n = stdCollectionLength(ip)
+                        route {
+                              n > 7 and ip[1..7] == "::ffff:" ==> {
+                                    mut as list of int64: om = _ipParseV4Octets(ip[8..n])
+                                    route { stdCollectionLength(om) == 4 ==> { emit(nice, om[1] == 127, "ok") } }
+                              }
+                        }
+                  }
+            }
+            emit(nice, false, "ok")
       }
 
       op netIpIsPrivate (as string: ip) as bool ==> {
-            emit(nice, stdNetIpIsPrivate(ip), "ok")
+            mut as list of int64: o = _ipParseV4Octets(ip)
+            route {
+                  stdCollectionLength(o) == 4 ==> {
+                        mut as bool: priv4 = (o[1] == 10) or (o[1] == 192 and o[2] == 168) or (o[1] == 172 and o[2] >= 16 and o[2] <= 31) or (o[1] == 169 and o[2] == 254)
+                        emit(nice, priv4, "ok")
+                  }
+            }
+            route {
+                  netIpIsV6(ip) ==> {
+                        mut as string: h0 = _ipV6FirstHextet(ip)
+                        mut as int64: hl = stdCollectionLength(h0)
+                        route {
+                              hl >= 2 ==> {
+                                    mut as string: p2 = h0[1..2]
+                                    route {
+                                          p2 == "fc" or p2 == "fd" ==> { emit(nice, true, "ok") }
+                                    }
+                              }
+                        }
+                        route {
+                              hl >= 3 ==> {
+                                    mut as string: p3 = h0[1..3]
+                                    route {
+                                          p3 == "fe8" or p3 == "fe9" or p3 == "fea" or p3 == "feb" ==> { emit(nice, true, "ok") }
+                                    }
+                              }
+                        }
+                  }
+            }
+            emit(nice, false, "ok")
       }
 
       op netResolveHost (as string: host) as string ==> {
@@ -53,23 +243,23 @@ agent (NetStdLib) impl NetIpContract {
       }
 
       op ipIsValid (as string: ip) as bool ==> {
-            emit(nice, stdNetIpIsValid(ip), "ok")
+            emit(nice, netIpIsValid(ip), "ok")
       }
 
       op ipIsV4 (as string: ip) as bool ==> {
-            emit(nice, stdNetIpIsV4(ip), "ok")
+            emit(nice, netIpIsV4(ip), "ok")
       }
 
       op ipIsV6 (as string: ip) as bool ==> {
-            emit(nice, stdNetIpIsV6(ip), "ok")
+            emit(nice, netIpIsV6(ip), "ok")
       }
 
       op ipIsLoopback (as string: ip) as bool ==> {
-            emit(nice, stdNetIpIsLoopback(ip), "ok")
+            emit(nice, netIpIsLoopback(ip), "ok")
       }
 
       op ipIsPrivate (as string: ip) as bool ==> {
-            emit(nice, stdNetIpIsPrivate(ip), "ok")
+            emit(nice, netIpIsPrivate(ip), "ok")
       }
 
       op resolveHost (as string: host) as string ==> {

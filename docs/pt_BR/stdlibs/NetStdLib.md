@@ -1,7 +1,7 @@
-# 📚 `NetStdLib` — Redes de Computadores, Sockets TCP/UDP, Requisições HTTP e URLs
+# 📚 `NetStdLib` — Redes Reais, Sockets TCP/UDP, DNS, HTTP e URLs
 
 > **Pilar Arquitetural**: Pilar 4 (Sistema, I/O & Rede)  
-> **Status**: ✅ Homologado com 100% de Paridade nos 6 Backends (`in`, `vm`, `vmr`, `llvm`, `wat`, `wasm`)  
+> **Status**: ✅ Homologado na v1.2.0 (`in`, FVM v2 `vm`/`vmr`, `llvm`, `wat`/`was` 1.0/2.0/3.0)  
 > **Arquivo Mestre**: `stdlib/NetStdLib/NetStdLib.fdsl`  
 > **Modo de Importação**: `use NetStdLib` ou `use NetStdLib::<Modulo>::<operacao>`
 
@@ -11,12 +11,12 @@
 
 A biblioteca padrão **`NetStdLib`** integra o ecossistema oficial da linguagem TheFlux, fornecendo suporte de nível de sistema e algoritmos nativos certificados.
 
-Comunicação em rede para sistemas distribuídos: cliente HTTP/HTTPS com suporte a métodos GET, POST, PUT e DELETE, resolução e validação de endereços IPv4/IPv6, manipulação semântica de URLs e sockets de rede TCP/UDP.
+Comunicação real em rede implementada no runtime Rust (`intrinsics/net.rs`) sobre `ws2_32`/POSIX sockets: resolução DNS real, cliente HTTP/HTTPS (`GET`, `POST`, `PUT`, `DELETE`), parsing/validação IPv4/IPv6 e RFC 3986 URLs, e conexões TCP/UDP nativas.
 
 ### 1.1 Características e Princípios de Design
 - **Compilação e Fusão Estática**: Todos os módulos de domínio são fundidos no agente unificado `NetStdLib` em tempo de compilação, sem sobrecarga (*overhead*) de despacho indireto.
 - **Isolamento e Segurança**: As operações verificam limites operacionais e utilizam despacho por contratos formais rigorosos.
-- **Compatibilidade Multi-Backend**: Execução bit-a-bit idêntica em interpretador (`in`), bytecode (`vm`, `vmr`), nativo AOT (`llvm`) e WebAssembly (`wat`, `wasm`).
+- **Compatibilidade Multi-Alvo**: Integração nativa no interpretador (`in`), FVM v2 (`vm`, `vmr` binário `FLXB`), nativo AOT (`llvm` sobre `libfluxrt` Rust) e alvos WebAssembly (`wat`/`was` 1.0, 2.0 e 3.0, exceto APIs de host ou hardware bloqueadas por `SEM018`/`SEM019`).
 
 ---
 

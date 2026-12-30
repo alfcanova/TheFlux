@@ -512,6 +512,27 @@ pub unsafe extern "C" fn flux_map_contains_key(p: *mut c_void, key: *const c_cha
     map_find_entry(map, key) >= 0
 }
 
+pub(crate) unsafe fn map_iter_kv(p: *const c_void) -> Vec<(String, i64, i64)> {
+    let mut out = Vec::new();
+    let mobj = validate_map_obj(p);
+    if mobj.is_null() && !flux_is_collection_ptr(p, 2) {
+        return out;
+    }
+    let map = p as *const FluxSimdList;
+    if (*map).data_ptr == 0 || (*map).len <= 0 {
+        return out;
+    }
+    let entries = (*map).data_ptr as usize as *const FluxMapEntry;
+    for i in 0..(*map).len {
+        let e = *entries.add(i as usize);
+        if e.key_ptr != 0 {
+            let k = String::from_utf8_lossy(c_bytes_unchecked(e.key_ptr as usize as *const c_char)).into_owned();
+            out.push((k, e.tag, e.val));
+        }
+    }
+    out
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn flux_map_len(p: *mut c_void) -> usize {
     let mobj = validate_map_obj(p as *const c_void);

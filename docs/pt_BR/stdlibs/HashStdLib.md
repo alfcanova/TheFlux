@@ -1,7 +1,7 @@
-# 📚 `HashStdLib` — Funções Hash Criptográficas, Rápidas e Verificação de Integridade
+# 📚 `HashStdLib` — Funções Hash Criptográficas Reais, Checksums e Segurança
 
 > **Pilar Arquitetural**: Pilar 3 (Matemática & Gráficos)  
-> **Status**: ✅ Homologado com 100% de Paridade nos 6 Backends (`in`, `vm`, `vmr`, `llvm`, `wat`, `wasm`)  
+> **Status**: ✅ Homologado na v1.2.0 (`in`, FVM v2 `vm`/`vmr`, `llvm`, `wat`/`was` 1.0/2.0/3.0)  
 > **Arquivo Mestre**: `stdlib/HashStdLib/HashStdLib.fdsl`  
 > **Modo de Importação**: `use HashStdLib` ou `use HashStdLib::<Modulo>::<operacao>`
 
@@ -11,18 +11,18 @@
 
 A biblioteca padrão **`HashStdLib`** integra o ecossistema oficial da linguagem TheFlux, fornecendo suporte de nível de sistema e algoritmos nativos certificados.
 
-Algoritmos de dispersão criptográfica segura (SHA-256, SHA-512, SHA-1, MD5), checksums de integridade de dados (CRC32, Adler32) e funções hash não-criptográficas ultrarrápidas para tabelas de espalhamento (MurmurHash3, FNV-1a, CityHash).
+Implementação criptográfica real em FDSL: família SHA-2 (`SHA-256`/`512`), família SHA-3/Keccak, BLAKE2s/BLAKE2b/BLAKE3, Ascon, MD2/MD4/MD5, SHA-1, RIPEMD (`HashCryptoSha.fdsl` e `HashCryptoModern.fdsl`), além de HMAC, PBKDF2, CRC32, Adler32, MurmurHash3, FNV-1a e CityHash.
 
 ### 1.1 Características e Princípios de Design
 - **Compilação e Fusão Estática**: Todos os módulos de domínio são fundidos no agente unificado `HashStdLib` em tempo de compilação, sem sobrecarga (*overhead*) de despacho indireto.
 - **Isolamento e Segurança**: As operações verificam limites operacionais e utilizam despacho por contratos formais rigorosos.
-- **Compatibilidade Multi-Backend**: Execução bit-a-bit idêntica em interpretador (`in`), bytecode (`vm`, `vmr`), nativo AOT (`llvm`) e WebAssembly (`wat`, `wasm`).
+- **Compatibilidade Multi-Alvo**: Integração nativa no interpretador (`in`), FVM v2 (`vm`, `vmr` binário `FLXB`), nativo AOT (`llvm` sobre `libfluxrt` Rust) e alvos WebAssembly (`wat`/`was` 1.0, 2.0 e 3.0, exceto APIs de host ou hardware bloqueadas por `SEM018`/`SEM019`).
 
 ---
 
 ## 2. Estrutura Modular e Contratos
 
-A biblioteca é composta por **6 módulos de domínio** e declara **48 operações públicas**:
+A biblioteca é composta por **9 módulos de domínio** e declara **48 operações públicas**:
 
 | Arquivo de Domínio | Contrato Formal | Responsabilidade Principal | Qtd. Ops |
 |---|---|---|:---:|

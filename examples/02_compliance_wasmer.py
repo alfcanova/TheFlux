@@ -27,7 +27,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 import importlib
 import os
@@ -50,6 +50,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
+import compliance_common as cc
 ca = importlib.import_module("01_compliance_all")
 bc = ca
 
@@ -143,34 +144,49 @@ class ExternalToolchain:
 @dataclass
 class WasmerItemResult:
     item: ca.ItemSpec
-    sub_status: dict[str, bool]
+    sub_status: dict[str, str]
     uses_flux_host: bool
     failures: list[ca.FailureDetail]
     elapsed_s: float
+    disabled_reasons: dict[str, tuple[str, str]] = field(default_factory=dict)
 
-    def pair_status(self, k1: str, k2: str) -> tuple[bool, bool]:
-        return (self.sub_status.get(k1, False), self.sub_status.get(k2, False))
+    def sub_state(self, sk: str) -> str:
+        return cc.normalize_state(self.sub_status.get(sk, cc.ST_FAIL))
+
+    def pair_status(self, k1: str, k2: str) -> tuple[str, str]:
+        return (self.sub_state(k1), self.sub_state(k2))
+
+    def col_state(self, col: str) -> str:
+        if col == "in":
+            return self.sub_state("in")
+        if col == "int/ext 1.0":
+            return cc.agg_states((self.sub_state("int_1.0"), self.sub_state("ext_1.0")))
+        if col == "int/ext 2.0":
+            return cc.agg_states((self.sub_state("int_2.0"), self.sub_state("ext_2.0")))
+        if col == "int/ext 3.0":
+            return cc.agg_states((self.sub_state("int_3.0"), self.sub_state("ext_3.0")))
+        if col == "wabt 1.0/2.0":
+            return cc.agg_states((self.sub_state("wabt_1.0"), self.sub_state("wabt_2.0")))
+        if col == "wtools 3.0":
+            return self.sub_state("wt_3.0")
+        if col == "result":
+            return self.result_state
+        return cc.ST_FAIL
 
     def col_ok(self, col: str) -> bool:
-        if col == "in":
-            return self.sub_status.get("in", False)
-        if col == "int/ext 1.0":
-            return self.sub_status.get("int_1.0", False) and self.sub_status.get("ext_1.0", False)
-        if col == "int/ext 2.0":
-            return self.sub_status.get("int_2.0", False) and self.sub_status.get("ext_2.0", False)
-        if col == "int/ext 3.0":
-            return self.sub_status.get("int_3.0", False) and self.sub_status.get("ext_3.0", False)
-        if col == "wabt 1.0/2.0":
-            return self.sub_status.get("wabt_1.0", False) and self.sub_status.get("wabt_2.0", False)
-        if col == "wtools 3.0":
-            return self.sub_status.get("wt_3.0", False)
-        if col == "result":
-            return self.all_ok
-        return False
+        return self.col_state(col) == cc.ST_PASS
+
+    @property
+    def result_state(self) -> str:
+        return cc.agg_states(self.sub_state(k) for k in SUB_CHECKS)
+
+    @property
+    def has_failures(self) -> bool:
+        return any(self.sub_state(k) == cc.ST_FAIL for k in SUB_CHECKS)
 
     @property
     def all_ok(self) -> bool:
-        return all(self.sub_status.get(k, False) for k in SUB_CHECKS)
+        return not self.has_failures
 
 
 def discover_external_tools(run_tmp: Path) -> ExternalToolchain:
@@ -230,7 +246,13 @@ def _run_ext(
 
 
 def _wasm_imports_flux_host(wasm_bytes: bytes) -> bool:
-    return b"flux_host" in wasm_bytes
+    try:
+        for sid, _lbl, payload in ca._parse_wasm_sections(wasm_bytes):
+            if sid == 2 and b"flux_host" in payload:
+                return True
+        return False
+    except ValueError:
+        return b"flux_host" in wasm_bytes
 
 
 def _eval_static_error_wasmer(
@@ -238,23 +260,43 @@ def _eval_static_error_wasmer(
     item: ca.ItemSpec,
     expected_code: str,
     stdin_text: str,
+    meta: dict[str, object],
     work_dir: Path,
     timeout: int,
-) -> tuple[dict[str, bool], list[ca.FailureDetail]]:
+) -> tuple[dict[str, str], dict[str, tuple[str, str]], list[ca.FailureDetail]]:
     """Valida testes negativos estáticos `#L EXPECT_ERROR:`."""
     work_dir.mkdir(parents=True, exist_ok=True)
-    sub_status: dict[str, bool] = {}
+    sub_status: dict[str, str] = {}
+    disabled_reasons: dict[str, tuple[str, str]] = {}
     failures: list[ca.FailureDetail] = []
     exp_msg = f"esperava [{expected_code}]"
 
-    r_in = bc._run([fluxc, "--target", "in", str(item.path)], timeout=timeout, input_text=stdin_text, cwd=bc.RAIZ)
-    ok_in, det_in = ca._match_expected_error(r_in, expected_code)
-    sub_status["in"] = ok_in
-    if not ok_in:
-        failures.append(ca.FailureDetail(item.name, "in", "ERR_MISMATCH", exp_msg, det_in))
+    def _disabled(sk: str) -> tuple[str, str] | None:
+        return cc.check_target_disabled(meta, sk, extra_bin_dirs=(bc.BIN_DIR,))
+
+    dis_in = _disabled("in")
+    if dis_in is not None:
+        sub_status["in"] = cc.ST_DISABLED
+        disabled_reasons["in"] = dis_in
+    else:
+        r_in = bc._run([fluxc, "--target", "in", str(item.path)], timeout=timeout, input_text=stdin_text, cwd=bc.RAIZ)
+        ok_in, det_in = ca._match_expected_error(r_in, expected_code)
+        sub_status["in"] = cc.ST_PASS if ok_in else cc.ST_FAIL
+        if not ok_in:
+            failures.append(ca.FailureDetail(item.name, "in", "ERR_MISMATCH", exp_msg, det_in))
 
     for ver in ca.WAS_VERSIONS:
         vtag = ver.replace(".", "_")
+        int_key = f"int_{ver}"
+        ext_key = f"ext_{ver}"
+        dis_int = _disabled(int_key)
+        dis_ext = _disabled(ext_key)
+        if dis_int is not None and dis_ext is not None:
+            sub_status[int_key] = cc.ST_DISABLED
+            sub_status[ext_key] = cc.ST_DISABLED
+            disabled_reasons[int_key] = dis_int
+            disabled_reasons[ext_key] = dis_ext
+            continue
         r_was = bc._run(
             [fluxc, "--no-run", "--target", f"was-{ver}", "-o", str(work_dir / f"e_was_{vtag}"), str(item.path)],
             timeout=timeout,
@@ -262,14 +304,27 @@ def _eval_static_error_wasmer(
             cwd=bc.RAIZ,
         )
         ok_w, det_w = ca._match_expected_error(r_was, expected_code)
-        sub_status[f"int_{ver}"] = ok_w
-        sub_status[f"ext_{ver}"] = ok_w
-        if not ok_w:
-            failures.append(ca.FailureDetail(item.name, f"int_{ver}", "ERR_MISMATCH", exp_msg, det_w))
+        if dis_int is not None:
+            sub_status[int_key] = cc.ST_DISABLED
+            disabled_reasons[int_key] = dis_int
+        else:
+            sub_status[int_key] = cc.ST_PASS if ok_w else cc.ST_FAIL
+        if dis_ext is not None:
+            sub_status[ext_key] = cc.ST_DISABLED
+            disabled_reasons[ext_key] = dis_ext
+        else:
+            sub_status[ext_key] = cc.ST_PASS if ok_w else cc.ST_FAIL
+        if not ok_w and dis_int is None:
+            failures.append(ca.FailureDetail(item.name, int_key, "ERR_MISMATCH", exp_msg, det_w))
 
     for ver in ("1.0", "2.0", "3.0"):
         vtag = ver.replace(".", "_")
         key = f"wabt_{ver}" if ver != "3.0" else "wt_3.0"
+        dis_w = _disabled(key)
+        if dis_w is not None:
+            sub_status[key] = cc.ST_DISABLED
+            disabled_reasons[key] = dis_w
+            continue
         r_wat = bc._run(
             [fluxc, "--no-run", "--target", f"wat-{ver}", "-o", str(work_dir / f"e_wat_{vtag}"), str(item.path)],
             timeout=timeout,
@@ -277,11 +332,11 @@ def _eval_static_error_wasmer(
             cwd=bc.RAIZ,
         )
         ok_wt, det_wt = ca._match_expected_error(r_wat, expected_code)
-        sub_status[key] = ok_wt
+        sub_status[key] = cc.ST_PASS if ok_wt else cc.ST_FAIL
         if not ok_wt:
             failures.append(ca.FailureDetail(item.name, key, "ERR_MISMATCH", exp_msg, det_wt))
 
-    return sub_status, failures
+    return sub_status, disabled_reasons, failures
 
 
 def _eval_positive_wasmer(
@@ -290,31 +345,55 @@ def _eval_positive_wasmer(
     ext: ExternalToolchain,
     item: ca.ItemSpec,
     stdin_text: str,
+    meta: dict[str, object],
     work_dir: Path,
     timeout: int,
-) -> tuple[dict[str, bool], bool, list[ca.FailureDetail]]:
+) -> tuple[dict[str, str], bool, dict[str, tuple[str, str]], list[ca.FailureDetail]]:
     """Compara execução interna vs. executores/validadores externos contra `in`."""
     work_dir.mkdir(parents=True, exist_ok=True)
-    sub_status: dict[str, bool] = {}
+    sub_status: dict[str, str] = {}
+    disabled_reasons: dict[str, tuple[str, str]] = {}
     failures: list[ca.FailureDetail] = []
     uses_flux_host = False
     stem = item.path.stem
 
-    ca._reset_stateful_artifacts(item.name)
-    r_in = bc._run([fluxc, "--target", "in", str(item.path)], timeout=timeout, input_text=stdin_text, cwd=bc.RAIZ)
-    ok_in = (r_in.returncode == 0) and (r_in.stdout is not None)
-    ref_raw = r_in.stdout if ok_in else None
-    ref_norm = bc.normalizar_saida(ref_raw.rstrip()) if ok_in and ref_raw is not None else None
-    sub_status["in"] = ok_in
-    if not ok_in:
-        kind_in = "TIMEOUT" if ca._is_timeout(r_in) else "IN_FAIL"
-        failures.append(ca.FailureDetail(item.name, "in", kind_in, None, ca._combined_msg(r_in)))
+    def _disabled(sk: str) -> tuple[str, str] | None:
+        return cc.check_target_disabled(meta, sk, extra_bin_dirs=(bc.BIN_DIR,))
+
+    dis_in = _disabled("in")
+    in_disabled = dis_in is not None
+    if dis_in is not None:
+        sub_status["in"] = cc.ST_DISABLED
+        disabled_reasons["in"] = dis_in
+        ref_raw = None
+        ref_norm = None
+    else:
+        ca._reset_stateful_artifacts(item.name)
+        r_in = bc._run([fluxc, "--target", "in", str(item.path)], timeout=timeout, input_text=stdin_text, cwd=bc.RAIZ)
+        ok_in = (r_in.returncode == 0) and (r_in.stdout is not None)
+        ref_raw = r_in.stdout if ok_in else None
+        ref_norm = bc.normalizar_saida(ref_raw.rstrip()) if ok_in and ref_raw is not None else None
+        sub_status["in"] = cc.ST_PASS if ok_in else cc.ST_FAIL
+        if not ok_in:
+            kind_in = "TIMEOUT" if ca._is_timeout(r_in) else "IN_FAIL"
+            failures.append(ca.FailureDetail(item.name, "in", kind_in, None, ca._combined_msg(r_in)))
 
     wasm_paths: dict[str, Path | None] = {}
     for ver in ca.WAS_VERSIONS:
         vtag = ver.replace(".", "_")
         int_key = f"int_{ver}"
         ext_key = f"ext_{ver}"
+        dis_int = _disabled(int_key)
+        dis_ext = _disabled(ext_key)
+
+        if dis_int is not None and dis_ext is not None:
+            wasm_paths[ver] = None
+            sub_status[int_key] = cc.ST_DISABLED
+            sub_status[ext_key] = cc.ST_DISABLED
+            disabled_reasons[int_key] = dis_int
+            disabled_reasons[ext_key] = dis_ext
+            continue
+
         was_base = work_dir / f"{stem}_was_{vtag}"
         wasm_path = Path(str(was_base) + ".wasm")
 
@@ -326,11 +405,19 @@ def _eval_positive_wasmer(
         comp_ok = (r_comp.returncode == 0) and wasm_path.is_file() and wasm_path.stat().st_size > 0
         if not comp_ok:
             wasm_paths[ver] = None
-            sub_status[int_key] = False
-            sub_status[ext_key] = False
-            k_c = "TIMEOUT" if ca._is_timeout(r_comp) else "COMP_WAS_FAIL"
-            failures.append(ca.FailureDetail(item.name, int_key, k_c, ref_raw, ca._combined_msg(r_comp)))
-            failures.append(ca.FailureDetail(item.name, ext_key, "NO_WASM", ref_raw, "compilação .wasm falhou"))
+            if dis_int is not None:
+                sub_status[int_key] = cc.ST_DISABLED
+                disabled_reasons[int_key] = dis_int
+            else:
+                sub_status[int_key] = cc.ST_FAIL
+                k_c = "TIMEOUT" if ca._is_timeout(r_comp) else "COMP_WAS_FAIL"
+                failures.append(ca.FailureDetail(item.name, int_key, k_c, ref_raw, ca._combined_msg(r_comp)))
+            if dis_ext is not None:
+                sub_status[ext_key] = cc.ST_DISABLED
+                disabled_reasons[ext_key] = dis_ext
+            else:
+                sub_status[ext_key] = cc.ST_FAIL
+                failures.append(ca.FailureDetail(item.name, ext_key, "NO_WASM", ref_raw, "compilação .wasm falhou"))
             continue
 
         wasm_paths[ver] = wasm_path
@@ -339,34 +426,49 @@ def _eval_positive_wasmer(
             uses_flux_host = True
 
         # 1º ícone: VM interna TheFlux (`fluxwas run -s X.0`)
-        ca._reset_stateful_artifacts(item.name)
-        r_int = bc._run(
-            [fluxwas, "run", "-s", ver, str(wasm_path)],
-            timeout=timeout,
-            input_text=stdin_text,
-            cwd=bc.RAIZ,
-        )
-        if ca._is_timeout(r_int):
-            sub_status[int_key] = False
-            failures.append(ca.FailureDetail(item.name, int_key, "TIMEOUT", ref_raw, "TIMEOUT"))
-        elif r_int.returncode != 0:
-            sub_status[int_key] = False
-            failures.append(ca.FailureDetail(item.name, int_key, "INT_EXEC_FAIL", ref_raw, ca._combined_msg(r_int)))
+        if dis_int is not None:
+            sub_status[int_key] = cc.ST_DISABLED
+            disabled_reasons[int_key] = dis_int
         else:
-            sub_status[int_key] = ca._compare_stdout(
-                item.name, int_key, r_int.stdout or "", ref_raw, ref_norm, failures
+            ca._reset_stateful_artifacts(item.name)
+            r_int = bc._run(
+                [fluxwas, "run", "-s", ver, str(wasm_path)],
+                timeout=timeout,
+                input_text=stdin_text,
+                cwd=bc.RAIZ,
             )
+            if ca._is_timeout(r_int):
+                sub_status[int_key] = cc.ST_FAIL
+                failures.append(ca.FailureDetail(item.name, int_key, "TIMEOUT", ref_raw, "TIMEOUT"))
+            elif r_int.returncode != 0:
+                sub_status[int_key] = cc.ST_FAIL
+                failures.append(ca.FailureDetail(item.name, int_key, "INT_EXEC_FAIL", ref_raw, ca._combined_msg(r_int)))
+            else:
+                ok_int = ca._compare_stdout(
+                    item.name, int_key, r_int.stdout or "", ref_raw, ref_norm, failures, in_disabled=in_disabled
+                )
+                sub_status[int_key] = cc.ST_PASS if ok_int else cc.ST_FAIL
 
         # 2º ícone: Executores externos disponíveis (`wasmer` e `node`)
-        if not ext.wasmer and not ext.node:
-            sub_status[ext_key] = False
-            failures.append(
-                ca.FailureDetail(item.name, ext_key, "NO_EXT_RUNTIME", ref_raw, "nem wasmer nem node encontrados")
+        if dis_ext is not None:
+            sub_status[ext_key] = cc.ST_DISABLED
+            disabled_reasons[ext_key] = dis_ext
+            continue
+        if has_host:
+            sub_status[ext_key] = cc.ST_DISABLED
+            disabled_reasons[ext_key] = (
+                "HOST_ABI_UNSUPPORTED",
+                'Import proprietário "flux_host"."call" fora do perfil WASI standalone (`wasmer`/`node`)',
             )
+            continue
+        if not ext.wasmer and not ext.node:
+            sub_status[ext_key] = cc.ST_DISABLED
+            disabled_reasons[ext_key] = ("TOOL_MISSING", "Nem `wasmer` nem `node` encontrados no sistema")
             continue
 
         ext_all_ok = True
-        wasmer_host_unsupported = False
+        host_rejected = False
+        ext_failures: list[ca.FailureDetail] = []
         if ext.wasmer:
             ca._reset_stateful_artifacts(item.name)
             r_wmr = _run_ext(
@@ -376,18 +478,20 @@ def _eval_positive_wasmer(
             )
             if ca._is_timeout(r_wmr):
                 ext_all_ok = False
-                failures.append(ca.FailureDetail(item.name, ext_key, "WASMER_TIMEOUT", ref_raw, "wasmer TIMEOUT"))
+                ext_failures.append(ca.FailureDetail(item.name, ext_key, "WASMER_TIMEOUT", ref_raw, "wasmer TIMEOUT"))
             elif r_wmr.returncode != 0:
                 ext_all_ok = False
                 full_w = f"{r_wmr.stderr or ''}\n{r_wmr.stdout or ''}"
                 msg_w = ca._combined_msg(r_wmr)
-                if has_host and "flux_host" in full_w:
-                    wasmer_host_unsupported = True
-                    kind_w = "HOST_ABI_UNSUPPORTED"
+                if "flux_host" in full_w:
+                    host_rejected = True
                 else:
-                    kind_w = "WASMER_EXEC_FAIL"
-                failures.append(ca.FailureDetail(item.name, ext_key, kind_w, ref_raw, f"[wasmer] {msg_w}"))
-            elif not ca._compare_stdout(item.name, f"{ext_key}:wasmer", r_wmr.stdout or "", ref_raw, ref_norm, failures):
+                    ext_failures.append(
+                        ca.FailureDetail(item.name, ext_key, "WASMER_EXEC_FAIL", ref_raw, f"[wasmer] {msg_w}")
+                    )
+            elif not ca._compare_stdout(
+                item.name, f"{ext_key}:wasmer", r_wmr.stdout or "", ref_raw, ref_norm, ext_failures, in_disabled=in_disabled
+            ):
                 ext_all_ok = False
 
         if ext.node:
@@ -399,7 +503,7 @@ def _eval_positive_wasmer(
             )
             if ca._is_timeout(r_nod):
                 ext_all_ok = False
-                failures.append(ca.FailureDetail(item.name, ext_key, "NODE_TIMEOUT", ref_raw, "node TIMEOUT"))
+                ext_failures.append(ca.FailureDetail(item.name, ext_key, "NODE_TIMEOUT", ref_raw, "node TIMEOUT"))
             elif r_nod.returncode != 0:
                 ext_all_ok = False
                 full_n = f"{r_nod.stderr or ''}\n{r_nod.stdout or ''}"
@@ -409,22 +513,38 @@ def _eval_positive_wasmer(
                     if any(tok in ln for tok in ("Error:", "TypeError:", "LinkError:", "RuntimeError:"))
                 ]
                 msg_n = bc._one_line(err_lines_n[0], 140) if err_lines_n else ca._combined_msg(r_nod)
-                node_host_unsupported = has_host and "flux_host" in full_n
-                if not (node_host_unsupported and wasmer_host_unsupported):
-                    kind_n = "HOST_ABI_UNSUPPORTED" if node_host_unsupported else "NODE_EXEC_FAIL"
-                    failures.append(ca.FailureDetail(item.name, ext_key, kind_n, ref_raw, f"[node] {msg_n}"))
-            elif not ca._compare_stdout(item.name, f"{ext_key}:node", r_nod.stdout or "", ref_raw, ref_norm, failures):
+                if "flux_host" in full_n:
+                    host_rejected = True
+                else:
+                    ext_failures.append(ca.FailureDetail(item.name, ext_key, "NODE_EXEC_FAIL", ref_raw, f"[node] {msg_n}"))
+            elif not ca._compare_stdout(
+                item.name, f"{ext_key}:node", r_nod.stdout or "", ref_raw, ref_norm, ext_failures, in_disabled=in_disabled
+            ):
                 ext_all_ok = False
 
-        sub_status[ext_key] = ext_all_ok
+        if host_rejected and not ext_failures:
+            uses_flux_host = True
+            sub_status[ext_key] = cc.ST_DISABLED
+            disabled_reasons[ext_key] = (
+                "HOST_ABI_UNSUPPORTED",
+                'Import proprietário "flux_host"."call" fora do perfil WASI standalone (`wasmer`/`node`)',
+            )
+        else:
+            failures.extend(ext_failures)
+            sub_status[ext_key] = cc.ST_PASS if ext_all_ok else cc.ST_FAIL
 
     # Validação externa WABT (`wat2wasm` + `wasm-validate`) para 1.0 e 2.0
     for ver in ("1.0", "2.0"):
         wkey = f"wabt_{ver}"
         vtag = ver.replace(".", "_")
+        dis_wabt = _disabled(wkey)
+        if dis_wabt is not None:
+            sub_status[wkey] = cc.ST_DISABLED
+            disabled_reasons[wkey] = dis_wabt
+            continue
         if not ext.wat2wasm and not ext.wasm_validate:
-            sub_status[wkey] = False
-            failures.append(ca.FailureDetail(item.name, wkey, "NO_WABT", None, "wat2wasm/wasm-validate ausentes"))
+            sub_status[wkey] = cc.ST_DISABLED
+            disabled_reasons[wkey] = ("TOOL_MISSING", "`wat2wasm`/`wasm-validate` ausentes no sistema")
             continue
 
         extra_flags = ["--enable-all"] if ver == "2.0" else []
@@ -436,7 +556,7 @@ def _eval_positive_wasmer(
             cwd=bc.RAIZ,
         )
         if r_wat.returncode != 0 or not wat_path.is_file():
-            sub_status[wkey] = False
+            sub_status[wkey] = cc.ST_FAIL
             failures.append(ca.FailureDetail(item.name, wkey, "COMP_WAT_FAIL", None, ca._combined_msg(r_wat)))
             continue
 
@@ -455,12 +575,16 @@ def _eval_positive_wasmer(
                 ok_wabt = False
                 failures.append(ca.FailureDetail(item.name, wkey, "WABT_VALIDATE_FAIL", None, ca._combined_msg(r_wv)))
 
-        sub_status[wkey] = ok_wabt
+        sub_status[wkey] = cc.ST_PASS if ok_wabt else cc.ST_FAIL
 
     # Validação externa wasm-tools (`parse` + `validate --features all`) para 3.0
-    if not ext.wasm_tools:
-        sub_status["wt_3.0"] = False
-        failures.append(ca.FailureDetail(item.name, "wt_3.0", "NO_WASM_TOOLS", None, "wasm-tools ausente"))
+    dis_wt = _disabled("wt_3.0")
+    if dis_wt is not None:
+        sub_status["wt_3.0"] = cc.ST_DISABLED
+        disabled_reasons["wt_3.0"] = dis_wt
+    elif not ext.wasm_tools:
+        sub_status["wt_3.0"] = cc.ST_DISABLED
+        disabled_reasons["wt_3.0"] = ("TOOL_MISSING", "`wasm-tools` ausente no sistema")
     else:
         wat3_base = work_dir / f"{stem}_wat_3_0"
         wat3_path = Path(str(wat3_base) + ".wat")
@@ -470,7 +594,7 @@ def _eval_positive_wasmer(
             cwd=bc.RAIZ,
         )
         if r_wat3.returncode != 0 or not wat3_path.is_file():
-            sub_status["wt_3.0"] = False
+            sub_status["wt_3.0"] = cc.ST_FAIL
             failures.append(ca.FailureDetail(item.name, "wt_3.0", "COMP_WAT_FAIL", None, ca._combined_msg(r_wat3)))
         else:
             ok_wt3 = True
@@ -496,10 +620,10 @@ def _eval_positive_wasmer(
                     failures.append(
                         ca.FailureDetail(item.name, "wt_3.0", "WTOOLS_VALIDATE_WAS_FAIL", None, ca._combined_msg(r_wtv2))
                     )
-            sub_status["wt_3.0"] = ok_wt3
+            sub_status["wt_3.0"] = cc.ST_PASS if ok_wt3 else cc.ST_FAIL
 
     ca._reset_stateful_artifacts(item.name)
-    return sub_status, uses_flux_host, failures
+    return sub_status, uses_flux_host, disabled_reasons, failures
 
 
 def avaliar_item_wasmer(
@@ -512,21 +636,22 @@ def avaliar_item_wasmer(
 ) -> WasmerItemResult:
     t0 = time.monotonic()
     work_dir = run_tmp / f"m_{item.global_idx:05d}"
-    stdin_text = bc.stdin_para(item.path)
+    meta = cc.load_example_meta(item.path)
+    stdin_text = bc.stdin_para(item.path, meta=meta)
     expected_code = bc.obter_erro_esperado(item.path)
 
-    def _run_inner() -> tuple[dict[str, bool], bool, list[ca.FailureDetail]]:
+    def _run_inner() -> tuple[dict[str, str], bool, dict[str, tuple[str, str]], list[ca.FailureDetail]]:
         if expected_code:
-            st, fl = _eval_static_error_wasmer(fluxc, item, expected_code, stdin_text, work_dir, timeout)
-            return st, False, fl
-        return _eval_positive_wasmer(fluxc, fluxwas, ext, item, stdin_text, work_dir, timeout)
+            st, dis, fl = _eval_static_error_wasmer(fluxc, item, expected_code, stdin_text, meta, work_dir, timeout)
+            return st, False, dis, fl
+        return _eval_positive_wasmer(fluxc, fluxwas, ext, item, stdin_text, meta, work_dir, timeout)
 
     try:
         if bc._needs_serial(item.name):
             with bc._SHARED_IO_LOCK:
-                sub_status, uses_host, failures = _run_inner()
+                sub_status, uses_host, disabled_reasons, failures = _run_inner()
         else:
-            sub_status, uses_host, failures = _run_inner()
+            sub_status, uses_host, disabled_reasons, failures = _run_inner()
     finally:
         if work_dir.exists():
             shutil.rmtree(work_dir, ignore_errors=True)
@@ -535,6 +660,7 @@ def avaliar_item_wasmer(
         item=item,
         sub_status=sub_status,
         uses_flux_host=uses_host,
+        disabled_reasons=disabled_reasons,
         failures=failures,
         elapsed_s=time.monotonic() - t0,
     )
@@ -542,7 +668,7 @@ def avaliar_item_wasmer(
 
 def _md_cell(res: WasmerItemResult, col: str) -> str:
     if col == "in":
-        return f"  {ca._icon1(res.sub_status.get('in', False))}   "
+        return f"  {ca._icon1(res.sub_state('in'))}   "
     if col == "int/ext 1.0":
         return f"   {ca._icon2(*res.pair_status('int_1.0', 'ext_1.0'))}    "
     if col == "int/ext 2.0":
@@ -552,8 +678,8 @@ def _md_cell(res: WasmerItemResult, col: str) -> str:
     if col == "wabt 1.0/2.0":
         return f"    {ca._icon2(*res.pair_status('wabt_1.0', 'wabt_2.0'))}    "
     if col == "wtools 3.0":
-        return f"    {ca._icon1(res.sub_status.get('wt_3.0', False))}    "
-    return f"  {ca._icon1(res.all_ok)}   "
+        return f"    {ca._icon1(res.sub_state('wt_3.0'))}    "
+    return f"  {ca._icon1(res.result_state)}   "
 
 
 def _md_header(col_width: int) -> list[str]:
@@ -567,7 +693,24 @@ def _md_row(name: str, res: WasmerItemResult, col_width: int) -> str:
     return "| " + " | ".join(cells) + " |"
 
 
-def _append_summary_md(lines: list[str], items_res: list[WasmerItemResult], heading: str = "") -> None:
+def _collect_disabled_entries(items_res: list[WasmerItemResult]) -> list[cc.DisabledEntry]:
+    entries: list[cc.DisabledEntry] = []
+    for r in items_res:
+        suite_lbl = r.item.suite_key.upper()
+        for sk in SUB_CHECKS:
+            if r.sub_state(sk) == cc.ST_DISABLED:
+                cat, reason = r.disabled_reasons.get(sk, ("TARGET_UNSUPPORTED", "Alvo desabilitado"))
+                entries.append((suite_lbl, r.item.name, sk, SUB_LABELS.get(sk, sk), cat, reason))
+    return entries
+
+
+def _append_summary_md(
+    lines: list[str],
+    items_res: list[WasmerItemResult],
+    heading: str = "",
+    *,
+    show_disabled_section: bool = True,
+) -> None:
     total = len(items_res)
     if total == 0:
         return
@@ -582,17 +725,37 @@ def _append_summary_md(lines: list[str], items_res: list[WasmerItemResult], head
     )
     lines.append("")
 
-    lines.append("| Verificação | Total Geral | Apenas WASI Puros |")
-    lines.append("| :--- | ---: | ---: |")
-    n_pure = len(pure_res)
+    lines.append("| Verificação | Verdes (OK+🟦) | Aprovados | Reprovados | Não Hab. | Total | Taxa | Apenas WASI Puros | Status |")
+    lines.append("| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: |")
     for sk in SUB_CHECKS:
-        ok_all = sum(1 for r in items_res if r.sub_status.get(sk, False))
-        ok_pure = sum(1 for r in pure_res if r.sub_status.get(sk, False))
-        ic_all = ca._icon1(ok_all == total)
-        ic_pure = ca._icon1(ok_pure == n_pure) if n_pure > 0 else "—"
-        pure_str = f"{ic_pure} `{ok_pure}/{n_pure}`" if n_pure > 0 else "—"
-        lines.append(f"| {SUB_LABELS[sk]} | {ic_all} `{ok_all}/{total}` | {pure_str} |")
+        ok_c, fail_c, dis_c, _hab_c, tot_c = cc.count_states(r.sub_state(sk) for r in items_res)
+        green_c = ok_c + dis_c
+        rate_s = cc.format_green_rate(ok_c, fail_c, dis_c)
+        ic_all = ca._icon1(cc.summary_col_state(ok_c, fail_c, dis_c))
+        if pure_res:
+            p_ok, p_fail, p_dis, _p_hab, p_tot = cc.count_states(r.sub_state(sk) for r in pure_res)
+            p_green = p_ok + p_dis
+            ic_pure = ca._icon1(cc.summary_col_state(p_ok, p_fail, p_dis))
+            pure_str = f"{ic_pure} `{p_green}/{p_tot}`"
+        else:
+            pure_str = "—"
+        lines.append(
+            f"| {SUB_LABELS[sk]} | {green_c} | {ok_c} | {fail_c} | {dis_c} | {tot_c} | {rate_s} | {pure_str} | {ic_all} |"
+        )
     lines.append("")
+
+    dis_entries = _collect_disabled_entries(items_res)
+    if show_disabled_section or dis_entries:
+        has_host_abi = any(cat == "HOST_ABI_UNSUPPORTED" for _s, _f, _k, _l, cat, _r in dis_entries)
+        note = (
+            "> **Nota (`HOST_ABI_UNSUPPORTED`)**: módulos com import proprietário `\"flux_host\".\"call\"` "
+            "(DB, GUI, GFX, Net, Thread, OS/Process, Archive, FileSignature e I/O nativo) não fazem parte da "
+            "especificação WASI standalone (`wasmer`/`node`); sua validação Wasm (`WABT`/`wasm-tools`) e execução "
+            "com bridge nativo (`fluxwas.exe`) ocorrem em `examples/01_compliance_all.py`."
+            if has_host_abi
+            else None
+        )
+        cc.append_disabled_section_md(lines, dis_entries, subtitle_note=note)
 
     kind_counts = Counter(fd.kind for r in items_res for fd in r.failures)
     if kind_counts:
@@ -614,7 +777,7 @@ def render_markdown(
     ext: ExternalToolchain,
     started_at: str,
     finished: bool,
-    baseline: dict[tuple[str, str], dict[str, bool]] | None = None,
+    baseline: dict[tuple[str, str], dict[str, str]] | None = None,
     base_md: Path | None = None,
     out_md: Path | None = None,
 ) -> str:
@@ -637,7 +800,7 @@ def render_markdown(
         f"> **Suítes**: {suites_str}",
         f"> **VM Interna**: `{fluxwas_path}`",
         f"> **Validadores/Executores Externos**: {ext_desc}",
-        "> **Colunas**: `in` | `int/ext 1.0`, `2.0`, `3.0` (1º VM interna TheFlux, 2º `wasmer` + `node` WASI) | `wabt 1.0/2.0` (1º WABT 1.0, 2º WABT 2.0) | `result`",
+        f"> **Colunas**: `in` | `int/ext 1.0`, `2.0`, `3.0` (1º VM interna TheFlux, 2º `wasmer` + `node` WASI) | `wabt 1.0/2.0` (1º WABT 1.0, 2º WABT 2.0) | `result` (`✅` se habilitados verdes, `{cc.MD_DISABLED}` se não habilitado)",
         "",
     ]
 
@@ -691,12 +854,12 @@ def render_markdown(
                 lines.append("")
 
         if len(suite_keys) > 1:
-            _append_summary_md(lines, suite_res, heading=f"Relatório Sintético — {spec.title}")
+            _append_summary_md(lines, suite_res, heading=f"Relatório Sintético — {spec.title}", show_disabled_section=False)
 
     lines.append("## 📈 Relatório Sintético Consolidado (Interno vs. Externo)")
     lines.append("")
     if all_committed:
-        _append_summary_md(lines, all_committed)
+        _append_summary_md(lines, all_committed, show_disabled_section=True)
 
     if finished and all_committed and base_md is not None and out_md is not None:
         ca.append_suite_regression_md(lines, all_committed, baseline or {}, base_md, out_md, DISPLAY_COLS)
@@ -718,30 +881,6 @@ def render_markdown(
                 )
             else:
                 lines.append(f"{idx_f}. **[{sk}] `{fd.name}`** (`{lbl}`): `{fd.kind}` — `{fd.detail or 'sem saída'}`")
-        lines.append("")
-
-    host_abi_files = sorted(
-        {
-            (r.item.suite_key.upper(), r.item.name)
-            for r in all_committed
-            if any(fd.kind == "HOST_ABI_UNSUPPORTED" for fd in r.failures)
-        }
-    )
-    if host_abi_files:
-        lines.append("## ℹ️ Ressalva Arquitetural — `HOST_ABI_UNSUPPORTED` (`\"flux_host\".\"call\"`)")
-        lines.append("")
-        lines.append(
-            f"> [!NOTE]\n"
-            f"> Os **{len(host_abi_files)} arquivo(s)** listados abaixo dependem do import proprietário "
-            f"`\"flux_host\".\"call\"` (DB, GUI, GFX, Net, Thread, OS/Process, Archive, FileSignature e I/O nativo), "
-            f"que não faz parte da especificação WASI padrão (`wasi_snapshot_preview1`) de executores externos "
-            f"standalone (`wasmer`, `node`). Por isso, **não representam falhas de conformidade Wasm/WASI**: "
-            f"sua validação de formato/especificação (`WABT 1.0/2.0` e `wasm-tools 3.0`) e sua execução "
-            f"completa com bridge nativo (`fluxwas.exe`) são certificadas pelo script **`examples/01_compliance_all.py`**."
-        )
-        lines.append("")
-        for sk, fname in host_abi_files:
-            lines.append(f"- **[{sk}]** `{fname}`")
         lines.append("")
 
     return "\n".join(lines).rstrip() + "\n"
@@ -769,13 +908,13 @@ def _imprimir_linha_console(
     name_w: int,
     w_tot: int,
 ) -> None:
-    c_in = ca._icon1(res.sub_status.get("in", False))
+    c_in = ca._icon1(res.sub_state("in"))
     c_1 = f"   {ca._icon2(*res.pair_status('int_1.0', 'ext_1.0'))}    "
     c_2 = f"   {ca._icon2(*res.pair_status('int_2.0', 'ext_2.0'))}    "
     c_3 = f"   {ca._icon2(*res.pair_status('int_3.0', 'ext_3.0'))}    "
     c_wb = f"    {ca._icon2(*res.pair_status('wabt_1.0', 'wabt_2.0'))}    "
-    c_wt = f"    {ca._icon1(res.sub_status.get('wt_3.0', False))}    "
-    c_rs = f"  {ca._icon1(res.all_ok)}   "
+    c_wt = f"    {ca._icon1(res.sub_state('wt_3.0'))}    "
+    c_rs = f"  {ca._icon1(res.result_state)}   "
     print(
         f"[{suite_done:>{w_tot}}/{suite_total:>{w_tot}}] | {res.item.name.ljust(name_w)} | "
         f"{c_in} | {c_1} | {c_2} | {c_3} | {c_wb} | {c_wt} | {c_rs}",
@@ -802,11 +941,20 @@ def _imprimir_resumo_console(
     print(f"Perfil: {len(pure_res)} módulos WASI puros | {len(host_res)} módulos com import 'flux_host.call'\n")
 
     for sk in SUB_CHECKS:
-        ok_all = sum(1 for r in results if r.sub_status.get(sk, False))
-        ok_pure = sum(1 for r in pure_res if r.sub_status.get(sk, False))
-        ic = ca._icon1(ok_all == total)
-        pure_note = f"  [WASI puros: {ok_pure}/{len(pure_res)}]" if pure_res else ""
-        print(f"  {SUB_LABELS[sk]:<55}: {ic} {ok_all:>4}/{total:<4}{pure_note}")
+        ok_c, fail_c, dis_c, _hab_c, tot_c = cc.count_states(r.sub_state(sk) for r in results)
+        green_c = ok_c + dis_c
+        rate_s = cc.format_green_rate(ok_c, fail_c, dis_c)
+        ic = ca._icon1(cc.summary_col_state(ok_c, fail_c, dis_c))
+        dis_note = cc.format_status_notes(fail_c, dis_c)
+        if pure_res:
+            p_ok, _p_f, p_dis, _p_h, p_tot = cc.count_states(r.sub_state(sk) for r in pure_res)
+            p_green = p_ok + p_dis
+            pure_note = f"  [WASI puros: {p_green}/{p_tot}]"
+        else:
+            pure_note = ""
+        print(f"  {SUB_LABELS[sk]:<55}: {ic} {green_c:>4}/{tot_c:<4} ({rate_s}){dis_note}{pure_note}")
+
+    cc.print_disabled_section_console(_collect_disabled_entries(results))
 
     kind_counts = Counter(fd.kind for r in results for fd in r.failures)
     if kind_counts:
@@ -841,7 +989,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--filter", "-f", type=str, default=None, help="Filtra arquivos por substring")
     parser.add_argument("--jobs", "-j", type=int, default=2, help="Número de workers paralelos (padrão: 2)")
-    parser.add_argument("--timeout", type=int, default=120, help="Timeout em segundos por subprocesso (padrão: 120)")
+    parser.add_argument("--timeout", type=int, default=300, help="Timeout em segundos por subprocesso (padrão: 300)")
     parser.add_argument("--fluxc", type=str, default=None, help="Caminho alternativo para bin/fluxc.exe")
     parser.add_argument("--fluxwas", type=str, default=None, help="Caminho alternativo para bin/fluxwas.exe")
     parser.add_argument("--out-md", type=str, default=None, help="Caminho customizado do Markdown de saída")

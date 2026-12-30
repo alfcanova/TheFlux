@@ -51,6 +51,10 @@ def main() -> int:
     if has_suite_flag:
         fvmbc_files = [T_FVMBC / f"{p.stem}.fvmbc" for p in flux_files if (T_FVMBC / f"{p.stem}.fvmbc").is_file()]
     else:
+        for sdir in ei.SUITES.values():
+            if sdir.is_dir():
+                for p in sdir.rglob("*.flux"):
+                    flux_by_stem.setdefault(p.stem, p)
         fvmbc_files = sorted(T_FVMBC.glob("*.fvmbc"))
         if args.filter:
             needle = args.filter.lower()
@@ -59,10 +63,16 @@ def main() -> int:
     env = dict(os.environ, FLUX_CI="1", PYTHONIOENCODING="utf-8")
     acertos = 0
     erros = 0
+    nao_hab: list[tuple[str, str, str]] = []
 
     for path in fvmbc_files:
         nome = path.name
         src_flux = flux_by_stem.get(path.stem)
+        dis = ei.check_disabled(src_flux, "vmr")
+        if dis is not None:
+            nao_hab.append((nome, dis[0], dis[1]))
+            print(f"  {ei.cc.MD_DISABLED} DESAB {nome}: [{dis[0]}] {dis[1]}")
+            continue
         stdin_input = ei.stdin_para(src_flux) if src_flux else ei.STDIN_MAP.get(nome, "")
         try:
             r = subprocess.run(
@@ -90,8 +100,7 @@ def main() -> int:
             erros += 1
             print(f"FALHA  {nome}: TIMEOUT ({args.timeout}s)")
 
-    print(f"\n{acertos} sucesso, {erros} falha(s)")
-    return 0 if erros == 0 else 1
+    return ei.print_summary(acertos, erros, nao_hab)
 
 
 if __name__ == "__main__":

@@ -16,13 +16,18 @@ use crate::engine::{
 
 #[derive(Clone, Copy)]
 pub enum Shape {
+    DD,
+    DDdd,
+    DI,
     DPi,
     DPpi,
     IVoid,
     II,
+    IId,
     IIi,
     IIii,
     IIiii,
+    IIiiii,
     IIiiiii,
     IIiiiiii,
     IIiiiiiii,
@@ -39,6 +44,7 @@ pub enum Shape {
     IPpp,
     PVoid,
     PI,
+    PIii,
     PIp,
     PIpi,
     PIpp,
@@ -51,6 +57,7 @@ pub enum Shape {
     PPpii,
     PPpp,
     PPppi,
+    PPppp,
 }
 
 #[derive(Clone, Copy)]
@@ -240,6 +247,18 @@ fn dispatch_table_intrinsic(d: &TableDesc, args: &[FvmVal]) -> FvmVal {
 
     unsafe {
         match d.shape {
+            Shape::DD => {
+                let f: unsafe extern "C" fn(f64) -> f64 = std::mem::transmute(d.ptr);
+                FvmVal::from_float(f(da[0]))
+            }
+            Shape::DDdd => {
+                let f: unsafe extern "C" fn(f64, f64, f64) -> f64 = std::mem::transmute(d.ptr);
+                FvmVal::from_float(f(da[0], da[1], da[2]))
+            }
+            Shape::DI => {
+                let f: unsafe extern "C" fn(i64) -> f64 = std::mem::transmute(d.ptr);
+                FvmVal::from_float(f(ia[0]))
+            }
             Shape::DPi => {
                 let f: unsafe extern "C" fn(*mut c_void, i64) -> f64 = std::mem::transmute(d.ptr);
                 FvmVal::from_float(f(pa[0], ia[1]))
@@ -256,6 +275,10 @@ fn dispatch_table_intrinsic(d: &TableDesc, args: &[FvmVal]) -> FvmVal {
                 let f: unsafe extern "C" fn(i64) -> i64 = std::mem::transmute(d.ptr);
                 wrap_i64_ret(f(ia[0]), d.ret_tag)
             }
+            Shape::IId => {
+                let f: unsafe extern "C" fn(i64, f64) -> i64 = std::mem::transmute(d.ptr);
+                wrap_i64_ret(f(ia[0], da[1]), d.ret_tag)
+            }
             Shape::IIi => {
                 let f: unsafe extern "C" fn(i64, i64) -> i64 = std::mem::transmute(d.ptr);
                 wrap_i64_ret(f(ia[0], ia[1]), d.ret_tag)
@@ -267,6 +290,11 @@ fn dispatch_table_intrinsic(d: &TableDesc, args: &[FvmVal]) -> FvmVal {
             Shape::IIiii => {
                 let f: unsafe extern "C" fn(i64, i64, i64, i64) -> i64 = std::mem::transmute(d.ptr);
                 wrap_i64_ret(f(ia[0], ia[1], ia[2], ia[3]), d.ret_tag)
+            }
+            Shape::IIiiii => {
+                let f: unsafe extern "C" fn(i64, i64, i64, i64, i64) -> i64 =
+                    std::mem::transmute(d.ptr);
+                wrap_i64_ret(f(ia[0], ia[1], ia[2], ia[3], ia[4]), d.ret_tag)
             }
             Shape::IIiiiii => {
                 let f: unsafe extern "C" fn(i64, i64, i64, i64, i64, i64, i64) -> i64 =
@@ -339,6 +367,11 @@ fn dispatch_table_intrinsic(d: &TableDesc, args: &[FvmVal]) -> FvmVal {
                 let f: unsafe extern "C" fn(i64) -> *mut c_void = std::mem::transmute(d.ptr);
                 wrap_ptr_ret(f(ia[0]), d.ret_tag)
             }
+            Shape::PIii => {
+                let f: unsafe extern "C" fn(i64, i64, i64) -> *mut c_void =
+                    std::mem::transmute(d.ptr);
+                wrap_ptr_ret(f(ia[0], ia[1], ia[2]), d.ret_tag)
+            }
             Shape::PIp => {
                 let f: unsafe extern "C" fn(i64, *mut c_void) -> *mut c_void = std::mem::transmute(d.ptr);
                 wrap_ptr_ret(f(ia[0], pa[1]), d.ret_tag)
@@ -395,6 +428,11 @@ fn dispatch_table_intrinsic(d: &TableDesc, args: &[FvmVal]) -> FvmVal {
                 let f: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, i64) -> *mut c_void =
                     std::mem::transmute(d.ptr);
                 wrap_ptr_ret(f(pa[0], pa[1], pa[2], ia[3]), d.ret_tag)
+            }
+            Shape::PPppp => {
+                let f: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, *mut c_void) -> *mut c_void =
+                    std::mem::transmute(d.ptr);
+                wrap_ptr_ret(f(pa[0], pa[1], pa[2], pa[3]), d.ret_tag)
             }
         }
     }
@@ -472,7 +510,7 @@ fn bi_runtime_backend(_ctx: &mut FvmExecCtx, _args: &[FvmVal]) -> FvmVal {
 fn bi_runtime_compiler_version(_ctx: &mut FvmExecCtx, _args: &[FvmVal]) -> FvmVal {
     let s = unsafe { flux_std_runtime_compiler_version() };
     if s.is_null() {
-        FvmVal::from_str_dup("1.1.0")
+        FvmVal::from_str_dup("1.2.0")
     } else {
         FvmVal::from_cstr_owned(s)
     }
@@ -849,6 +887,85 @@ fn bi_dt_dst_off(_c: &mut FvmExecCtx, a: &[FvmVal]) -> FvmVal {
     FvmVal::from_float(unsafe { flux_std_datetime_dst_offset(arg_i64(a, 0), tz) })
 }
 
+fn bi_low_extern_call(_ctx: &mut FvmExecCtx, args: &[FvmVal]) -> FvmVal {
+    if args.len() < 4 {
+        return FvmVal::nil();
+    }
+    let lib = fvm_val_format_string(args[0]);
+    let sym = fvm_val_format_string(args[1]);
+    let ret_name = fvm_val_format_string(args[2]);
+    let sig_spec = fvm_val_format_string(args[3]);
+    let rk_lower = ret_name.trim().to_ascii_lowercase();
+    let rk = fluxrt::low_ext::RetKind::from_name(&rk_lower);
+
+    let mut resolved = if lib.contains('|') {
+        let mut found: Option<usize> = None;
+        for cand in lib.split('|').filter(|s| !s.is_empty()) {
+            if let Ok(a) = unsafe { fluxrt::low_ext::resolve_extern_symbol(cand, &sym) } {
+                found = Some(a);
+                break;
+            }
+        }
+        found
+    } else {
+        unsafe { fluxrt::low_ext::resolve_extern_symbol(&lib, &sym) }.ok()
+    };
+    if resolved.is_none() && lib.contains('|') {
+        resolved = unsafe { fluxrt::low_ext::resolve_extern_symbol("", &sym) }.ok();
+    }
+    let sym_addr = match resolved {
+        Some(a) => a,
+        None => return FvmVal::nil(),
+    };
+
+    let call_args = &args[4..];
+    let mut kinds: Vec<u8> = Vec::with_capacity(call_args.len());
+    let mut raw_args: Vec<u64> = Vec::with_capacity(call_args.len());
+    let mut pinned_cstrs: Vec<CString> = Vec::new();
+    let sig_bytes = sig_spec.as_bytes();
+
+    for (idx, &av) in call_args.iter().enumerate() {
+        let u = fvm_val_unwrap(av);
+        let spec_ch = sig_bytes.get(idx).copied().unwrap_or(0);
+        if spec_ch == b's' || (spec_ch == 0 && u.tag == FvmValTag::String) {
+            let cs = fvm_val_format_cstr(av);
+            let addr = cs.as_ptr() as usize as u64;
+            pinned_cstrs.push(cs);
+            kinds.push(b'p');
+            raw_args.push(addr);
+        } else if spec_ch == b'd' || (spec_ch == 0 && u.tag == FvmValTag::Float) {
+            kinds.push(b'd');
+            raw_args.push(arg_f64(call_args, idx).to_bits());
+        } else if spec_ch == b'f' {
+            kinds.push(b'f');
+            raw_args.push(arg_f64(call_args, idx).to_bits());
+        } else {
+            let kind = if spec_ch == b'p' { b'p' } else { b'i' };
+            kinds.push(kind);
+            raw_args.push(arg_i64(call_args, idx) as u64);
+        }
+    }
+
+    let res = unsafe { fluxrt::low_ext::dispatch_extern_call(sym_addr, rk, &kinds, &raw_args) };
+    drop(pinned_cstrs);
+
+    match res {
+        Ok(raw) => match rk_lower.as_str() {
+            "void" | "nil" => FvmVal::nil(),
+            "bool" => FvmVal::from_bool(raw != 0),
+            "float64" | "f64" | "double" | "float" | "float32" | "f32" => {
+                FvmVal::from_float(f64::from_bits(raw as u64))
+            }
+            "string" => {
+                let p = unsafe { fluxrt::low_ext::flux_low_raw_read_cstr(raw) };
+                FvmVal::from_cstr_owned(p)
+            }
+            _ => FvmVal::from_int(raw),
+        },
+        Err(_) => FvmVal::nil(),
+    }
+}
+
 #[inline(always)]
 fn args_has_str(a: &[FvmVal], idx: usize) -> bool {
     !arg_ptr(a, idx).is_null()
@@ -909,6 +1026,7 @@ static CUSTOM_INTRINSICS: &[(&str, CustomFn)] = &[
     ("stdRuntimePanic", bi_runtime_panic),
     ("stdRuntimeTrap", bi_runtime_trap),
     ("stdRuntimeGetTypeName", bi_runtime_get_type_name),
+    ("stdLowExternCall", bi_low_extern_call),
     ("stdDateTimeNow", bi_dt_now),
     ("stdDateTimeToday", bi_dt_today),
     ("stdDateTimeTime", bi_dt_time),

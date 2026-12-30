@@ -577,8 +577,11 @@ agent (CompilerLib) impl Wat30LoweringContract {
 
             mut as map: c_ints = map{}
             mut as map: c_int_v = map{}
+            mut as map: c_strs = map{}
+            mut as map: c_str_v = map{}
             mut as map: rt_meta = map{}
             route { stdMapContainsKey(uf_type_map, "_rt") ==> { rt_meta = uf_type_map["_rt"] } _ ==> {} }
+            mut as list of data: lowering_errors = []
 
             #L 3. Coleta todos os registradores FMIR e labels de blocos basicos
             mut as map: label_id_map = map{}
@@ -692,7 +695,9 @@ agent (CompilerLib) impl Wat30LoweringContract {
                                           ])
                                     }
                                     op_nm == "CONST_STR" ==> {
-                                          mut as int64: rl = loc_map[wat30SanitizeSym(r)] as int64
+                                          mut as string: rl = loc_map[wat30SanitizeSym(r)] as int64
+                                          c_strs[wat30SanitizeSym(r)] = a1
+                                          c_str_v[wat30SanitizeSym(r)] = true
                                           cur_b = wat30AppendAll(cur_b, wat30EmitMkStr(pool, a1))
                                           cur_b = stdListPushBack(cur_b, was3Instr("local.set", rl, 0, 0))
                                     }
@@ -713,6 +718,15 @@ agent (CompilerLib) impl Wat30LoweringContract {
                                                       c_int_v[r] = true
                                                 }
                                                 _ ==> { c_int_v[r] = false }
+                                          }
+                                          mut as string: sk_cs = wat30SanitizeSym(a1)
+                                          mut as string: dk_cs = wat30SanitizeSym(r)
+                                          route {
+                                                stdMapContainsKey(c_str_v, sk_cs) and c_str_v[sk_cs] == true ==> {
+                                                      c_strs[dk_cs] = c_strs[sk_cs]
+                                                      c_str_v[dk_cs] = true
+                                                }
+                                                _ ==> { c_str_v[dk_cs] = false }
                                           }
                                           cur_b = wat30AppendAll(cur_b, [
                                                 was3Instr("local.get", sl, 0, 0),
@@ -1478,6 +1492,19 @@ agent (CompilerLib) impl Wat30LoweringContract {
                                                             _ ==> {}
                                                       }
                                                 }
+                                                a1 == "lowSizeOfStruct" or a1 == "lowAlignOfStruct" or a1 == "lowOffsetOf" or a1 == "LowLevelStdLib::lowSizeOfStruct" or a1 == "LowLevelStdLib::lowAlignOfStruct" or a1 == "LowLevelStdLib::lowOffsetOf" or a1 == "Low::lowSizeOfStruct" or a1 == "Low::lowAlignOfStruct" or a1 == "Low::lowOffsetOf" ==> {
+                                                      mut as map: w_repr_s3 = map{}
+                                                      route { stdMapContainsKey(rt_meta, "__repr_structs") ==> { w_repr_s3 = rt_meta["__repr_structs"] } _ ==> {} }
+                                                      mut as map: sf3 = wasShFoldStructMeta(a1, cargs, w_repr_s3, c_strs)
+                                                      route {
+                                                            sf3["matched"] == true ==> {
+                                                                  handled = true
+                                                                  cur_b = wat30AppendAll(cur_b, [was3Instr("i64.const", "" + (sf3["val"] as int64), 0, 0), was3Instr("call", 4, 0, 0)])
+                                                                  route { r != "" ==> { cur_b = stdListPushBack(cur_b, was3Instr("local.set", loc_map[wat30SanitizeSym(r)] as int64, 0, 0)) } _ ==> { cur_b = stdListPushBack(cur_b, was3Instr("drop", 0, 0, 0)) } }
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                }
                                                 stdMapContainsKey(uf_idx_map, a1) ==> {
                                                       handled = true
                                                       mut as int64: callee_idx = uf_idx_map[a1] as int64
@@ -1551,7 +1578,19 @@ agent (CompilerLib) impl Wat30LoweringContract {
                                                             }
                                                       }
                                                 }
-                                                _ ==> {}
+                                                not handled ==> {
+                                                      mut as map: w3_ext = map{}
+                                                      route { stdMapContainsKey(rt_meta, "__ext_funcs") ==> { w3_ext = rt_meta["__ext_funcs"] } _ ==> {} }
+                                                      route {
+                                                            a1 == "stdLowCpuCpuid" or a1 == "lowCpuCpuid" or a1 == "stdLowCpuCpuidReg" or a1 == "lowCpuCpuidReg" or a1 == "stdLowCpuXgetbv" or a1 == "lowCpuXgetbv" or a1 == "stdLowCpuRdtsc" or a1 == "lowCpuRdtsc" or a1 == "stdLowCpuPause" or a1 == "lowCpuPause" or a1 == "stdLowCpuArm64Midr" or a1 == "lowCpuArm64Midr" or a1 == "stdLowCpuArm64Cntfrq" or a1 == "lowCpuArm64Cntfrq" or a1 == "stdLowCpuRiscvRdtime" or a1 == "lowCpuRiscvRdtime" or a1 == "stdLowCpuAuxval" or a1 == "lowCpuAuxval" ==> {
+                                                                  lowering_errors = stdListPushBack(lowering_errors, "[SEM018 - WASM_UNSUPPORTED_HW_INTRINSIC]: Intrinsico de hardware '" + a1 + "' nao suportado em WebAssembly.")
+                                                            }
+                                                            a1 == "stdLowDylibOpen" or a1 == "stdLowDylibSymbol" or a1 == "stdLowDylibClose" or a1 == "stdLowDylibLastError" or a1 == "stdLowExternResolve" or a1 == "stdLowExternInvokeTagged" or a1 == "stdLowExternCall" or a1 == "stdLowRawCall0" or a1 == "lowRawCall0" or a1 == "stdLowRawCall1" or a1 == "lowRawCall1" or a1 == "stdLowRawCall2" or a1 == "lowRawCall2" or a1 == "stdLowRawCall3" or a1 == "lowRawCall3" or a1 == "stdLowRawCall4" or a1 == "lowRawCall4" or a1 == "stdLowRawCall5" or a1 == "lowRawCall5" or a1 == "stdLowRawCall6" or a1 == "lowRawCall6" or stdMapContainsKey(w3_ext, a1) ==> {
+                                                                  lowering_errors = stdListPushBack(lowering_errors, "[SEM019 - WASM_UNSUPPORTED_HOST_ABI]: '" + a1 + "' requer ABI/FFI nativa do host; nao suportado em WebAssembly.")
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                }
                                           }
                                           route {
                                                 not handled and r != "" ==> {
@@ -1563,6 +1602,15 @@ agent (CompilerLib) impl Wat30LoweringContract {
                                                 }
                                                 _ ==> {}
                                           }
+                                    }
+                                    op_nm == "NOP" or op_nm == "UNSAFE_BEGIN" or op_nm == "UNSAFE_END" ==> {}
+                                    op_nm == "INLINE_ASM" ==> {
+                                          lowering_errors = stdListPushBack(lowering_errors, "[SEM018 - WASM_UNSUPPORTED_HW_INTRINSIC]: inline \"asm\" nao e suportado em WebAssembly (wat-*/was-*).")
+                                          cur_b = stdListPushBack(cur_b, was3Instr("unreachable", 0, 0, 0))
+                                    }
+                                    op_nm == "CALL_INLINE_POLY" ==> {
+                                          lowering_errors = stdListPushBack(lowering_errors, "[POLY003 - FOREIGN_UNSUPPORTED_TARGET]: Chamada inline poliglota '" + a1 + "' nao e suportada em WebAssembly.")
+                                          cur_b = stdListPushBack(cur_b, was3Instr("unreachable", 0, 0, 0))
                                     }
                                     op_nm == "EMIT" ==> {
                                           route {
@@ -1792,6 +1840,7 @@ agent (CompilerLib) impl Wat30LoweringContract {
             out["param_names"] = param_names
             out["locals"] = locals_list
             out["instrs"] = body_instrs
+            out["lowering_errors"] = lowering_errors
             emit(nice, out, "ok")
       }
 
@@ -2332,9 +2381,25 @@ agent (CompilerLib) impl Wat30LoweringContract {
             #L Registra tipos e indices (24..) das funcoes do usuario
             mut as map: uf_idx_map = map{}
             mut as map: uf_type_map = map{}
-            uf_type_map["_rt"] = mod["rt"]
+            mut as map: rt_ref = mod["rt"]
+            route {
+                  stdMapContainsKey(fmir_module, "extern_funcs") ==> { rt_ref["__ext_funcs"] = fmir_module["extern_funcs"] }
+                  _ ==> { rt_ref["__ext_funcs"] = map{} }
+            }
+            route {
+                  stdMapContainsKey(fmir_module, "repr_structs") ==> { rt_ref["__repr_structs"] = fmir_module["repr_structs"] }
+                  _ ==> { rt_ref["__repr_structs"] = map{} }
+            }
+            uf_type_map["_rt"] = rt_ref
             uf_idx_map["_keys"] = uf_keys
-            mut as map: rt_m = mod["rt"]
+            mut as map: rt_m = rt_ref
+            mut as list of data: all_lower_errs = []
+            route {
+                  stdMapContainsKey(fmir_module, "foreign_blocks") and stdCollectionLength(fmir_module["foreign_blocks"]) > 0 ==> {
+                        all_lower_errs = stdListPushBack(all_lower_errs, "[POLY003 - FOREIGN_UNSUPPORTED_TARGET]: Blocos 'foreign' nativos nao sao suportados em WebAssembly (wat-*/was-*).")
+                  }
+                  _ ==> {}
+            }
             mut as int64: base_fn_cnt = rt_m["base_fn_cnt"] as int64
             mut as list of data: decl_ref_funcs = []
             ui = 1
@@ -2379,6 +2444,7 @@ agent (CompilerLib) impl Wat30LoweringContract {
                               mut as map: ufd = fn_table[ukn]
                               mut as string: sym = wat30MangleFn("" + ufd["agent"], "" + ufd["name"])
                               mut as map: lowered = wat30LowerFuncInstrs(ufd["instructions"], ufd["params"], pool, fn_table, uf_idx_map, uf_type_map, false, profile)
+                              route { stdMapContainsKey(lowered, "lowering_errors") ==> { all_lower_errs = wat30AppendAll(all_lower_errs, lowered["lowering_errors"]) } _ ==> {} }
                               mod = was3AddFunc(mod, sym, uf_type_map[ukn] as int64, lowered["param_names"], lowered["locals"], lowered["instrs"], "")
                               ui = ui + 1
                         }
@@ -2387,7 +2453,9 @@ agent (CompilerLib) impl Wat30LoweringContract {
 
             #L Compila funcao de entrada $main (export "_start")
             mut as map: main_low = wat30LowerFuncInstrs(main_instrs, [], pool, fn_table, uf_idx_map, uf_type_map, true, profile)
+            route { stdMapContainsKey(main_low, "lowering_errors") ==> { all_lower_errs = wat30AppendAll(all_lower_errs, main_low["lowering_errors"]) } _ ==> {} }
             mod = was3AddFunc(mod, "main", 10, [], main_low["locals"], main_low["instrs"], "_start")
+            mod["lowering_errors"] = all_lower_errs
 
             emit(nice, mod, "ok")
       }

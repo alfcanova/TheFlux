@@ -1,4 +1,7 @@
 #[cfg(test)]
+mod m2_low_ext_tests;
+
+#[cfg(test)]
 mod phase1_abi_tests {
     use fluxrt::collections::list::*;
     use fluxrt::collections::map::*;
@@ -396,7 +399,7 @@ mod phase3_intrinsics_abi_tests {
             free(h as *mut c_void);
 
             assert_eq!(cstr(flux_std_runtime_backend()), "llvm");
-            assert_eq!(cstr(flux_std_runtime_compiler_version()), "1.1.0");
+            assert_eq!(cstr(flux_std_runtime_compiler_version()), "1.2.0");
             assert!(!cstr(flux_std_runtime_executable_path()).is_empty());
             assert!(flux_std_runtime_allocated_memory() > 0);
             let x = 42i64;
@@ -687,6 +690,472 @@ mod phase3_intrinsics_abi_tests {
             assert_eq!(flux_std_thread_wait_group_wait(wgid), 1);
             assert_eq!(flux_std_thread_wait_group_destroy(wgid), 1);
             assert!(flux_std_thread_hardware_concurrency() >= 1);
+        }
+    }
+}
+
+#[cfg(test)]
+mod phase4_lowlevel_abi_tests {
+    use fluxrt::collections::list::{flux_infer_tag, flux_val_to_str};
+    use fluxrt::collections::map::{flux_map_build, flux_map_get, flux_map_set};
+    use fluxrt::ffi_alloc::free;
+    use fluxrt::low::*;
+    use std::ffi::{c_char, c_void, CStr, CString};
+
+    unsafe fn cstr_owned(p: *mut c_char) -> String {
+        assert!(!p.is_null());
+        let s = CStr::from_ptr(p).to_string_lossy().into_owned();
+        free(p as *mut c_void);
+        s
+    }
+
+    #[test]
+    fn mem_ops_real_ram_and_bounds_safety() {
+        unsafe {
+            assert_eq!(flux_low_mem_alloc(-1), 0);
+            let h = flux_low_mem_alloc(32);
+            assert!(h > 0);
+            assert_eq!(flux_low_mem_ptr(h), h);
+
+            // Real little-endian poke/peek at widths 1, 2, 4, 8
+            assert_eq!(flux_low_mem_poke(h, 0, 1, 0x1AB), h);
+            assert_eq!(flux_low_mem_peek(h, 0, 1), 0xAB);
+
+            assert_eq!(flux_low_mem_poke(h, 2, 2, 0x1234), h);
+            assert_eq!(flux_low_mem_peek(h, 2, 1), 0x34);
+            assert_eq!(flux_low_mem_peek(h, 3, 1), 0x12);
+            assert_eq!(flux_low_mem_peek(h, 2, 2), 0x1234);
+
+            assert_eq!(flux_low_mem_poke(h, 4, 4, 0x1234_5678), h);
+            assert_eq!(flux_low_mem_peek(h, 4, 4), 0x1234_5678);
+
+            assert_eq!(flux_low_mem_poke(h, 8, 8, 0x0102_0304_0506_0708), h);
+            assert_eq!(flux_low_mem_peek(h, 8, 8), 0x0102_0304_0506_0708);
+
+            // Direct RAM pointer inspection proves zero simulation
+            let raw_ptr = flux_low_mem_ptr(h) as *const u8;
+            assert_eq!(*raw_ptr.add(0), 0xAB);
+            assert_eq!(*raw_ptr.add(2), 0x34);
+            assert_eq!(*raw_ptr.add(3), 0x12);
+
+            // Overlapping mem_copy (memmove semantics) + mem_cmp + mem_set + mem_dump
+            assert_eq!(flux_low_mem_set(h, 16, 0xAA, 4), h);
+            assert_eq!(flux_low_mem_poke(h, 17, 1, 0xBB), h);
+            assert_eq!(flux_low_mem_copy(h, 16, h, 18, 4), h);
+            assert_eq!(cstr_owned(flux_low_mem_dump(h, 16, 6)), "AA BB AA BB AA AA");
+
+            let h2 = flux_low_mem_alloc(16);
+            assert!(h2 > 0);
+            assert_eq!(flux_low_mem_copy(h, 16, h2, 0, 6), h2);
+            assert_eq!(flux_low_mem_cmp(h, 16, h2, 0, 6), 0);
+            assert_eq!(flux_low_mem_poke(h2, 1, 1, 0xBC), h2);
+            assert_eq!(flux_low_mem_cmp(h, 16, h2, 0, 6), -1);
+            assert_eq!(flux_low_mem_cmp(h2, 0, h, 16, 6), 1);
+
+            // Out-of-bounds & invalid-handle safety
+            assert_eq!(flux_low_mem_peek(h, 30, 4), 0);
+            assert_eq!(flux_low_mem_peek(h, -1, 1), 0);
+            assert_eq!(flux_low_mem_poke(h, 30, 4, 0xFF), h);
+            assert_eq!(flux_low_mem_peek(12345, 0, 1), 0);
+            assert_eq!(flux_low_mem_free(12345), 0);
+
+            assert_eq!(flux_low_mem_free(h), 1);
+            assert_eq!(flux_low_mem_free(h), 0); // double free blocked
+            assert_eq!(flux_low_mem_ptr(h), 0);
+            assert_eq!(flux_low_mem_free(h2), 1);
+
+            // Regression: heap addresses holding zeroes or ASCII bytes must keep integer
+            // identity when tagged with tag=2 in maps/tags (used by InterpBackend & data containers).
+            let zmem = flux_low_mem_alloc(32);
+            assert!(zmem > 0);
+            let m = flux_map_build(4);
+            let k = CString::new("val").unwrap();
+            flux_map_set(m, k.as_ptr(), 2, zmem);
+            let retrieved = flux_map_get(m, k.as_ptr());
+            assert_eq!(retrieved, zmem);
+            assert_eq!(flux_infer_tag(0, retrieved), 2);
+            assert_eq!(cstr_owned(flux_val_to_str(retrieved)), zmem.to_string());
+
+            assert_eq!(flux_low_mem_poke(zmem, 0, 4, 0x0043_4241), zmem); // "ABC\0"
+            flux_map_set(m, k.as_ptr(), 2, zmem);
+            let retrieved_ascii = flux_map_get(m, k.as_ptr());
+            assert_eq!(flux_infer_tag(0, retrieved_ascii), 2);
+            assert_eq!(cstr_owned(flux_val_to_str(retrieved_ascii)), zmem.to_string());
+            assert_eq!(flux_low_mem_free(zmem), 1);
+        }
+    }
+
+    #[test]
+    fn buf_ops_real_realloc_and_hex() {
+        unsafe {
+            let b = flux_low_buf_new(4);
+            assert!(b > 0);
+            assert_eq!(flux_low_buf_cap(b), 4);
+            assert_eq!(flux_low_buf_len(b), 0);
+
+            assert_eq!(flux_low_buf_write(b, 1, 0xFF), b);
+            assert_eq!(flux_low_buf_write(b, 2, 0x1234), b);
+            assert_eq!(flux_low_buf_write(b, 4, 0x1234_5678), b); // triggers realloc
+            assert!(flux_low_buf_cap(b) >= 7);
+            assert_eq!(flux_low_buf_write(b, 8, 0x0102_0304_0506_0708), b);
+            assert_eq!(flux_low_buf_len(b), 15);
+
+            assert_eq!(
+                cstr_owned(flux_low_buf_to_hex(b)),
+                "FF3412785634120807060504030201"
+            );
+            assert_eq!(flux_low_buf_read(b, 0, 1), 0xFF);
+            assert_eq!(flux_low_buf_read(b, 1, 2), 0x1234);
+            assert_eq!(flux_low_buf_read(b, 3, 4), 0x1234_5678);
+            assert_eq!(flux_low_buf_read(b, 7, 8), 0x0102_0304_0506_0708);
+            assert_eq!(flux_low_buf_read(b, 14, 2), 0); // OOB
+
+            let hx = CString::new("DEADBEEF").unwrap();
+            let hb = flux_low_buf_from_hex(hx.as_ptr());
+            assert!(hb > 0);
+            assert_eq!(flux_low_buf_len(hb), 4);
+            assert_eq!(flux_low_buf_read(hb, 0, 1), 0xDE);
+            assert_eq!(flux_low_buf_read(hb, 1, 1), 0xAD);
+            assert_eq!(flux_low_buf_read(hb, 2, 1), 0xBE);
+            assert_eq!(flux_low_buf_read(hb, 3, 1), 0xEF);
+            assert_eq!(cstr_owned(flux_low_buf_to_hex(hb)), "DEADBEEF");
+
+            assert_eq!(flux_low_buf_free(b), 1);
+            assert_eq!(flux_low_buf_free(b), 0);
+            assert_eq!(flux_low_buf_free(hb), 1);
+        }
+    }
+
+    #[test]
+    fn endianness_and_real_os_dylib() {
+        unsafe {
+            assert_eq!(flux_low_is_little_endian(), 1);
+
+            let missing = CString::new("nonexistent_flux_test_lib_12345.so").unwrap();
+            assert_eq!(flux_low_dylib_open(missing.as_ptr()), 0);
+            let err = cstr_owned(flux_low_dylib_last_error());
+            assert!(!err.is_empty());
+
+            #[cfg(windows)]
+            {
+                let lib = CString::new("kernel32.dll").unwrap();
+                let sym_name = CString::new("GetCurrentProcessId").unwrap();
+                let h = flux_low_dylib_open(lib.as_ptr());
+                assert!(h > 0);
+                let addr = flux_low_dylib_symbol(h, sym_name.as_ptr());
+                assert!(addr > 0);
+                let f: unsafe extern "system" fn() -> u32 = std::mem::transmute(addr as usize);
+                let pid = f();
+                assert_eq!(pid, std::process::id());
+                assert_eq!(flux_low_dylib_close(h), 1);
+                assert_eq!(flux_low_dylib_symbol(h, sym_name.as_ptr()), 0);
+                assert_eq!(flux_low_dylib_close(h), 0);
+            }
+
+            #[cfg(not(windows))]
+            {
+                let lib = CString::new("libc.so.6").unwrap();
+                let sym_name = CString::new("getpid").unwrap();
+                let h = flux_low_dylib_open(lib.as_ptr());
+                assert!(h > 0);
+                let addr = flux_low_dylib_symbol(h, sym_name.as_ptr());
+                assert!(addr > 0);
+                let f: unsafe extern "C" fn() -> i32 = std::mem::transmute(addr as usize);
+                let pid = f();
+                assert_eq!(pid as u32, std::process::id());
+                assert_eq!(flux_low_dylib_close(h), 1);
+                assert_eq!(flux_low_dylib_symbol(h, sym_name.as_ptr()), 0);
+                assert_eq!(flux_low_dylib_close(h), 0);
+            }
+        }
+    }
+
+    #[test]
+    fn runtime_memory_queries_real_process_metrics() {
+        use fluxrt::intrinsics::runtime::*;
+        let alloc = flux_std_runtime_allocated_memory();
+        let heap = flux_std_runtime_heap_size();
+        assert!(alloc > 0 && alloc != 1_048_576, "alloc={}", alloc);
+        assert!(heap > 0 && heap != 16_777_216, "heap={}", heap);
+    }
+
+    #[test]
+    fn net_real_sockets_http_and_dns() {
+        use fluxrt::intrinsics::net::*;
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+        let port = listener.local_addr().unwrap().port();
+        assert_eq!(flux_std_net_port_is_available(port as i64), 0);
+
+        let srv = std::thread::spawn(move || {
+            for _ in 0..5 {
+                if let Ok((mut conn, _)) = listener.accept() {
+                    let mut buf = [0u8; 2048];
+                    let n = conn.read(&mut buf).unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                    let resp = if req.starts_with("GET ") {
+                        "HTTP/1.1 200 OK\r\nContent-Length: 9\r\nConnection: close\r\n\r\nflux_ok_1"
+                            .to_string()
+                    } else if req.starts_with("POST ") {
+                        let body_in = req.split("\r\n\r\n").nth(1).unwrap_or("");
+                        let out = format!("posted:{}", body_in);
+                        format!(
+                            "HTTP/1.1 201 Created\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                            out.len(),
+                            out
+                        )
+                    } else if req.starts_with("PUT ") {
+                        "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n3\r\nput\r\n0\r\n\r\n"
+                            .to_string()
+                    } else if req.starts_with("DELETE ") {
+                        "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                            .to_string()
+                    } else {
+                        "HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                            .to_string()
+                    };
+                    let _ = conn.write_all(resp.as_bytes());
+                }
+            }
+        });
+
+        unsafe {
+            extern "C" {
+                fn free(ptr: *mut c_void);
+            }
+            let cstr = |p: *const c_char| -> String {
+                if p.is_null() {
+                    String::new()
+                } else {
+                    std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned()
+                }
+            };
+            let h_loop = CString::new("127.0.0.1").unwrap();
+            let h_name = CString::new("localhost").unwrap();
+            assert_eq!(flux_std_net_tcp_ping(h_loop.as_ptr(), port as i64, 500), 1);
+
+            let res_ip = flux_std_net_resolve_host(h_name.as_ptr());
+            assert_eq!(cstr(res_ip), "127.0.0.1");
+            free(res_ip as *mut c_void);
+
+            let rev_host = flux_std_net_resolve_ip(h_loop.as_ptr());
+            assert!(!cstr(rev_host).is_empty());
+            free(rev_host as *mut c_void);
+
+            let lip = flux_std_net_local_ip();
+            assert!(!cstr(lip).is_empty());
+            free(lip as *mut c_void);
+
+            let bad_ip = CString::new("1:2:3").unwrap();
+            assert_eq!(flux_std_net_ip_is_v6(bad_ip.as_ptr()), 0);
+            let bad_host = CString::new("nonexistent.invalid").unwrap();
+            assert_eq!(flux_std_net_ping(bad_host.as_ptr()), 0);
+            let ping_local = flux_std_net_ping(h_name.as_ptr());
+            assert!(ping_local == 0 || ping_local == 1);
+
+            let base_url = CString::new(format!("http://127.0.0.1:{}/items?a=1", port)).unwrap();
+            let body = flux_std_net_http_get(base_url.as_ptr());
+            assert_eq!(cstr(body), "flux_ok_1");
+            free(body as *mut c_void);
+
+            let payload = CString::new("payload42").unwrap();
+            let ct = CString::new("text/plain").unwrap();
+            let p_resp = flux_std_net_http_post(base_url.as_ptr(), payload.as_ptr(), ct.as_ptr());
+            assert_eq!(cstr(p_resp), "posted:payload42");
+            free(p_resp as *mut c_void);
+
+            let put_resp = flux_std_net_http_put(base_url.as_ptr(), payload.as_ptr(), ct.as_ptr());
+            assert_eq!(cstr(put_resp), "put");
+            free(put_resp as *mut c_void);
+
+            let del_code = flux_std_net_http_delete(base_url.as_ptr());
+            assert_eq!(del_code, 204);
+        }
+        srv.join().unwrap();
+        assert_eq!(flux_std_net_port_is_available(port as i64), 1);
+    }
+
+    #[test]
+    fn dsl_real_engine_lexer_parser_ast_exec_asm_sandbox() {
+        use fluxrt::collections::list::{flux_list_build, flux_list_get_val, flux_list_len};
+        use fluxrt::collections::map::{flux_map_build, flux_map_get, flux_map_set};
+        use fluxrt::intrinsics::dsl::*;
+        use fluxrt::ffi_alloc::FluxSimdList;
+        use std::ffi::CStr;
+        unsafe {
+            let cstr = |p: *const c_char| -> String {
+                if p.is_null() { String::new() } else { CStr::from_ptr(p).to_string_lossy().into_owned() }
+            };
+            // 1. Pattern-driven Lexer + Parser + Error diagnostics
+            let pats = flux_map_build(4);
+            let k_num = CString::new("NUM").unwrap();
+            let v_num = CString::new("[0-9]+").unwrap();
+            let k_id = CString::new("ID").unwrap();
+            let v_id = CString::new("[a-zA-Z_][a-zA-Z0-9_]*").unwrap();
+            let k_add = CString::new("SOMA").unwrap();
+            let v_add = CString::new("\\+").unwrap();
+            flux_map_set(pats, k_num.as_ptr(), 4, fluxrt::ffi_alloc::c_malloc_str(v_num.to_str().unwrap()) as usize as i64);
+            flux_map_set(pats, k_id.as_ptr(), 4, fluxrt::ffi_alloc::c_malloc_str(v_id.to_str().unwrap()) as usize as i64);
+            flux_map_set(pats, k_add.as_ptr(), 4, fluxrt::ffi_alloc::c_malloc_str(v_add.to_str().unwrap()) as usize as i64);
+
+            let lex = flux_std_dsl_create_lexer(pats);
+            assert!(lex > 0);
+            let tnames = flux_std_dsl_get_lexer_tokens(lex);
+            assert_eq!(flux_list_len(tnames), 3);
+            let first_name = cstr(flux_list_get_val(tnames, 1) as usize as *const c_char);
+            assert_eq!(first_name, "NUM");
+
+            let parser = flux_std_dsl_create_parser(lex, flux_map_build(0));
+            assert_eq!(flux_std_dsl_is_valid_syntax(parser, b"(12 + 8) * 3\0".as_ptr() as *const c_char), 1);
+            assert_eq!(flux_std_dsl_is_valid_syntax(parser, b"10 + + 20\0".as_ptr() as *const c_char), 0);
+            let errs = flux_std_dsl_get_errors(parser, b"10 + + 20\0".as_ptr() as *const c_char);
+            assert_eq!(flux_list_len(errs), 1);
+            let fmt = flux_std_dsl_format_errors(errs, b"10 + + 20\0".as_ptr() as *const c_char);
+            assert!(cstr(fmt).contains("Coluna 6") && cstr(fmt).contains("^"));
+
+            // 2. AST constant folding: 6 * 7 -> 42 (not hardcoded 5!)
+            let ast = flux_std_dsl_generate_ast(parser, b"6 * 7\0".as_ptr() as *const c_char);
+            let folded = flux_std_dsl_transform_ast(ast, flux_map_build(0));
+            let fnums = flux_std_dsl_find_ast_nodes(folded, b"NUM\0".as_ptr() as *const c_char);
+            assert_eq!(flux_list_len(fnums), 1);
+            let fnode = flux_list_get_val(fnums, 1) as usize as *mut c_void;
+            assert_eq!(cstr(flux_map_get(fnode, b"valor\0".as_ptr() as *const c_char) as usize as *const c_char), "42");
+            assert!(flux_std_dsl_compile(ast, b"vmbc\0".as_ptr() as *const c_char) > 0);
+
+            // 3. Inline Calc, Rule, Logo & Gas limit enforcement
+            let res_calc = flux_std_dsl_execute_inline(parser, b"(12 + 8) * 3 - 5\0".as_ptr() as *const c_char, flux_map_build(0));
+            assert_eq!(flux_map_get(res_calc, b"resultado\0".as_ptr() as *const c_char), 55);
+
+            let r_ctx_bad = flux_map_build(0);
+            flux_map_set(r_ctx_bad, b"saldo\0".as_ptr() as *const c_char, 2, 500);
+            let r_bad = flux_std_dsl_execute_inline(parser, b"se saldo > 1000 entao aprovar\0".as_ptr() as *const c_char, r_ctx_bad);
+            assert_eq!(cstr(flux_map_get(r_bad, b"status\0".as_ptr() as *const c_char) as usize as *const c_char), "rejeitado");
+
+            let r_ctx_ok = flux_map_build(0);
+            flux_map_set(r_ctx_ok, b"saldo\0".as_ptr() as *const c_char, 2, 1500);
+            let r_ok = flux_std_dsl_execute_inline(parser, b"se saldo > 1000 entao aprovar\0".as_ptr() as *const c_char, r_ctx_ok);
+            assert_eq!(cstr(flux_map_get(r_ok, b"status\0".as_ptr() as *const c_char) as usize as *const c_char), "aprovado");
+
+            let logo_out = flux_std_dsl_execute_inline(parser, b"FRENTE 15; GIRAR ESQUERDA; FRENTE 5\0".as_ptr() as *const c_char, flux_map_build(0));
+            assert_eq!(flux_map_get(logo_out, b"x\0".as_ptr() as *const c_char), -5);
+            assert_eq!(flux_map_get(logo_out, b"y\0".as_ptr() as *const c_char), 15);
+            assert_eq!(cstr(flux_map_get(logo_out, b"direcao\0".as_ptr() as *const c_char) as usize as *const c_char), "OESTE");
+
+            // Sandbox gas limit triggers on deep arithmetic
+            assert_eq!(flux_std_dsl_set_instruction_limit(parser, 2), 1);
+            let gas_out = flux_std_dsl_execute_inline(parser, b"1 + 2 + 3 + 4\0".as_ptr() as *const c_char, flux_map_build(0));
+            assert_eq!(cstr(flux_map_get(gas_out, b"status\0".as_ptr() as *const c_char) as usize as *const c_char), "gas_limit_exceeded");
+            flux_std_dsl_set_instruction_limit(parser, 100_000);
+
+            // 4. Multi-arch Assembler / Disassembler & Register validator
+            let eng = flux_std_dsl_get_asm_engine(b"x86_64\0".as_ptr() as *const c_char);
+            let mc = flux_std_dsl_asm_assemble(eng, b"add rbx, rdx\nnop\nret\0".as_ptr() as *const c_char);
+            assert_eq!(flux_list_len(mc), 5);
+            let dis = flux_std_dsl_asm_disassemble(eng, mc);
+            assert_eq!(cstr(dis), "add rbx, rdx\nnop\nret");
+
+            let reg_list = flux_list_build(2, 4) as *mut FluxSimdList;
+            let rr = (*reg_list).data_ptr as usize as *mut fluxrt::ffi_alloc::FluxSimdRow;
+            let r0 = fluxrt::ffi_alloc::c_malloc_str("r15") as usize as i64;
+            let r1 = fluxrt::ffi_alloc::c_malloc_str("bogus_reg") as usize as i64;
+            (*rr.add(0)).tag = 4; (*rr.add(0)).val = r0; (*rr.add(0)).sval = r0;
+            (*rr.add(1)).tag = 4; (*rr.add(1)).val = r1; (*rr.add(1)).sval = r1;
+            assert_eq!(flux_std_dsl_asm_validate_registers(eng, reg_list as *mut c_void), 0);
+        }
+    }
+
+    #[test]
+    fn gfx_real_canvas_drawing_dimensions_and_html_export() {
+        use fluxrt::intrinsics::gfx::*;
+        unsafe {
+            let html_path = std::env::temp_dir().join("flux_gfx_m37_test.html");
+            let _ = std::fs::remove_file(&html_path);
+
+            let title = CString::new("Flux M3.7 Test").unwrap();
+            let win = flux_std_gfx_window_create(120, 80, title.as_ptr());
+            assert!(win > 0);
+            assert_eq!(flux_std_gfx_window_width(win), 120);
+            assert_eq!(flux_std_gfx_window_height(win), 80);
+            assert_eq!(flux_std_gfx_window_closed(win), 0);
+
+            assert_eq!(flux_std_gfx_clear(win, 10, 20, 30), 1);
+            assert_eq!(gfx_debug_pixel(win, 1, 1), Some(0xFF0A_141E));
+
+            assert_eq!(flux_std_gfx_fill_rect(win, 10, 10, 20, 15, 200, 100, 50), 1);
+            assert_eq!(gfx_debug_pixel(win, 15, 15), Some(0xFFC8_6432));
+
+            assert_eq!(flux_std_gfx_draw_rect(win, 40, 10, 10, 10, 0, 255, 0), 1);
+            assert_eq!(gfx_debug_pixel(win, 40, 10), Some(0xFF00_FF00));
+
+            assert_eq!(flux_std_gfx_draw_line(win, 0, 0, 10, 10, 255, 255, 0), 1);
+            assert_eq!(gfx_debug_pixel(win, 5, 5), Some(0xFFFF_FF00));
+
+            assert_eq!(flux_std_gfx_fill_circle(win, 80, 40, 8, 255, 0, 128), 1);
+            assert_eq!(gfx_debug_pixel(win, 80, 40), Some(0xFFFF_0080));
+
+            assert_eq!(flux_std_gfx_draw_text(win, 5, 60, b"A\0".as_ptr() as *const c_char, 255, 255, 255), 1);
+            // 'A' row 0 = 0x0E -> bits 1,2,3 (x+1, x+2, x+3)
+            assert_eq!(gfx_debug_pixel(win, 7, 60), Some(0xFFFF_FFFF));
+
+            let c_html = CString::new(html_path.to_str().unwrap()).unwrap();
+            assert_eq!(flux_std_gfx_export_html(win, c_html.as_ptr()), 1);
+            let html = std::fs::read_to_string(&html_path).unwrap();
+            assert!(html.contains("data:image/bmp;base64,"));
+            assert!(html.contains("width=\"120\" height=\"80\""));
+            let _ = std::fs::remove_file(&html_path);
+
+            std::env::set_var("FLUX_CI", "1");
+            assert_eq!(flux_std_gfx_window_wait(win, 50), 1);
+            assert!(flux_std_gfx_event_poll(win) >= -1);
+            assert_eq!(flux_std_gfx_window_close(win), 1);
+            assert_eq!(flux_std_gfx_window_closed(win), 1);
+        }
+    }
+
+    #[test]
+    fn dsl_rule_lexer_op_comp_evaluates_conditions() {
+        use fluxrt::intrinsics::dsl::*;
+        unsafe {
+            let map_cstr = |ptr: i64| -> String {
+                assert!(ptr != 0);
+                CStr::from_ptr(ptr as usize as *const c_char).to_string_lossy().into_owned()
+            };
+            let pats = flux_map_build(0);
+            for (k, v) in [
+                (&b"SE\0"[..], "se\\b"),
+                (&b"ENTAO\0"[..], "entao\\b"),
+                (&b"SENAO\0"[..], "senao\\b"),
+                (&b"OP_COMP\0"[..], ">|<|=="),
+                (&b"NUM\0"[..], "[0-9]+"),
+                (&b"IDENT\0"[..], "[a-zA-Z_][a-zA-Z0-9_]*"),
+            ] {
+                let cv = CString::new(v).unwrap();
+                flux_map_set(pats, k.as_ptr() as *const c_char, 4, cv.as_ptr() as usize as i64);
+            }
+            let rlex = flux_std_dsl_create_lexer(pats);
+            let gram = flux_map_build(0);
+            let gp = CString::new("SE condicao ENTAO acao").unwrap();
+            flux_map_set(gram, b"regra\0".as_ptr() as *const c_char, 4, gp.as_ptr() as usize as i64);
+            let rparser = flux_std_dsl_create_parser(rlex, gram);
+
+            let ctx_ok = flux_map_build(0);
+            flux_map_set(ctx_ok, b"saldo\0".as_ptr() as *const c_char, 2, 1500);
+            let code_ok = CString::new("se saldo > 1000 entao aprovar").unwrap();
+            let res_ok = flux_std_dsl_execute_inline(rparser, code_ok.as_ptr(), ctx_ok);
+            assert_eq!(map_cstr(flux_map_get(res_ok, b"status\0".as_ptr() as *const c_char)), "aprovado");
+
+            let ctx_lib = flux_map_build(0);
+            flux_map_set(ctx_lib, b"limite\0".as_ptr() as *const c_char, 2, 1000);
+            let code_lib = CString::new("se limite > 500 entao liberar").unwrap();
+            let res_lib = flux_std_dsl_execute_inline(rparser, code_lib.as_ptr(), ctx_lib);
+            assert_eq!(map_cstr(flux_map_get(res_lib, b"status\0".as_ptr() as *const c_char)), "aprovado");
+
+            let ctx_rej = flux_map_build(0);
+            flux_map_set(ctx_rej, b"saldo\0".as_ptr() as *const c_char, 2, 500);
+            let res_rej = flux_std_dsl_execute_inline(rparser, code_ok.as_ptr(), ctx_rej);
+            assert_eq!(map_cstr(flux_map_get(res_rej, b"status\0".as_ptr() as *const c_char)), "rejeitado");
         }
     }
 }

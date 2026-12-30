@@ -1,0 +1,69 @@
+keyword: inline
+category: Interoperability & FFI
+description: 'Low-level inline expression with two real native forms: (1) `inline "asm" (...)` emits hardware machine instructions directly
+  into LLVM IR (`--target llvm`) using GCC/LLVM-style templates, constraints, and operands; (2) `inline "<lang>" (params) as <type> { <code> }`
+  synthesizes a foreign native unit (`c`, `cpp`, `rust`, `zig`, `pascal`, `fortran`, `nasm`, `go`, `cuda`, `python`), compiles it with the host toolchain, and calls it inline.'
+syntax: |-
+  inline "asm" ( "<asm_template>" : "<outputs>" : <inputs> [: "<clobbers>"] ) [as <type>]
+  inline "<lang>" ( [as <type>: <param> [= <expr>], ...] ) [as <type>] {
+     <raw source code in foreign language>
+  }
+pseudocode: |-
+  # Form 1: native LLVM inline asm
+  res := INLINE_ASM("lea ($1, $2), $0", a, b)
+  # Form 2: inline polyglot block
+  res := INLINE_POLY("rust", n=10) { ... }
+usages:
+- name: Native inline assembly (inline "asm")
+  description: Executes hardware x86_64/ARM64/RISC-V instructions emitted as LLVM IR `call asm` (`--target llvm`).
+  examples:
+  - code: |-
+      unsafe {
+         mut as int64: a = 10
+         mut as int64: b = 32
+         mut as int64: sum_asm = inline "asm" ( "lea ($1, $2), $0" : "=r" : "r"(a), "r"(b) : "memory" ) as int64
+         println("inline asm lea: " + sum_asm)
+      }
+- name: Inline polyglot block (C, Go, NASM, Rust, CUDA, Python)
+  description: Passes typed TheFlux arguments into a native code block in a foreign language and captures its return value.
+  examples:
+  - code: |-
+      unsafe {
+         mut as int64: r_go = inline "go" (as int64: n = 5, as int64: bias = 100) as int64 {
+            var acc int64 = bias
+            for i := int64(1); i <= n; i++ {
+               acc += i
+            }
+            return acc
+         }
+         println(r_go)
+      }
+restrictions:
+- 'Both `inline "asm"` and `inline "<lang>"` require an explicit `unsafe { ... }` block (otherwise `SEM017`).'
+- '`inline "asm"` is exclusive to the native LLVM backend (`--target llvm`): AST interpreter (`in`), FVM (`vm`/`vmr`), and WebAssembly (`wat-*`/`was-*`) reject it with `SEM018` (`WASM_UNSUPPORTED_HW_OP` / `INLINE_ASM_UNSUPPORTED_TARGET`).'
+- 'Polyglot `inline "<lang>"` blocks are supported on `llvm`, `in`, `vm`, and `vmr`, and blocked on WebAssembly (`wat-*`/`was-*`) with `POLY003` (`FOREIGN_UNSUPPORTED_TARGET`).'
+- 'Missing host toolchains or compilation failures in `inline "<lang>"` emit `POLY001` and `POLY002`, respectively.'
+errors:
+- code: SEM018
+  mnemonic: WASM_UNSUPPORTED_HW_OP
+  severity: Error
+  trigger: Use of physical CPU instructions (`inline "asm"`, `lowCpuCpuid`, `lowCpuXgetbv`, `lowCpuRdtsc`, `lowCpuArm64*`, `lowCpuRiscv*`) on a target without direct host hardware access (e.g. WebAssembly `wat-*`/`was-*`, or `in`/`vm`/`vmr` for `inline "asm"`)
+  message: Physical CPU instructions or `inline "asm"` are not supported on this compilation target (e.g., WebAssembly Sandbox)
+  hint: "Compile with '--target llvm' for `inline \"asm\"`, or use '--target llvm', '--target in', or '--target vm'/'vmr' for supported host hardware intrinsics"
+  example_bad: |
+    program (Main) {
+       unsafe {
+          mut as int64: x = inline "asm" ( "rdtsc" : "=A" ) as int64
+       }
+    }
+    # Compiled with --target was-1.0 -> [SEM018 - WASM_UNSUPPORTED_HW_OP]
+  example_good: |
+    # Compile with '--target llvm' on x86_64 host:
+    program (Main) {
+       unsafe {
+          mut as int64: a = 10
+          mut as int64: b = 32
+          mut as int64: s = inline "asm" ( "lea ($1, $2), $0" : "=r" : "r"(a), "r"(b) : "memory" ) as int64
+          print(s)
+       }
+    }

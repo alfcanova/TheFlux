@@ -41,10 +41,42 @@ agent (HashStdLib) impl HashSecurityContract {
             emit(nice, "0x" + res, "ok")
       }
 
+      op _hmacRaw (as list of int64: k_bs, as list of int64: m_bs, as bool: use_md5) as list of int64 ==> {
+            mut as list of int64: key = k_bs
+            route {
+                  stdCollectionLength(key) > 64 ==> {
+                        route {
+                              use_md5 ==> { key = _hashMd5Bytes(key) }
+                              _ ==> { key = _hashSha256CoreBytes(key, false) }
+                        }
+                  }
+            }
+            mut as list of int64: ipad_k = _hZeros(64)
+            mut as list of int64: opad_k = _hZeros(64)
+            mut as int64: n_k = stdCollectionLength(key)
+            mut as int64: i = 1
+            infinite (i <= 64) {
+                  mut as int64: kb = 0
+                  route { i <= n_k ==> { kb = key[i] & 255 } }
+                  ipad_k[i] = kb ^ 54
+                  opad_k[i] = kb ^ 92
+                  i = i + 1
+            }
+            mut as list of int64: inner_in = _hConcatBytes(ipad_k, m_bs)
+            mut as list of int64: inner_dig = []
+            route {
+                  use_md5 ==> { inner_dig = _hashMd5Bytes(inner_in) }
+                  _ ==> { inner_dig = _hashSha256CoreBytes(inner_in, false) }
+            }
+            mut as list of int64: outer_in = _hConcatBytes(opad_k, inner_dig)
+            route {
+                  use_md5 ==> { emit(nice, _hashMd5Bytes(outer_in), "ok") }
+                  _ ==> { emit(nice, _hashSha256CoreBytes(outer_in, false), "ok") }
+            }
+      }
+
       op hashHmacSha256 (as string: key, as string: message) as string ==> {
-            mut as string: inner = hashSha256(key + ":" + message)
-            mut as string: outer = hashSha256(key + "#" + inner)
-            emit(nice, outer, "ok")
+            emit(nice, _hHexFromBytes(_hmacRaw(_hStrToBytes(key), _hStrToBytes(message), false)), "ok")
       }
 
       op hashHmac (as string: key, as string: message) as string ==> {
@@ -52,19 +84,115 @@ agent (HashStdLib) impl HashSecurityContract {
       }
 
       op hashHmacMd5 (as string: key, as string: message) as string ==> {
-            mut as string: inner = hashMd5(key + ":" + message)
-            mut as string: outer = hashMd5(key + "#" + inner)
-            emit(nice, outer, "ok")
+            emit(nice, _hHexFromBytes(_hmacRaw(_hStrToBytes(key), _hStrToBytes(message), true)), "ok")
+      }
+
+      op _hcBytesToW16Be (as list of int64: blk) as list of int64 ==> {
+            mut as list of int64: w = []
+            mut as int64: i = 1
+            infinite (i <= 16) {
+                  mut as int64: bo = (i - 1) * 4
+                  w[i] = ((blk[bo + 1] << 24) | (blk[bo + 2] << 16) | (blk[bo + 3] << 8) | blk[bo + 4]) & 4294967295
+                  i = i + 1
+            }
+            emit(nice, w, "ok")
       }
 
       op hashPbkdf2 (as string: password, as string: salt, as int64: iterations) as string ==> {
-            mut as string: derived = hashSha256(password + ":" + salt)
-            mut as int64: iter = 1
-            infinite (iter < iterations) {
-                  derived = hashSha256(derived + ":" + salt + ":" + iter)
-                  iter = iter + 1
+            mut as int64: iters = iterations
+            route { iters < 1 ==> { iters = 1 } }
+            mut as list of int64: K = _hcSha256K()
+            mut as list of int64: iv = [1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924, 528734635, 1541459225]
+            mut as list of int64: key = _hStrToBytes(password)
+            route { stdCollectionLength(key) > 64 ==> { key = _hashSha256CoreBytes(key, false) } }
+            mut as list of int64: ipad_b = _hZeros(64)
+            mut as list of int64: opad_b = _hZeros(64)
+            mut as int64: nk = stdCollectionLength(key)
+            mut as int64: i = 1
+            infinite (i <= 64) {
+                  mut as int64: kb = 0
+                  route { i <= nk ==> { kb = key[i] & 255 } }
+                  ipad_b[i] = kb ^ 54
+                  opad_b[i] = kb ^ 92
+                  i = i + 1
             }
-            emit(nice, derived, "ok")
+            mut as list of int64: st_i = _hcSha256CompressWords(iv, _hcBytesToW16Be(ipad_b), K)
+            mut as list of int64: st_o = _hcSha256CompressWords(iv, _hcBytesToW16Be(opad_b), K)
+
+            mut as list of int64: salt_blk = _hConcatBytes(_hStrToBytes(salt), [0, 0, 0, 1])
+            mut as list of int64: u_pad = _hcPadBe64(_hConcatBytes(ipad_b, salt_blk), 64)
+            mut as int64: np = stdCollectionLength(u_pad)
+            mut as list of int64: hi_s = [st_i[1], st_i[2], st_i[3], st_i[4], st_i[5], st_i[6], st_i[7], st_i[8]]
+            mut as list of int64: w_buf = _hZeros(64)
+            mut as int64: off = 64
+            #L U_1: sal pode ter qualquer tamanho, usa midstate st_i apos 64B iniciais
+            infinite (off < np) {
+                  mut as int64: wi = 1
+                  infinite (wi <= 16) {
+                        mut as int64: bo = off + (wi - 1) * 4
+                        w_buf[wi] = ((u_pad[bo + 1] << 24) | (u_pad[bo + 2] << 16) | (u_pad[bo + 3] << 8) | u_pad[bo + 4]) & 4294967295
+                        wi = wi + 1
+                  }
+                  _hcSha256CompressInPlace(hi_s, w_buf, K)
+                  off = off + 64
+            }
+            #L Outer U_1: bloco de 96 bytes = 64B opad + 32B inner + 0x80 + zeros + len(768 bits)
+            mut as int64: zi = 10
+            infinite (zi <= 15) {
+                  w_buf[zi] = 0
+                  zi = zi + 1
+            }
+            w_buf[9] = 2147483648
+            w_buf[16] = 768
+            mut as int64: wi1 = 1
+            infinite (wi1 <= 8) {
+                  w_buf[wi1] = hi_s[wi1]
+                  wi1 = wi1 + 1
+            }
+            mut as list of int64: u_cur = [st_o[1], st_o[2], st_o[3], st_o[4], st_o[5], st_o[6], st_o[7], st_o[8]]
+            _hcSha256CompressInPlace(u_cur, w_buf, K)
+
+            mut as list of int64: dk = [u_cur[1], u_cur[2], u_cur[3], u_cur[4], u_cur[5], u_cur[6], u_cur[7], u_cur[8]]
+            mut as int64: r = 2
+            infinite (r <= iters) {
+                  mut as int64: k1 = 1
+                  infinite (k1 <= 8) {
+                        w_buf[k1] = u_cur[k1]
+                        hi_s[k1] = st_i[k1]
+                        k1 = k1 + 1
+                  }
+                  zi = 10
+                  infinite (zi <= 15) {
+                        w_buf[zi] = 0
+                        zi = zi + 1
+                  }
+                  w_buf[9] = 2147483648
+                  w_buf[16] = 768
+                  _hcSha256CompressInPlace(hi_s, w_buf, K)
+
+                  mut as int64: k2 = 1
+                  infinite (k2 <= 8) {
+                        w_buf[k2] = hi_s[k2]
+                        u_cur[k2] = st_o[k2]
+                        k2 = k2 + 1
+                  }
+                  zi = 10
+                  infinite (zi <= 15) {
+                        w_buf[zi] = 0
+                        zi = zi + 1
+                  }
+                  w_buf[9] = 2147483648
+                  w_buf[16] = 768
+                  _hcSha256CompressInPlace(u_cur, w_buf, K)
+
+                  mut as int64: dki = 1
+                  infinite (dki <= 8) {
+                        dk[dki] = dk[dki] ^ u_cur[dki]
+                        dki = dki + 1
+                  }
+                  r = r + 1
+            }
+            emit(nice, _hHexFromBytes(_hWords32BeToBytes(dk, 8)), "ok")
       }
 
       op hashVerify (as string: text, as string: expected_hash) as bool ==> {
@@ -148,7 +276,7 @@ agent (HashStdLib) impl HashSecurityContract {
       }
 
       op xxh3128 (as string: text) as string ==> {
-            emit(nice, hashSha256(text), "ok")
+            emit(nice, _hHexFromBytes(_hashBlake2sBytes(_hStrToBytes(text), 16)), "ok")
       }
 
       op murmur3 (as string: text) as int64 ==> {
@@ -168,31 +296,30 @@ agent (HashStdLib) impl HashSecurityContract {
       }
 
       op blake2b256 (as string: text) as string ==> {
-            emit(nice, hashSha256(text + "#b2b256"), "ok")
+            emit(nice, _hHexFromBytes(_hashBlake2bBytes(_hStrToBytes(text), 32)), "ok")
       }
 
       op blake2b512 (as string: text) as string ==> {
-            emit(nice, hashSha512(text + "#b2b512"), "ok")
+            emit(nice, _hHexFromBytes(_hashBlake2bBytes(_hStrToBytes(text), 64)), "ok")
       }
 
       op md2 (as string: text) as string ==> {
-            emit(nice, hashMd5(text + "#md2"), "ok")
+            emit(nice, _hHexFromBytes(_hashMd2Bytes(_hStrToBytes(text))), "ok")
       }
 
       op md4 (as string: text) as string ==> {
-            emit(nice, hashMd5(text + "#md4"), "ok")
+            emit(nice, _hHexFromBytes(_hashMd4Bytes(_hStrToBytes(text))), "ok")
       }
 
       op ripemd128 (as string: text) as string ==> {
-            emit(nice, hashMd5(text + "#ripemd128"), "ok")
+            emit(nice, _hHexFromBytes(_hashRipemd128Bytes(_hStrToBytes(text))), "ok")
       }
 
       op ripemd256 (as string: text) as string ==> {
-            emit(nice, hashSha256(text + "#ripemd256"), "ok")
+            emit(nice, _hHexFromBytes(_hashRipemdExtBytes(_hStrToBytes(text), false)), "ok")
       }
 
       op ripemd320 (as string: text) as string ==> {
-            mut as string: full = hashSha384(text + "#ripemd320")
-            emit(nice, full[1..80], "ok")
+            emit(nice, _hHexFromBytes(_hashRipemdExtBytes(_hStrToBytes(text), true)), "ok")
       }
 }

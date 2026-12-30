@@ -892,7 +892,9 @@ fn fvm_do_cast(src: FvmVal, ty: &str) -> FvmVal {
         return src;
     }
     match ty {
-        "int" | "int64" | "uint64" | "nat" => FvmVal::from_int(fvm_val_to_i64(src)),
+        "int" | "int64" | "uint64" | "nat" | "rawptr" | "int128" | "uint128" => {
+            FvmVal::from_int(fvm_val_to_i64(src))
+        }
         "int32" => FvmVal::from_int(fvm_val_to_i64(src) as i32 as i64),
         "int16" => FvmVal::from_int(fvm_val_to_i64(src) as i16 as i64),
         "int8" => FvmVal::from_int(fvm_val_to_i64(src) as i8 as i64),

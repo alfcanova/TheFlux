@@ -1,0 +1,862 @@
+#L ==============================================================================
+#L TheFlux Standard Library: HashStdLib
+#L Dominio Interno: HashCryptoSha (MD2, MD4, MD5, SHA-1, SHA-2, RIPEMD)
+#L ==============================================================================
+
+agent (HashStdLib) {
+      #L -- Utilidades internas 32-bit Boolean & Padding ----------------------
+      op _hcPadBe64 (as list of int64: bs, as int64: blk_sz) as list of int64 ==> {
+            mut as int64: n = stdCollectionLength(bs)
+            mut as list of int64: out = []
+            mut as int64: i = 1
+            infinite (i <= n) {
+                  out[i] = bs[i] & 255
+                  i = i + 1
+            }
+            n = n + 1
+            out[n] = 128
+            mut as int64: len_off = blk_sz - 8
+            route {
+                  blk_sz == 128 ==> { len_off = 112 }
+            }
+            infinite ((n /r blk_sz) != len_off) {
+                  n = n + 1
+                  out[n] = 0
+            }
+            mut as int64: orig_n = stdCollectionLength(bs)
+            route {
+                  blk_sz == 128 ==> {
+                        mut as int64: z = 1
+                        infinite (z <= 8) {
+                              n = n + 1
+                              out[n] = 0
+                              z = z + 1
+                        }
+                  }
+            }
+            mut as int64: bits_hi = (orig_n >> 29) & 4294967295
+            mut as int64: bits_lo = (orig_n << 3) & 4294967295
+            out[n + 1] = (bits_hi >> 24) & 255
+            out[n + 2] = (bits_hi >> 16) & 255
+            out[n + 3] = (bits_hi >> 8) & 255
+            out[n + 4] = bits_hi & 255
+            out[n + 5] = (bits_lo >> 24) & 255
+            out[n + 6] = (bits_lo >> 16) & 255
+            out[n + 7] = (bits_lo >> 8) & 255
+            out[n + 8] = bits_lo & 255
+            emit(nice, out, "ok")
+      }
+
+      op _hcPadLe64 (as list of int64: bs) as list of int64 ==> {
+            mut as int64: n = stdCollectionLength(bs)
+            mut as list of int64: out = []
+            mut as int64: i = 1
+            infinite (i <= n) {
+                  out[i] = bs[i] & 255
+                  i = i + 1
+            }
+            n = n + 1
+            out[n] = 128
+            infinite ((n /r 64) != 56) {
+                  n = n + 1
+                  out[n] = 0
+            }
+            mut as int64: orig_n = stdCollectionLength(bs)
+            mut as int64: bits_lo = (orig_n << 3) & 4294967295
+            mut as int64: bits_hi = (orig_n >> 29) & 4294967295
+            out[n + 1] = bits_lo & 255
+            out[n + 2] = (bits_lo >> 8) & 255
+            out[n + 3] = (bits_lo >> 16) & 255
+            out[n + 4] = (bits_lo >> 24) & 255
+            out[n + 5] = bits_hi & 255
+            out[n + 6] = (bits_hi >> 8) & 255
+            out[n + 7] = (bits_hi >> 16) & 255
+            out[n + 8] = (bits_hi >> 24) & 255
+            emit(nice, out, "ok")
+      }
+
+      #L -- MD2 (RFC 1319) ----------------------------------------------------
+      op _hashMd2Bytes (as list of int64: bs) as list of int64 ==> {
+            mut as list of int64: S = [41, 46, 67, 201, 162, 216, 124, 1, 61, 54, 84, 161, 236, 240, 6, 19, 98, 167, 5, 243, 192, 199, 115, 140, 152, 147, 43, 217, 188, 76, 130, 202, 30, 155, 87, 60, 253, 212, 224, 22, 103, 66, 111, 24, 138, 23, 229, 18, 190, 78, 196, 214, 218, 158, 222, 73, 160, 251, 245, 142, 187, 47, 238, 122, 169, 104, 121, 145, 21, 178, 7, 63, 148, 194, 16, 137, 11, 34, 95, 33, 128, 127, 93, 154, 90, 144, 50, 39, 53, 62, 204, 231, 191, 247, 151, 3, 255, 25, 48, 179, 72, 165, 181, 209, 215, 94, 146, 42, 172, 86, 170, 198, 79, 184, 56, 210, 150, 164, 125, 182, 118, 252, 107, 226, 156, 116, 4, 241, 69, 157, 112, 89, 100, 113, 135, 32, 134, 91, 207, 101, 230, 45, 168, 2, 27, 96, 37, 173, 174, 176, 185, 246, 28, 70, 97, 105, 52, 64, 126, 15, 85, 71, 163, 35, 221, 81, 175, 58, 195, 92, 249, 206, 186, 197, 234, 38, 44, 83, 13, 110, 133, 40, 132, 9, 211, 223, 205, 244, 65, 129, 77, 82, 106, 220, 55, 200, 108, 193, 171, 250, 36, 225, 123, 8, 12, 189, 177, 74, 120, 136, 149, 139, 227, 99, 232, 109, 233, 203, 213, 254, 59, 0, 29, 57, 242, 239, 183, 14, 102, 88, 208, 228, 166, 119, 114, 248, 235, 117, 75, 10, 49, 68, 80, 180, 143, 237, 31, 26, 219, 153, 141, 51, 159, 17, 131, 20]
+            mut as int64: n = stdCollectionLength(bs)
+            mut as int64: pad_len = 16 - (n /r 16)
+            mut as list of int64: m = []
+            mut as int64: i = 1
+            infinite (i <= n) {
+                  m[i] = bs[i] & 255
+                  i = i + 1
+            }
+            mut as int64: p = 1
+            infinite (p <= pad_len) {
+                  n = n + 1
+                  m[n] = pad_len
+                  p = p + 1
+            }
+            mut as list of int64: csum = _hZeros(16)
+            mut as int64: L = 0
+            mut as int64: off = 0
+            infinite (off < n) {
+                  mut as int64: j = 1
+                  infinite (j <= 16) {
+                        mut as int64: c = m[off + j]
+                        mut as int64: new_c = csum[j] ^ S[((c ^ L) & 255) + 1]
+                        csum[j] = new_c
+                        L = new_c
+                        j = j + 1
+                  }
+                  off = off + 16
+            }
+            i = 1
+            infinite (i <= 16) {
+                  n = n + 1
+                  m[n] = csum[i]
+                  i = i + 1
+            }
+            mut as list of int64: X = _hZeros(48)
+            off = 0
+            infinite (off < n) {
+                  mut as int64: j = 1
+                  infinite (j <= 16) {
+                        X[16 + j] = m[off + j]
+                        X[32 + j] = X[16 + j] ^ X[j]
+                        j = j + 1
+                  }
+                  mut as int64: t = 0
+                  mut as int64: rnd = 0
+                  infinite (rnd < 18) {
+                        mut as int64: k = 1
+                        infinite (k <= 48) {
+                              t = X[k] ^ S[(t & 255) + 1]
+                              X[k] = t
+                              k = k + 1
+                        }
+                        t = (t + rnd) & 255
+                        rnd = rnd + 1
+                  }
+                  off = off + 16
+            }
+            mut as list of int64: dig = []
+            i = 1
+            infinite (i <= 16) {
+                  dig[i] = X[i] & 255
+                  i = i + 1
+            }
+            emit(nice, dig, "ok")
+      }
+
+      #L -- MD4 (RFC 1320) ----------------------------------------------------
+      op _hashMd4Bytes (as list of int64: bs) as list of int64 ==> {
+            mut as list of int64: msg = _hcPadLe64(bs)
+            mut as int64: n = stdCollectionLength(msg)
+            mut as int64: h0 = 1732584193
+            mut as int64: h1 = 4023233417
+            mut as int64: h2 = 2562383102
+            mut as int64: h3 = 271733878
+            mut as int64: mask = 4294967295
+            mut as list of int64: r2_idx = [0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15]
+            mut as list of int64: r3_idx = [0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15]
+            mut as list of int64: s1 = [3, 7, 11, 19]
+            mut as list of int64: s2 = [3, 5, 9, 13]
+            mut as list of int64: s3 = [3, 9, 11, 15]
+
+            mut as int64: off = 0
+            infinite (off < n) {
+                  mut as list of int64: w = []
+                  mut as int64: wi = 1
+                  infinite (wi <= 16) {
+                        mut as int64: bo = off + (wi - 1) * 4
+                        w[wi] = (msg[bo + 1] | (msg[bo + 2] << 8) | (msg[bo + 3] << 16) | (msg[bo + 4] << 24)) & mask
+                        wi = wi + 1
+                  }
+                  mut as int64: a = h0
+                  mut as int64: b = h1
+                  mut as int64: c = h2
+                  mut as int64: d = h3
+                  mut as int64: r = 0
+                  infinite (r < 48) {
+                        mut as int64: f = 0
+                        mut as int64: k_add = 0
+                        mut as int64: g = 0
+                        mut as int64: sh = 0
+                        route {
+                              r < 16 ==> {
+                                    f = ((b & c) | ((mask ^ b) & d)) & mask
+                                    g = r
+                                    sh = s1[(r /r 4) + 1]
+                              }
+                              r < 32 ==> {
+                                    f = ((b & c) | (b & d) | (c & d)) & mask
+                                    k_add = 1518500249
+                                    g = r2_idx[(r - 16) + 1]
+                                    sh = s2[((r - 16) /r 4) + 1]
+                              }
+                              _ ==> {
+                                    f = (b ^ c ^ d) & mask
+                                    k_add = 1859775393
+                                    g = r3_idx[(r - 32) + 1]
+                                    sh = s3[((r - 32) /r 4) + 1]
+                              }
+                        }
+                        mut as int64: na = _hRotl32((a + f + w[g + 1] + k_add) & mask, sh)
+                        a = d
+                        d = c
+                        c = b
+                        b = na
+                        r = r + 1
+                  }
+                  h0 = (h0 + a) & mask
+                  h1 = (h1 + b) & mask
+                  h2 = (h2 + c) & mask
+                  h3 = (h3 + d) & mask
+                  off = off + 64
+            }
+            emit(nice, _hWords32LeToBytes([h0, h1, h2, h3], 4), "ok")
+      }
+
+      #L -- MD5 (RFC 1321) ----------------------------------------------------
+      op _hashMd5Bytes (as list of int64: bs) as list of int64 ==> {
+            mut as list of int64: msg = _hcPadLe64(bs)
+            mut as int64: n = stdCollectionLength(msg)
+            mut as list of int64: S = [7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21]
+            mut as list of int64: K = [3614090360, 3905402710, 606105819, 3250441966, 4118548399, 1200080426, 2821735955, 4249261313, 1770035416, 2336552879, 4294925233, 2304563134, 1804603682, 4254626195, 2792965006, 1236535329, 4129170786, 3225465664, 643717713, 3921069994, 3593408605, 38016083, 3634488961, 3889429448, 568446438, 3275163606, 4107603335, 1163531501, 2850285829, 4243563512, 1735328473, 2368359562, 4294588738, 2272392833, 1839030562, 4259657740, 2763975236, 1272893353, 4139469664, 3200236656, 681279174, 3936430074, 3572445317, 76029189, 3654602809, 3873151461, 530742520, 3299628645, 4096336452, 1126891415, 2878612391, 4237533241, 1700485571, 2399980690, 4293915773, 2240044497, 1873313359, 4264355552, 2734768916, 1309151649, 4149444226, 3174756917, 718787259, 3951481745]
+
+            mut as int64: a0 = 1732584193
+            mut as int64: b0 = 4023233417
+            mut as int64: c0 = 2562383102
+            mut as int64: d0 = 271733878
+            mut as int64: mask = 4294967295
+
+            mut as int64: off = 0
+            infinite (off < n) {
+                  mut as list of int64: M = []
+                  mut as int64: wi = 1
+                  infinite (wi <= 16) {
+                        mut as int64: bo = off + (wi - 1) * 4
+                        M[wi] = (msg[bo + 1] | (msg[bo + 2] << 8) | (msg[bo + 3] << 16) | (msg[bo + 4] << 24)) & mask
+                        wi = wi + 1
+                  }
+                  mut as int64: A = a0
+                  mut as int64: B = b0
+                  mut as int64: C = c0
+                  mut as int64: D = d0
+                  mut as int64: i = 0
+                  infinite (i < 64) {
+                        mut as int64: F = 0
+                        mut as int64: g = 0
+                        route {
+                              i < 16 ==> {
+                                    F = ((B & C) | ((mask ^ B) & D)) & mask
+                                    g = i
+                              }
+                              i < 32 ==> {
+                                    F = ((D & B) | ((mask ^ D) & C)) & mask
+                                    g = (5 * i + 1) /r 16
+                              }
+                              i < 48 ==> {
+                                    F = (B ^ C ^ D) & mask
+                                    g = (3 * i + 5) /r 16
+                              }
+                              _ ==> {
+                                    F = (C ^ (B | (mask ^ D))) & mask
+                                    g = (7 * i) /r 16
+                              }
+                        }
+                        mut as int64: tmp_f = (F + A + K[i + 1] + M[g + 1]) & mask
+                        A = D
+                        D = C
+                        C = B
+                        B = (B + _hRotl32(tmp_f, S[i + 1])) & mask
+                        i = i + 1
+                  }
+                  a0 = (a0 + A) & mask
+                  b0 = (b0 + B) & mask
+                  c0 = (c0 + C) & mask
+                  d0 = (d0 + D) & mask
+                  off = off + 64
+            }
+            emit(nice, _hWords32LeToBytes([a0, b0, c0, d0], 4), "ok")
+      }
+
+      #L -- SHA-1 (FIPS 180-4) ------------------------------------------------
+      op _hashSha1Bytes (as list of int64: bs) as list of int64 ==> {
+            mut as list of int64: msg = _hcPadBe64(bs, 64)
+            mut as int64: n = stdCollectionLength(msg)
+            mut as int64: h0 = 1732584193
+            mut as int64: h1 = 4023233417
+            mut as int64: h2 = 2562383102
+            mut as int64: h3 = 271733878
+            mut as int64: h4 = 3285377520
+            mut as int64: mask = 4294967295
+            mut as list of int64: w = _hZeros(80)
+
+            mut as int64: off = 0
+            infinite (off < n) {
+                  mut as int64: i = 1
+                  infinite (i <= 16) {
+                        mut as int64: bo = off + (i - 1) * 4
+                        w[i] = ((msg[bo + 1] << 24) | (msg[bo + 2] << 16) | (msg[bo + 3] << 8) | msg[bo + 4]) & mask
+                        i = i + 1
+                  }
+                  i = 17
+                  infinite (i <= 80) {
+                        w[i] = _hRotl32((w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]) & mask, 1)
+                        i = i + 1
+                  }
+                  mut as int64: a = h0
+                  mut as int64: b = h1
+                  mut as int64: c = h2
+                  mut as int64: d = h3
+                  mut as int64: e = h4
+                  mut as int64: t = 0
+                  infinite (t < 80) {
+                        mut as int64: f = 0
+                        mut as int64: k = 0
+                        route {
+                              t < 20 ==> {
+                                    f = ((b & c) | ((mask ^ b) & d)) & mask
+                                    k = 1518500249
+                              }
+                              t < 40 ==> {
+                                    f = (b ^ c ^ d) & mask
+                                    k = 1859775393
+                              }
+                              t < 60 ==> {
+                                    f = ((b & c) | (b & d) | (c & d)) & mask
+                                    k = 2400959708
+                              }
+                              _ ==> {
+                                    f = (b ^ c ^ d) & mask
+                                    k = 3395469782
+                              }
+                        }
+                        mut as int64: temp = (_hRotl32(a, 5) + f + e + k + w[t + 1]) & mask
+                        e = d
+                        d = c
+                        c = _hRotl32(b, 30)
+                        b = a
+                        a = temp
+                        t = t + 1
+                  }
+                  h0 = (h0 + a) & mask
+                  h1 = (h1 + b) & mask
+                  h2 = (h2 + c) & mask
+                  h3 = (h3 + d) & mask
+                  h4 = (h4 + e) & mask
+                  off = off + 64
+            }
+            emit(nice, _hWords32BeToBytes([h0, h1, h2, h3, h4], 5), "ok")
+      }
+
+      #L -- SHA-224 / SHA-256 (FIPS 180-4) ------------------------------------
+      op _hcSha256CompressInPlace (as list of int64: hv, as list of int64: w, as list of int64: K) as void ==> {
+            mut as int64: mask = 4294967295
+            mut as int64: i = 17
+            infinite (i <= 64) {
+                  mut as int64: x15 = w[i - 15]
+                  mut as int64: s0 = ((x15 >> 7) ^ (x15 >> 18) ^ (x15 >> 3) ^ (x15 << 25) ^ (x15 << 14)) & mask
+                  mut as int64: x2 = w[i - 2]
+                  mut as int64: s1 = ((x2 >> 17) ^ (x2 >> 19) ^ (x2 >> 10) ^ (x2 << 15) ^ (x2 << 13)) & mask
+                  w[i] = (w[i - 16] + s0 + w[i - 7] + s1) & mask
+                  i = i + 1
+            }
+            mut as int64: a = hv[1]
+            mut as int64: b = hv[2]
+            mut as int64: c = hv[3]
+            mut as int64: d = hv[4]
+            mut as int64: e = hv[5]
+            mut as int64: f = hv[6]
+            mut as int64: g = hv[7]
+            mut as int64: h = hv[8]
+            mut as int64: r = 1
+            infinite (r <= 64) {
+                  mut as int64: S1 = ((e >> 6) ^ (e >> 11) ^ (e >> 25) ^ (e << 26) ^ (e << 21) ^ (e << 7)) & mask
+                  mut as int64: ch = (g ^ (e & (f ^ g))) & mask
+                  mut as int64: t1 = (h + S1 + ch + K[r] + w[r]) & mask
+                  mut as int64: S0 = ((a >> 2) ^ (a >> 13) ^ (a >> 22) ^ (a << 30) ^ (a << 19) ^ (a << 10)) & mask
+                  mut as int64: maj = ((a & (b | c)) | (b & c)) & mask
+                  h = g
+                  g = f
+                  f = e
+                  e = (d + t1) & mask
+                  d = c
+                  c = b
+                  b = a
+                  a = (t1 + S0 + maj) & mask
+                  r = r + 1
+            }
+            hv[1] = (hv[1] + a) & mask
+            hv[2] = (hv[2] + b) & mask
+            hv[3] = (hv[3] + c) & mask
+            hv[4] = (hv[4] + d) & mask
+            hv[5] = (hv[5] + e) & mask
+            hv[6] = (hv[6] + f) & mask
+            hv[7] = (hv[7] + g) & mask
+            hv[8] = (hv[8] + h) & mask
+            emit(nice, 0, "ok")
+      }
+
+      op _hcSha256CompressWords (as list of int64: hv, as list of int64: w_in, as list of int64: K) as list of int64 ==> {
+            mut as int64: mask = 4294967295
+            mut as list of int64: hv_out = [hv[1], hv[2], hv[3], hv[4], hv[5], hv[6], hv[7], hv[8]]
+            mut as list of int64: w = _hZeros(64)
+            mut as int64: wi = 1
+            infinite (wi <= 16) {
+                  w[wi] = w_in[wi] & mask
+                  wi = wi + 1
+            }
+            _hcSha256CompressInPlace(hv_out, w, K)
+            emit(nice, hv_out, "ok")
+      }
+
+      op _hcSha256K () as list of int64 ==> {
+            emit(nice, [1116352408, 1899447441, 3049323471, 3921009573, 961987163, 1508970993, 2453635748, 2870763221, 3624381080, 310598401, 607225278, 1426881987, 1925078388, 2162078206, 2614888103, 3248222580, 3835390401, 4022224774, 264347078, 604807628, 770255983, 1249150122, 1555081692, 1996064986, 2554220882, 2821834349, 2952996808, 3210313671, 3336571891, 3584528711, 113926993, 338241895, 666307205, 773529912, 1294757372, 1396182291, 1695183700, 1986661051, 2177026350, 2456956037, 2730485921, 2820302411, 3259730800, 3345764771, 3516065817, 3600352804, 4094571909, 275423344, 430227734, 506948616, 659060556, 883997877, 958139571, 1322822218, 1537002063, 1747873779, 1955562222, 2024104815, 2227730452, 2361852424, 2428436474, 2756734187, 3204031479, 3329325298], "ok")
+      }
+
+      op _hashSha256CoreBytes (as list of int64: bs, as bool: is_224) as list of int64 ==> {
+            mut as list of int64: msg = _hcPadBe64(bs, 64)
+            mut as int64: n = stdCollectionLength(msg)
+            mut as list of int64: K = _hcSha256K()
+
+            mut as list of int64: hv = [1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924, 528734635, 1541459225]
+            route {
+                  is_224 ==> {
+                        hv = [3238371032, 914150663, 812702999, 4144912697, 4290775857, 1750603025, 1694076839, 3204075428]
+                  }
+            }
+            mut as int64: mask = 4294967295
+            mut as list of int64: w_buf = _hZeros(64)
+            mut as int64: off = 0
+            infinite (off < n) {
+                  mut as int64: i = 1
+                  infinite (i <= 16) {
+                        mut as int64: bo = off + (i - 1) * 4
+                        w_buf[i] = ((msg[bo + 1] << 24) | (msg[bo + 2] << 16) | (msg[bo + 3] << 8) | msg[bo + 4]) & mask
+                        i = i + 1
+                  }
+                  _hcSha256CompressInPlace(hv, w_buf, K)
+                  off = off + 64
+            }
+            route {
+                  is_224 ==> { emit(nice, _hWords32BeToBytes([hv[1], hv[2], hv[3], hv[4], hv[5], hv[6], hv[7]], 7), "ok") }
+                  _ ==> { emit(nice, _hWords32BeToBytes(hv, 8), "ok") }
+            }
+      }
+
+      #L -- SHA-384 / SHA-512 (FIPS 180-4 com pares hi32/lo32 sem overflow) ---
+      op _hashSha512CoreBytes (as list of int64: bs, as bool: is_384) as list of int64 ==> {
+            mut as list of int64: msg = _hcPadBe64(bs, 128)
+            mut as int64: n = stdCollectionLength(msg)
+            mut as list of int64: K_hi = [1116352408, 1899447441, 3049323471, 3921009573, 961987163, 1508970993, 2453635748, 2870763221, 3624381080, 310598401, 607225278, 1426881987, 1925078388, 2162078206, 2614888103, 3248222580, 3835390401, 4022224774, 264347078, 604807628, 770255983, 1249150122, 1555081692, 1996064986, 2554220882, 2821834349, 2952996808, 3210313671, 3336571891, 3584528711, 113926993, 338241895, 666307205, 773529912, 1294757372, 1396182291, 1695183700, 1986661051, 2177026350, 2456956037, 2730485921, 2820302411, 3259730800, 3345764771, 3516065817, 3600352804, 4094571909, 275423344, 430227734, 506948616, 659060556, 883997877, 958139571, 1322822218, 1537002063, 1747873779, 1955562222, 2024104815, 2227730452, 2361852424, 2428436474, 2756734187, 3204031479, 3329325298, 3391569614, 3515267271, 3940187606, 4118630271, 116418474, 174292421, 289380356, 460393269, 685471733, 852142971, 1017036298, 1126000580, 1288033470, 1501505948, 1607167915, 1816402316]
+            mut as list of int64: K_lo = [3609767458, 602891725, 3964484399, 2173295548, 4081628472, 3053834265, 2937671579, 3664609560, 2734883394, 1164996542, 1323610764, 3590304994, 4068182383, 991336113, 633803317, 3479774868, 2666613458, 944711139, 2341262773, 2007800933, 1495990901, 1856431235, 3175218132, 2198950837, 3999719339, 766784016, 2566594879, 3203337956, 1034457026, 2466948901, 3758326383, 168717936, 1188179964, 1546045734, 1522805485, 2643833823, 2343527390, 1014477480, 1206759142, 344077627, 1290863460, 3158454273, 3505952657, 106217008, 3606008344, 1432725776, 1467031594, 851169720, 3100823752, 1363258195, 3750685593, 3785050280, 3318307427, 3812723403, 2003034995, 3602036899, 1575990012, 1125592928, 2716904306, 442776044, 593698344, 3733110249, 2999351573, 3815920427, 3928383900, 566280711, 3454069534, 4000239992, 1914138554, 2731055270, 3203993006, 320620315, 587496836, 1086792851, 365543100, 2618297676, 3409855158, 4234509866, 987167468, 1246189591]
+
+            mut as list of int64: hh = [1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924, 528734635, 1541459225]
+            mut as list of int64: hl = [4089235720, 2227873595, 4271175723, 1595750129, 2917565137, 725511199, 4215389547, 327033209]
+            route {
+                  is_384 ==> {
+                        hh = [3418070365, 1654270250, 2438529370, 355462360, 1731405415, 2394180231, 3675008525, 1203062813]
+                        hl = [3238371032, 914150663, 812702999, 4144912697, 4290775857, 1750603025, 1694076839, 3204075428]
+                  }
+            }
+            mut as int64: mask = 4294967295
+            mut as list of int64: wh = _hZeros(80)
+            mut as list of int64: wl = _hZeros(80)
+
+            mut as int64: off = 0
+            infinite (off < n) {
+                  mut as int64: i = 1
+                  infinite (i <= 16) {
+                        mut as int64: bo = off + (i - 1) * 8
+                        wh[i] = ((msg[bo + 1] << 24) | (msg[bo + 2] << 16) | (msg[bo + 3] << 8) | msg[bo + 4]) & mask
+                        wl[i] = ((msg[bo + 5] << 24) | (msg[bo + 6] << 16) | (msg[bo + 7] << 8) | msg[bo + 8]) & mask
+                        i = i + 1
+                  }
+                  i = 17
+                  infinite (i <= 80) {
+                        mut as int64: xh = wh[i - 15]
+                        mut as int64: xl = wl[i - 15]
+                        mut as int64: r1h = ((xh >> 1) | ((xl << 31) & mask)) & mask
+                        mut as int64: r1l = ((xl >> 1) | ((xh << 31) & mask)) & mask
+                        mut as int64: r8h = ((xh >> 8) | ((xl << 24) & mask)) & mask
+                        mut as int64: r8l = ((xl >> 8) | ((xh << 24) & mask)) & mask
+                        mut as int64: s0h = (r1h ^ r8h ^ (xh >> 7)) & mask
+                        mut as int64: s0l = (r1l ^ r8l ^ (((xl >> 7) | ((xh << 25) & mask)) & mask)) & mask
+
+                        mut as int64: yh = wh[i - 2]
+                        mut as int64: yl = wl[i - 2]
+                        mut as int64: r19h = ((yh >> 19) | ((yl << 13) & mask)) & mask
+                        mut as int64: r19l = ((yl >> 19) | ((yh << 13) & mask)) & mask
+                        mut as int64: r61h = ((yl >> 29) | ((yh << 3) & mask)) & mask
+                        mut as int64: r61l = ((yh >> 29) | ((yl << 3) & mask)) & mask
+                        mut as int64: s1h = (r19h ^ r61h ^ (yh >> 6)) & mask
+                        mut as int64: s1l = (r19l ^ r61l ^ (((yl >> 6) | ((yh << 26) & mask)) & mask)) & mask
+                        mut as int64: sum_l = wl[i - 16] + s0l + wl[i - 7] + s1l
+                        wl[i] = sum_l & mask
+                        wh[i] = (wh[i - 16] + s0h + wh[i - 7] + s1h + (sum_l >> 32)) & mask
+                        i = i + 1
+                  }
+                  mut as int64: ah = hh[1]
+                  mut as int64: al = hl[1]
+                  mut as int64: bh = hh[2]
+                  mut as int64: bl = hl[2]
+                  mut as int64: ch = hh[3]
+                  mut as int64: cl = hl[3]
+                  mut as int64: dh = hh[4]
+                  mut as int64: dl = hl[4]
+                  mut as int64: eh = hh[5]
+                  mut as int64: el = hl[5]
+                  mut as int64: fh = hh[6]
+                  mut as int64: fl = hl[6]
+                  mut as int64: gh = hh[7]
+                  mut as int64: gl = hl[7]
+                  mut as int64: h_h = hh[8]
+                  mut as int64: h_l = hl[8]
+
+                  mut as int64: r = 1
+                  infinite (r <= 80) {
+                        mut as int64: e14h = ((eh >> 14) | ((el << 18) & mask)) & mask
+                        mut as int64: e14l = ((el >> 14) | ((eh << 18) & mask)) & mask
+                        mut as int64: e18h = ((eh >> 18) | ((el << 14) & mask)) & mask
+                        mut as int64: e18l = ((el >> 18) | ((eh << 14) & mask)) & mask
+                        mut as int64: e41h = ((el >> 9) | ((eh << 23) & mask)) & mask
+                        mut as int64: e41l = ((eh >> 9) | ((el << 23) & mask)) & mask
+                        mut as int64: S1h = (e14h ^ e18h ^ e41h) & mask
+                        mut as int64: S1l = (e14l ^ e18l ^ e41l) & mask
+                        mut as int64: chh = ((eh & fh) ^ ((mask ^ eh) & gh)) & mask
+                        mut as int64: chl = ((el & fl) ^ ((mask ^ el) & gl)) & mask
+                        mut as int64: t1l_sum = h_l + S1l + chl + K_lo[r] + wl[r]
+                        mut as int64: t1l = t1l_sum & mask
+                        mut as int64: t1h = (h_h + S1h + chh + K_hi[r] + wh[r] + (t1l_sum >> 32)) & mask
+                        mut as int64: a28h = ((ah >> 28) | ((al << 4) & mask)) & mask
+                        mut as int64: a28l = ((al >> 28) | ((ah << 4) & mask)) & mask
+                        mut as int64: a34h = ((al >> 2) | ((ah << 30) & mask)) & mask
+                        mut as int64: a34l = ((ah >> 2) | ((al << 30) & mask)) & mask
+                        mut as int64: a39h = ((al >> 7) | ((ah << 25) & mask)) & mask
+                        mut as int64: a39l = ((ah >> 7) | ((al << 25) & mask)) & mask
+                        mut as int64: S0h = (a28h ^ a34h ^ a39h) & mask
+                        mut as int64: S0l = (a28l ^ a34l ^ a39l) & mask
+                        mut as int64: majh = ((ah & bh) ^ (ah & ch) ^ (bh & ch)) & mask
+                        mut as int64: majl = ((al & bl) ^ (al & cl) ^ (bl & cl)) & mask
+                        mut as int64: t2l_sum = S0l + majl
+                        mut as int64: t2l = t2l_sum & mask
+                        mut as int64: t2h = (S0h + majh + (t2l_sum >> 32)) & mask
+
+                        h_h = gh
+                        h_l = gl
+                        gh = fh
+                        gl = fl
+                        fh = eh
+                        fl = el
+                        mut as int64: ne_sum = dl + t1l
+                        el = ne_sum & mask
+                        eh = (dh + t1h + (ne_sum >> 32)) & mask
+                        dh = ch
+                        dl = cl
+                        ch = bh
+                        cl = bl
+                        bh = ah
+                        bl = al
+                        mut as int64: na_sum = t1l + t2l
+                        al = na_sum & mask
+                        ah = (t1h + t2h + (na_sum >> 32)) & mask
+                        r = r + 1
+                  }
+                  mut as int64: sl1 = hl[1] + al
+                  hl[1] = sl1 & mask
+                  hh[1] = (hh[1] + ah + (sl1 >> 32)) & mask
+                  mut as int64: sl2 = hl[2] + bl
+                  hl[2] = sl2 & mask
+                  hh[2] = (hh[2] + bh + (sl2 >> 32)) & mask
+                  mut as int64: sl3 = hl[3] + cl
+                  hl[3] = sl3 & mask
+                  hh[3] = (hh[3] + ch + (sl3 >> 32)) & mask
+                  mut as int64: sl4 = hl[4] + dl
+                  hl[4] = sl4 & mask
+                  hh[4] = (hh[4] + dh + (sl4 >> 32)) & mask
+                  mut as int64: sl5 = hl[5] + el
+                  hl[5] = sl5 & mask
+                  hh[5] = (hh[5] + eh + (sl5 >> 32)) & mask
+                  mut as int64: sl6 = hl[6] + fl
+                  hl[6] = sl6 & mask
+                  hh[6] = (hh[6] + fh + (sl6 >> 32)) & mask
+                  mut as int64: sl7 = hl[7] + gl
+                  hl[7] = sl7 & mask
+                  hh[7] = (hh[7] + gh + (sl7 >> 32)) & mask
+                  mut as int64: sl8 = hl[8] + h_l
+                  hl[8] = sl8 & mask
+                  hh[8] = (hh[8] + h_h + (sl8 >> 32)) & mask
+                  off = off + 128
+            }
+            route {
+                  is_384 ==> { emit(nice, _hWords64BeToBytes(hh, hl, 6), "ok") }
+                  _ ==> { emit(nice, _hWords64BeToBytes(hh, hl, 8), "ok") }
+            }
+      }
+
+      #L -- RIPEMD-128 / RIPEMD-160 (ISO/IEC 10118-3) -------------------------
+      op _hcRmdF (as int64: grp, as int64: x, as int64: y, as int64: z) as int64 ==> {
+            mut as int64: m = 4294967295
+            route {
+                  grp == 0 ==> { emit(nice, (x ^ y ^ z) & m, "ok") }
+                  grp == 1 ==> { emit(nice, ((x & y) | ((m ^ x) & z)) & m, "ok") }
+                  grp == 2 ==> { emit(nice, ((x | (m ^ y)) ^ z) & m, "ok") }
+                  grp == 3 ==> { emit(nice, ((x & z) | (y & (m ^ z))) & m, "ok") }
+                  _ ==> { emit(nice, (x ^ (y | (m ^ z))) & m, "ok") }
+            }
+      }
+
+      op _hashRipemd160Bytes (as list of int64: bs) as list of int64 ==> {
+            mut as list of int64: msg = _hcPadLe64(bs)
+            mut as int64: n = stdCollectionLength(msg)
+            mut as list of int64: RL = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 7, 4, 13, 1, 10, 6, 15, 3, 12, 0, 9, 5, 2, 14, 11, 8, 3, 10, 14, 4, 9, 15, 8, 1, 2, 7, 0, 6, 13, 11, 5, 12, 1, 9, 11, 10, 0, 8, 12, 4, 13, 3, 7, 15, 14, 5, 6, 2, 4, 0, 5, 9, 7, 12, 2, 10, 14, 1, 3, 8, 11, 6, 15, 13]
+            mut as list of int64: RR = [5, 14, 7, 0, 9, 2, 11, 4, 13, 6, 15, 8, 1, 10, 3, 12, 6, 11, 3, 7, 0, 13, 5, 10, 14, 15, 8, 12, 4, 9, 1, 2, 15, 5, 1, 3, 7, 14, 6, 9, 11, 8, 12, 2, 10, 0, 4, 13, 8, 6, 4, 1, 3, 11, 15, 0, 5, 12, 2, 13, 9, 7, 10, 14, 12, 15, 10, 4, 1, 5, 8, 7, 6, 2, 13, 14, 0, 3, 9, 11]
+            mut as list of int64: SL = [11, 14, 15, 12, 5, 8, 7, 9, 11, 13, 14, 15, 6, 7, 9, 8, 7, 6, 8, 13, 11, 9, 7, 15, 7, 12, 15, 9, 11, 7, 13, 12, 11, 13, 6, 7, 14, 9, 13, 15, 14, 8, 13, 6, 5, 12, 7, 5, 11, 12, 14, 15, 14, 15, 9, 8, 9, 14, 5, 6, 8, 6, 5, 12, 9, 15, 5, 11, 6, 8, 13, 12, 5, 12, 13, 14, 11, 8, 5, 6]
+            mut as list of int64: SR = [8, 9, 9, 11, 13, 15, 15, 5, 7, 7, 8, 11, 14, 14, 12, 6, 9, 13, 15, 7, 12, 8, 9, 11, 7, 7, 12, 7, 6, 15, 13, 11, 9, 7, 15, 11, 8, 6, 6, 14, 12, 13, 5, 14, 13, 13, 7, 5, 15, 5, 8, 11, 14, 14, 6, 14, 6, 9, 12, 9, 12, 5, 15, 8, 8, 5, 12, 9, 12, 5, 14, 6, 8, 13, 6, 5, 15, 13, 11, 11]
+            mut as list of int64: KL = [0, 1518500249, 1859775393, 2400959708, 2840853838]
+            mut as list of int64: KR = [1352829926, 1548603684, 1836072691, 2053994217, 0]
+
+            mut as int64: h0 = 1732584193
+            mut as int64: h1 = 4023233417
+            mut as int64: h2 = 2562383102
+            mut as int64: h3 = 271733878
+            mut as int64: h4 = 3285377520
+            mut as int64: mask = 4294967295
+
+            mut as int64: off = 0
+            infinite (off < n) {
+                  mut as list of int64: X = []
+                  mut as int64: wi = 1
+                  infinite (wi <= 16) {
+                        mut as int64: bo = off + (wi - 1) * 4
+                        X[wi] = (msg[bo + 1] | (msg[bo + 2] << 8) | (msg[bo + 3] << 16) | (msg[bo + 4] << 24)) & mask
+                        wi = wi + 1
+                  }
+                  mut as int64: al = h0
+                  mut as int64: bl = h1
+                  mut as int64: cl = h2
+                  mut as int64: dl = h3
+                  mut as int64: el = h4
+                  mut as int64: ar = h0
+                  mut as int64: br = h1
+                  mut as int64: cr = h2
+                  mut as int64: dr = h3
+                  mut as int64: er = h4
+
+                  mut as int64: j = 0
+                  infinite (j < 80) {
+                        mut as int64: grp = j /i 16
+                        mut as int64: fl = _hcRmdF(grp, bl, cl, dl)
+                        mut as int64: tl = (_hRotl32((al + fl + X[RL[j + 1] + 1] + KL[grp + 1]) & mask, SL[j + 1]) + el) & mask
+                        al = el
+                        el = dl
+                        dl = _hRotl32(cl, 10)
+                        cl = bl
+                        bl = tl
+
+                        mut as int64: rgrp = 4 - grp
+                        mut as int64: fr = _hcRmdF(rgrp, br, cr, dr)
+                        mut as int64: tr = (_hRotl32((ar + fr + X[RR[j + 1] + 1] + KR[grp + 1]) & mask, SR[j + 1]) + er) & mask
+                        ar = er
+                        er = dr
+                        dr = _hRotl32(cr, 10)
+                        cr = br
+                        br = tr
+                        j = j + 1
+                  }
+                  mut as int64: t = (h1 + cl + dr) & mask
+                  h1 = (h2 + dl + er) & mask
+                  h2 = (h3 + el + ar) & mask
+                  h3 = (h4 + al + br) & mask
+                  h4 = (h0 + bl + cr) & mask
+                  h0 = t
+                  off = off + 64
+            }
+            emit(nice, _hWords32LeToBytes([h0, h1, h2, h3, h4], 5), "ok")
+      }
+
+      op _hashRipemd128Bytes (as list of int64: bs) as list of int64 ==> {
+            mut as list of int64: msg = _hcPadLe64(bs)
+            mut as int64: n = stdCollectionLength(msg)
+            mut as list of int64: RL = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 7, 4, 13, 1, 10, 6, 15, 3, 12, 0, 9, 5, 2, 14, 11, 8, 3, 10, 14, 4, 9, 15, 8, 1, 2, 7, 0, 6, 13, 11, 5, 12, 1, 9, 11, 10, 0, 8, 12, 4, 13, 3, 7, 15, 14, 5, 6, 2]
+            mut as list of int64: RR = [5, 14, 7, 0, 9, 2, 11, 4, 13, 6, 15, 8, 1, 10, 3, 12, 6, 11, 3, 7, 0, 13, 5, 10, 14, 15, 8, 12, 4, 9, 1, 2, 15, 5, 1, 3, 7, 14, 6, 9, 11, 8, 12, 2, 10, 0, 4, 13, 8, 6, 4, 1, 3, 11, 15, 0, 5, 12, 2, 13, 9, 7, 10, 14]
+            mut as list of int64: SL = [11, 14, 15, 12, 5, 8, 7, 9, 11, 13, 14, 15, 6, 7, 9, 8, 7, 6, 8, 13, 11, 9, 7, 15, 7, 12, 15, 9, 11, 7, 13, 12, 11, 13, 6, 7, 14, 9, 13, 15, 14, 8, 13, 6, 5, 12, 7, 5, 11, 12, 14, 15, 14, 15, 9, 8, 9, 14, 5, 6, 8, 6, 5, 12]
+            mut as list of int64: SR = [8, 9, 9, 11, 13, 15, 15, 5, 7, 7, 8, 11, 14, 14, 12, 6, 9, 13, 15, 7, 12, 8, 9, 11, 7, 7, 12, 7, 6, 15, 13, 11, 9, 7, 15, 11, 8, 6, 6, 14, 12, 13, 5, 14, 13, 13, 7, 5, 15, 5, 8, 11, 14, 14, 6, 14, 6, 9, 12, 9, 12, 5, 15, 8]
+            mut as list of int64: KL = [0, 1518500249, 1859775393, 2400959708]
+            mut as list of int64: KR = [1352829926, 1548603684, 1836072691, 0]
+
+            mut as int64: h0 = 1732584193
+            mut as int64: h1 = 4023233417
+            mut as int64: h2 = 2562383102
+            mut as int64: h3 = 271733878
+            mut as int64: mask = 4294967295
+            mut as int64: off = 0
+            infinite (off < n) {
+                  mut as list of int64: X = []
+                  mut as int64: wi = 1
+                  infinite (wi <= 16) {
+                        mut as int64: bo = off + (wi - 1) * 4
+                        X[wi] = (msg[bo + 1] | (msg[bo + 2] << 8) | (msg[bo + 3] << 16) | (msg[bo + 4] << 24)) & mask
+                        wi = wi + 1
+                  }
+                  mut as int64: al = h0
+                  mut as int64: bl = h1
+                  mut as int64: cl = h2
+                  mut as int64: dl = h3
+                  mut as int64: ar = h0
+                  mut as int64: br = h1
+                  mut as int64: cr = h2
+                  mut as int64: dr = h3
+                  mut as int64: j = 0
+                  infinite (j < 64) {
+                        mut as int64: grp = j /i 16
+                        mut as int64: fl = _hcRmdF(grp, bl, cl, dl)
+                        mut as int64: tl = _hRotl32((al + fl + X[RL[j + 1] + 1] + KL[grp + 1]) & mask, SL[j + 1])
+                        al = dl
+                        dl = cl
+                        cl = bl
+                        bl = tl
+                        mut as int64: rgrp = 3 - grp
+                        mut as int64: fr = _hcRmdF(rgrp, br, cr, dr)
+                        mut as int64: tr = _hRotl32((ar + fr + X[RR[j + 1] + 1] + KR[grp + 1]) & mask, SR[j + 1])
+                        ar = dr
+                        dr = cr
+                        cr = br
+                        br = tr
+                        j = j + 1
+                  }
+                  mut as int64: t = (h1 + cl + dr) & mask
+                  h1 = (h2 + dl + ar) & mask
+                  h2 = (h3 + al + br) & mask
+                  h3 = (h0 + bl + cr) & mask
+                  h0 = t
+                  off = off + 64
+            }
+            emit(nice, _hWords32LeToBytes([h0, h1, h2, h3], 4), "ok")
+      }
+
+      op _hashRipemdExtBytes (as list of int64: bs, as bool: is_320) as list of int64 ==> {
+            mut as list of int64: msg = _hcPadLe64(bs)
+            mut as int64: n = stdCollectionLength(msg)
+            mut as list of int64: RL = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 7, 4, 13, 1, 10, 6, 15, 3, 12, 0, 9, 5, 2, 14, 11, 8, 3, 10, 14, 4, 9, 15, 8, 1, 2, 7, 0, 6, 13, 11, 5, 12, 1, 9, 11, 10, 0, 8, 12, 4, 13, 3, 7, 15, 14, 5, 6, 2, 4, 0, 5, 9, 7, 12, 2, 10, 14, 1, 3, 8, 11, 6, 15, 13]
+            mut as list of int64: RR = [5, 14, 7, 0, 9, 2, 11, 4, 13, 6, 15, 8, 1, 10, 3, 12, 6, 11, 3, 7, 0, 13, 5, 10, 14, 15, 8, 12, 4, 9, 1, 2, 15, 5, 1, 3, 7, 14, 6, 9, 11, 8, 12, 2, 10, 0, 4, 13, 8, 6, 4, 1, 3, 11, 15, 0, 5, 12, 2, 13, 9, 7, 10, 14, 12, 15, 10, 4, 1, 5, 8, 7, 6, 2, 13, 14, 0, 3, 9, 11]
+            mut as list of int64: SL = [11, 14, 15, 12, 5, 8, 7, 9, 11, 13, 14, 15, 6, 7, 9, 8, 7, 6, 8, 13, 11, 9, 7, 15, 7, 12, 15, 9, 11, 7, 13, 12, 11, 13, 6, 7, 14, 9, 13, 15, 14, 8, 13, 6, 5, 12, 7, 5, 11, 12, 14, 15, 14, 15, 9, 8, 9, 14, 5, 6, 8, 6, 5, 12, 9, 15, 5, 11, 6, 8, 13, 12, 5, 12, 13, 14, 11, 8, 5, 6]
+            mut as list of int64: SR = [8, 9, 9, 11, 13, 15, 15, 5, 7, 7, 8, 11, 14, 14, 12, 6, 9, 13, 15, 7, 12, 8, 9, 11, 7, 7, 12, 7, 6, 15, 13, 11, 9, 7, 15, 11, 8, 6, 6, 14, 12, 13, 5, 14, 13, 13, 7, 5, 15, 5, 8, 11, 14, 14, 6, 14, 6, 9, 12, 9, 12, 5, 15, 8, 8, 5, 12, 9, 12, 5, 14, 6, 8, 13, 6, 5, 15, 13, 11, 11]
+            mut as list of int64: KL = [0, 1518500249, 1859775393, 2400959708, 2840853838]
+            mut as list of int64: KR = [1352829926, 1548603684, 1836072691, 2053994217, 0]
+
+            mut as list of int64: hl = [1732584193, 4023233417, 2562383102, 271733878, 3285377520]
+            mut as list of int64: hr = [1985229328, 3918678791, 2278016141, 1481776942, 4273198744]
+            mut as int64: steps = 64
+            route { is_320 ==> { steps = 80 } }
+            mut as int64: mask = 4294967295
+            mut as int64: off = 0
+            infinite (off < n) {
+                  mut as list of int64: X = []
+                  mut as int64: wi = 1
+                  infinite (wi <= 16) {
+                        mut as int64: bo = off + (wi - 1) * 4
+                        X[wi] = (msg[bo + 1] | (msg[bo + 2] << 8) | (msg[bo + 3] << 16) | (msg[bo + 4] << 24)) & mask
+                        wi = wi + 1
+                  }
+                  mut as int64: al = hl[1]
+                  mut as int64: bl = hl[2]
+                  mut as int64: cl = hl[3]
+                  mut as int64: dl = hl[4]
+                  mut as int64: el = hl[5]
+                  mut as int64: ar = hr[1]
+                  mut as int64: br = hr[2]
+                  mut as int64: cr = hr[3]
+                  mut as int64: dr = hr[4]
+                  mut as int64: er = hr[5]
+                  mut as int64: j = 0
+                  infinite (j < steps) {
+                        mut as int64: grp = j /i 16
+                        mut as int64: fl = _hcRmdF(grp, bl, cl, dl)
+                        mut as int64: tl = _hRotl32((al + fl + X[RL[j + 1] + 1] + KL[grp + 1]) & mask, SL[j + 1])
+                        route {
+                              is_320 ==> {
+                                    tl = (tl + el) & mask
+                                    al = el
+                                    el = dl
+                                    dl = _hRotl32(cl, 10)
+                                    cl = bl
+                                    bl = tl
+                              }
+                              _ ==> {
+                                    al = dl
+                                    dl = cl
+                                    cl = bl
+                                    bl = tl
+                              }
+                        }
+
+                        mut as int64: rgrp = (steps /i 16) - 1 - grp
+                        mut as int64: fr = _hcRmdF(rgrp, br, cr, dr)
+                        mut as int64: tr = _hRotl32((ar + fr + X[RR[j + 1] + 1] + KR[grp + 1]) & mask, SR[j + 1])
+                        route {
+                              is_320 ==> {
+                                    tr = (tr + er) & mask
+                                    ar = er
+                                    er = dr
+                                    dr = _hRotl32(cr, 10)
+                                    cr = br
+                                    br = tr
+                              }
+                              _ ==> {
+                                    ar = dr
+                                    dr = cr
+                                    cr = br
+                                    br = tr
+                              }
+                        }
+
+                        route {
+                              j == 15 ==> {
+                                    mut as int64: sw = al
+                                    al = ar
+                                    ar = sw
+                              }
+                              j == 31 ==> {
+                                    mut as int64: sw = bl
+                                    bl = br
+                                    br = sw
+                              }
+                              j == 47 ==> {
+                                    mut as int64: sw = cl
+                                    cl = cr
+                                    cr = sw
+                              }
+                              j == 63 ==> {
+                                    mut as int64: sw = dl
+                                    dl = dr
+                                    dr = sw
+                              }
+                              j == 79 ==> {
+                                    mut as int64: sw = el
+                                    el = er
+                                    er = sw
+                              }
+                        }
+                        j = j + 1
+                  }
+                  hl[1] = (hl[1] + al) & mask
+                  hl[2] = (hl[2] + bl) & mask
+                  hl[3] = (hl[3] + cl) & mask
+                  hl[4] = (hl[4] + dl) & mask
+                  hr[1] = (hr[1] + ar) & mask
+                  hr[2] = (hr[2] + br) & mask
+                  hr[3] = (hr[3] + cr) & mask
+                  hr[4] = (hr[4] + dr) & mask
+                  route {
+                        is_320 ==> {
+                              hl[5] = (hl[5] + el) & mask
+                              hr[5] = (hr[5] + er) & mask
+                        }
+                  }
+                  off = off + 64
+            }
+            route {
+                  is_320 ==> { emit(nice, _hWords32LeToBytes([hl[1], hl[2], hl[3], hl[4], hl[5], hr[1], hr[2], hr[3], hr[4], hr[5]], 10), "ok") }
+                  _ ==> { emit(nice, _hWords32LeToBytes([hl[1], hl[2], hl[3], hl[4], hr[1], hr[2], hr[3], hr[4]], 8), "ok") }
+            }
+      }
+}

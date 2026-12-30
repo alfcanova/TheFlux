@@ -12,14 +12,55 @@ agent (GuiStdLib) impl GuiWidgetSliderContract {
       #L 8. GuiWidgetSliderContract
       #L =====================================================================
 
-      op guiSliderFloat (as map: ctx, as string: label, as float64: val, as float64: min_val, as float64: max_val) as list of data ==> {
+      op _guiRenderSlider (as map: ctx, as string: label, as float64: val, as float64: min_val, as float64: max_val) as float64 ==> {
             mut as float64: clamped = _clampFloat(val, min_val, max_val)
+            mut as int64: win_id = _guiNativeWin(ctx)
+            route {
+                  win_id > 0 ==> {
+                        mut as int64: bx = ctx["cursor_x"] as int64
+                        mut as int64: by = ctx["cursor_y"] as int64
+                        route {
+                              _guiIsHover(ctx, bx, by, 200, 20) and _guiIsMouseDown(ctx) and max_val > min_val ==> {
+                                    mut as int64: mx = ctx["mouse_x"] as int64
+                                    mut as float64: t = _clampFloat(((mx - bx) as float64) /f 200.0, 0.0, 1.0)
+                                    clamped = _clampFloat(min_val + t * (max_val - min_val), min_val, max_val)
+                              }
+                        }
+                        mut as float64: ratio = 0.0
+                        route {
+                              max_val > min_val ==> {
+                                    ratio = _clampFloat((clamped - min_val) /f (max_val - min_val), 0.0, 1.0)
+                              }
+                        }
+                        mut as list of int64: bg = _guiThemeRgb(ctx, "panel", 45, 45, 52)
+                        mut as list of int64: pc = _guiThemeRgb(ctx, "primary", 0, 120, 215)
+                        mut as list of int64: bc = _guiThemeRgb(ctx, "border", 70, 70, 80)
+                        mut as list of int64: tc = _guiThemeRgb(ctx, "text", 240, 240, 240)
+                        mut as int64: fill_w = (ratio * 200.0) as int64
+                        mut as int64: thumb_x = bx + ((ratio * 190.0) as int64)
+                        stdGfxFillRect(win_id, bx, by + 6, 200, 8, bg[1], bg[2], bg[3])
+                        route {
+                              fill_w > 0 ==> {
+                                    stdGfxFillRect(win_id, bx, by + 6, fill_w, 8, pc[1], pc[2], pc[3])
+                              }
+                        }
+                        stdGfxDrawRect(win_id, bx, by + 6, 200, 8, bc[1], bc[2], bc[3])
+                        stdGfxFillRect(win_id, thumb_x, by + 2, 10, 16, tc[1], tc[2], tc[3])
+                        stdGfxDrawText(win_id, bx + 208, by + 3, label, tc[1], tc[2], tc[3])
+                  }
+            }
+            emit(nice, clamped, "ok")
+      }
+
+      op guiSliderFloat (as map: ctx, as string: label, as float64: val, as float64: min_val, as float64: max_val) as list of data ==> {
+            mut as float64: clamped = _guiRenderSlider(ctx, label, val, min_val, max_val)
             mut as map: new_ctx = _advanceWidget(ctx, 200, 20)
             emit(nice, [new_ctx, clamped], "ok")
       }
 
       op guiSliderInt (as map: ctx, as string: label, as int64: val, as int64: min_val, as int64: max_val) as list of data ==> {
-            mut as int64: clamped = _clampInt(val, min_val, max_val)
+            mut as float64: fval = _guiRenderSlider(ctx, label, val as float64, min_val as float64, max_val as float64)
+            mut as int64: clamped = _clampInt(fval as int64, min_val, max_val)
             mut as map: new_ctx = _advanceWidget(ctx, 200, 20)
             emit(nice, [new_ctx, clamped], "ok")
       }

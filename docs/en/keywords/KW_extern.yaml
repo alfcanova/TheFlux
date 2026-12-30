@@ -1,0 +1,64 @@
+keyword: extern
+category: Interoperability & FFI
+description: 'Declares an external FFI interface contract (`extern "<abi>"`) binding C-ABI symbols from host OS libraries
+  (`libc`, `win32`, `posix`), named dynamic/static libraries (`from "<lib>"`), foreign source/object files (`file "<path>"`),
+  or symbols exported by `foreign "<lang>"` blocks in the same module. Supports symbol aliasing (`op alias = "c_symbol"`) and variadic parameters (`...`).'
+syntax: |-
+  extern "<abi>" [from "<library>" | file "<path>"] contract (<PascalCaseName>) {
+     op <opName> [= "<external_symbol>"] (<params> | ... ) [as <return_type>]
+  }
+pseudocode: |-
+  EXTERN_CONTRACT abi="C" library="libc":
+     op myStrlen = "strlen"(s: rawptr) -> uint64
+     op cPrintf(fmt: rawptr, ...) -> int32
+usages:
+- name: C-ABI binding to a system library (from)
+  description: Maps host OS or libc functions to typed TheFlux operations with optional C symbol aliasing.
+  examples:
+  - code: |-
+      extern "C" from "libc" contract (LibcMiniContract) {
+         op myStrlen = "strlen" (as string: s) as int64
+         op myAbs = "abs" (as int32: x) as int32
+      }
+- name: Binding symbols from a foreign block
+  description: Connects camelCase TheFlux operations to exported entry points inside `foreign "go"`, `foreign "nasm"`, or `foreign "cuda"` blocks.
+  examples:
+  - code: |-
+      extern "go" contract (PolyHelperGoContract) {
+         op polyGoMulAdd = "poly_go_mul_add" (as int64: a, as int64: b, as int64: c) as int64
+      }
+- name: Variadic C-ABI function
+  description: Declares C functions accepting variable argument lists using `...`.
+  examples:
+  - code: |-
+      extern "C" from "libc" contract (VarArgsC) {
+         op cPrintf = "printf" (as string: fmt, ...) as int32
+      }
+restrictions:
+- Calling any operation declared in an `extern ... contract` requires an explicit `unsafe { ... }` block (`SEM017`).
+- External contracts are supported across native and host execution targets (`--target llvm`, `--target in`, `--target vm`, and `--target vmr`).
+- On WebAssembly targets (`wat-*` and `was-*`), invoking host OS/dylib ABI or `extern` symbols raises `SEM019` (`WASM_UNSUPPORTED_HOST_ABI`), or `POLY003` when backed by native foreign files (`extern ... file`).
+- Parameter and return types in `extern` contracts must use C-ABI-compatible types (`int8`..`int64`, `uint8`..`uint64`, `float32`, `float64`, `bool`, `string`, `rawptr`, `void`, or `repr(C)` structs).
+errors:
+- code: SEM019
+  mnemonic: WASM_UNSUPPORTED_HOST_ABI
+  severity: Error
+  trigger: Use of host-native `extern` contracts, dynamic library calls (`lowDylib*`), or host OS FFI (`win32`/`posix`/`libc`) when targeting WebAssembly (`wat-*`/`was-*`)
+  message: Host OS native APIs and ABI contracts are not supported on WebAssembly targets (wat-*/was-*)
+  hint: Target '--target llvm', '--target in', or '--target vm'/'vmr' when using native extern contracts, dylibs, or host OS APIs
+  example_bad: |
+    extern "C" from "libc" contract (HostC) {
+       op hostPid = "getpid" () as int32
+    }
+    # Compiled with --target was-1.0 -> [SEM019 - WASM_UNSUPPORTED_HOST_ABI]
+  example_good: |
+    # Run on native/host targets (--target llvm / in / vmr):
+    extern "C" from "libc" contract (HostC) {
+       op hostPid = "getpid" () as int32
+    }
+    program (Main) {
+       unsafe {
+          mut as int32: pid = hostPid()
+          print(pid)
+       }
+    }

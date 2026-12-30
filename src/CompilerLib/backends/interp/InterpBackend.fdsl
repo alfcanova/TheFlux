@@ -22,10 +22,157 @@ contract (InterpBackendContract) {
       op interpPathJoin (as string: dir, as string: file) as string
       op interpCountVarUsesAfter (as list of data: instrs, as int64: cur_pc, as string: vname) as int64
       op interpSpyFmtVal (as data: val, as string: vty) as string
+      op interpCopyTypedEntry (as map: dst, as string: dst_key, as map: src, as string: src_key, as string: val_t) as bool
+      op interpSplitCsvSimple (as string: csv) as list of string
+      op interpArgKindTag (as string: decl_ty, as data: val, as string: rt_ty) as string
+      op interpEvalTaggedCallArgs (as list of string: raw_pieces, as string: ptypes_csv, as map: regs, as map: env, as map: global_env, as map: reg_types, as map: env_types, as map: global_env_types) as list of string
+      op interpUnpackTaggedFfiRes (as string: raw_res, as string: decl_ret) as map
       op interpExecuteFmir (as map: fmir_module) as map
 }
 
 agent (CompilerLib) impl InterpBackendContract {
+      op interpSplitCsvSimple (as string: csv) as list of string ==> {
+            mut as list of string: out = []
+            mut as int64: n = stdCollectionLength(csv)
+            mut as string: cur = ""
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > n ==> { break }
+                        _ ==> {
+                              mut as string: ch = csv[i]
+                              route {
+                                    ch == "," ==> {
+                                          out = stdListPushBack(out, cur)
+                                          cur = ""
+                                    }
+                                    ch != " " ==> { cur = cur + ch }
+                                    _ ==> {}
+                              }
+                              i = i + 1
+                        }
+                  }
+            }
+            route { cur != "" or stdCollectionLength(out) > 0 ==> { out = stdListPushBack(out, cur) } _ ==> {} }
+            emit(nice, out, "ok")
+      }
+
+      op interpArgKindTag (as string: decl_ty, as data: val, as string: rt_ty) as string ==> {
+            mut as string: dt = decl_ty
+            route {
+                  dt == "string" or (dt == "" and rt_ty == "string") ==> { emit(nice, "s:" + ("" + val), "ok") }
+                  dt == "float64" or dt == "f64" or dt == "double" or (dt == "" and rt_ty == "float") ==> { emit(nice, "d:" + ("" + val), "ok") }
+                  dt == "float32" or dt == "f32" ==> { emit(nice, "f:" + ("" + val), "ok") }
+                  dt == "bool" or (dt == "" and rt_ty == "bool") ==> { emit(nice, "b:" + ("" + val), "ok") }
+                  dt == "rawptr" ==> { emit(nice, "p:" + ("" + val), "ok") }
+                  _ ==> { emit(nice, "i:" + ("" + val), "ok") }
+            }
+      }
+
+      op interpEvalTaggedCallArgs (as list of string: raw_pieces, as string: ptypes_csv, as map: regs, as map: env, as map: global_env, as map: reg_types, as map: env_types, as map: global_env_types) as list of string ==> {
+            mut as list of string: decl_tys = interpSplitCsvSimple(ptypes_csv)
+            mut as int64: ndt = stdCollectionLength(decl_tys)
+            mut as list of string: out = []
+            mut as int64: n = stdCollectionLength(raw_pieces)
+            mut as int64: k = 1
+            infinite {
+                  route {
+                        k > n ==> { break }
+                        _ ==> {
+                              mut as string: pc = raw_pieces[k]
+                              mut as data: v = 0
+                              mut as string: rty = ""
+                              route {
+                                    stdMapContainsKey(regs, pc) ==> {
+                                          v = regs[pc]
+                                          route { stdMapContainsKey(reg_types, pc) ==> { rty = reg_types[pc] } _ ==> {} }
+                                    }
+                                    stdMapContainsKey(env, pc) ==> {
+                                          v = env[pc]
+                                          route { stdMapContainsKey(env_types, pc) ==> { rty = env_types[pc] } _ ==> {} }
+                                    }
+                                    stdMapContainsKey(global_env, pc) ==> {
+                                          v = global_env[pc]
+                                          route { stdMapContainsKey(global_env_types, pc) ==> { rty = global_env_types[pc] } _ ==> {} }
+                                    }
+                                    _ ==> { v = pc }
+                              }
+                              route {
+                                    rty == "" or rty == "data" ==> { rty = interpInferDataType(v) }
+                                    _ ==> {}
+                              }
+                              mut as string: dt = ""
+                              route { k <= ndt ==> { dt = decl_tys[k] } _ ==> {} }
+                              out = stdListPushBack(out, interpArgKindTag(dt, v, rty))
+                              k = k + 1
+                        }
+                  }
+            }
+            emit(nice, out, "ok")
+      }
+
+      op interpUnpackTaggedFfiRes (as string: raw_res, as string: decl_ret) as map ==> {
+            mut as map: out = map{}
+            out["ok"] = false
+            out["err"] = ""
+            out["val"] = 0
+            out["rtype"] = "int"
+            mut as int64: rl = stdCollectionLength(raw_res)
+            route {
+                  rl >= 4 and raw_res[1..4] == "err:" ==> {
+                        out["err"] = raw_res[5..rl]
+                        emit(nice, out, "ok")
+                  }
+                  rl >= 5 and raw_res[1..5] == "ok:s:" ==> {
+                        out["ok"] = true
+                        route { rl == 5 ==> { out["val"] = "" } _ ==> { out["val"] = raw_res[6..rl] } }
+                        out["rtype"] = "string"
+                        emit(nice, out, "ok")
+                  }
+                  rl >= 5 and raw_res[1..5] == "ok:b:" ==> {
+                        out["ok"] = true
+                        mut as string: bs = ""
+                        route { rl > 5 ==> { bs = raw_res[6..rl] } _ ==> {} }
+                        out["val"] = (bs == "1")
+                        out["rtype"] = "bool"
+                        emit(nice, out, "ok")
+                  }
+                  rl >= 5 and raw_res[1..5] == "ok:f:" ==> {
+                        out["ok"] = true
+                        mut as string: fs = "0.0"
+                        route { rl > 5 ==> { fs = raw_res[6..rl] } _ ==> {} }
+                        out["val"] = interpParseFloat(fs)
+                        out["rtype"] = "float"
+                        emit(nice, out, "ok")
+                  }
+                  rl >= 5 and raw_res[1..5] == "ok:i:" ==> {
+                        out["ok"] = true
+                        mut as string: is_s = "0"
+                        route { rl > 5 ==> { is_s = raw_res[6..rl] } _ ==> {} }
+                        out["val"] = interpParseInt(is_s)
+                        route {
+                              decl_ret == "bool" ==> {
+                                    out["val"] = (interpParseInt(is_s) != 0)
+                                    out["rtype"] = "bool"
+                              }
+                              _ ==> { out["rtype"] = "int" }
+                        }
+                        emit(nice, out, "ok")
+                  }
+                  rl >= 5 and raw_res[1..5] == "ok:v:" ==> {
+                        out["ok"] = true
+                        out["val"] = 0
+                        out["rtype"] = "int"
+                        emit(nice, out, "ok")
+                  }
+                  _ ==> {
+                        out["ok"] = true
+                        out["val"] = raw_res
+                        out["rtype"] = "string"
+                        emit(nice, out, "ok")
+                  }
+            }
+      }
       op interpJoinRange (as list of data: parts, as int64: lo, as int64: hi) as string ==> {
             route {
                   lo > hi ==> { emit(nice, "", "ok") }
@@ -696,6 +843,40 @@ agent (CompilerLib) impl InterpBackendContract {
             }
       }
 
+      #L Copia valor entre mapas preservando a tag de tipo no runtime LLVM (evita tagged=4 em ponteiros inteiros)
+      op interpCopyTypedEntry (as map: dst, as string: dst_key, as map: src, as string: src_key, as string: val_t) as bool ==> {
+            route {
+                  val_t == "string" or val_t == "char" ==> {
+                        mut as string: tv_s = src[src_key] as string
+                        dst[dst_key] = tv_s
+                  }
+                  val_t == "int" or val_t == "int64" or val_t == "int32" or val_t == "int16" or val_t == "int8" or val_t == "uint64" or val_t == "uint32" or val_t == "uint16" or val_t == "uint8" or val_t == "byte" or val_t == "nat" ==> {
+                        mut as int64: tv_i = src[src_key] as int64
+                        dst[dst_key] = tv_i
+                  }
+                  val_t == "float" or val_t == "float64" or val_t == "float32" or val_t == "float16" ==> {
+                        mut as float64: tv_f = src[src_key] as float64
+                        dst[dst_key] = tv_f
+                  }
+                  val_t == "bool" ==> {
+                        mut as bool: tv_b = (src[src_key] as int64) != 0
+                        dst[dst_key] = tv_b
+                  }
+                  val_t == "list" or val_t == "set" or val_t == "list_of_list" or val_t == "list_of_list_of_list" ==> {
+                        mut as list of data: tv_l = src[src_key]
+                        dst[dst_key] = tv_l
+                  }
+                  val_t == "map" or val_t == "struct" or val_t == "complex" ==> {
+                        mut as map: tv_m = src[src_key]
+                        dst[dst_key] = tv_m
+                  }
+                  _ ==> {
+                        dst[dst_key] = src[src_key]
+                  }
+            }
+            emit(nice, true, "ok")
+      }
+
       op interpExecuteFmir (as map: fmir_module) as map ==> {
             mut as list of data: instrs = fmir_module["instructions"]
             mut as int64: total_instrs_count = stdCollectionLength(instrs)
@@ -732,7 +913,6 @@ agent (CompilerLib) impl InterpBackendContract {
             default_nice_outcome["sta"] = "nice"
             default_nice_outcome["msg"] = "ok"
             mut as string: cur_fn_ret_type = "data"
-            mut as bool: gfx_win_closed = false
             mut as map: io_files = map{}
             mut as map: io_dirs = map{}
             mut as int64: io_input_step = 0
@@ -752,6 +932,18 @@ agent (CompilerLib) impl InterpBackendContract {
                   }
                   _ ==> {}
             }
+            mut as map: ext_funcs = map{}
+            route { stdMapContainsKey(fmir_module, "extern_funcs") ==> { ext_funcs = fmir_module["extern_funcs"] } _ ==> {} }
+            mut as map: repr_structs = map{}
+            route { stdMapContainsKey(fmir_module, "repr_structs") ==> { repr_structs = fmir_module["repr_structs"] } _ ==> {} }
+            mut as map: poly_inline = map{}
+            route { stdMapContainsKey(fmir_module, "poly_inline") ==> { poly_inline = fmir_module["poly_inline"] } _ ==> {} }
+            mut as map: poly_sym_libs = map{}
+            route { stdMapContainsKey(fmir_module, "poly_sym_libs") ==> { poly_sym_libs = fmir_module["poly_sym_libs"] } _ ==> {} }
+            mut as map: poly_file_libs = map{}
+            route { stdMapContainsKey(fmir_module, "poly_file_libs") ==> { poly_file_libs = fmir_module["poly_file_libs"] } _ ==> {} }
+            mut as list of data: poly_shared_libs = []
+            route { stdMapContainsKey(fmir_module, "poly_shared_libs") ==> { poly_shared_libs = fmir_module["poly_shared_libs"] } _ ==> {} }
 
             mut as map: labels = map{}
             mut as int64: lscan = 1
@@ -815,7 +1007,78 @@ agent (CompilerLib) impl InterpBackendContract {
                               mut as string: res = "" + inst["res"]
 
                               route {
-                                    opcode == "LABEL" ==> {}
+                                    opcode == "LABEL" or opcode == "UNSAFE_BEGIN" or opcode == "UNSAFE_END" or opcode == "NOP" ==> {}
+                                    opcode == "INLINE_ASM" ==> {
+                                          mut as map: res_asm_err = map{}
+                                          res_asm_err["target"] = "in"
+                                          res_asm_err["success"] = false
+                                          res_asm_err["output"] = interpJoinRange(stdout_parts, 1, stdCollectionLength(stdout_parts))
+                                          res_asm_err["error"] = "[SEM018 - INLINE_ASM_UNSUPPORTED_TARGET]: inline \"asm\" requer compilacao nativa (--target llvm); nao pode ser executado diretamente no interpretador AST ('--target in')."
+                                          emit(nice, res_asm_err, "ok")
+                                    }
+                                    opcode == "CALL_INLINE_POLY" ==> {
+                                          mut as map: psite = map{}
+                                          route { stdMapContainsKey(poly_inline, a1) ==> { psite = poly_inline[a1] } _ ==> {} }
+                                          mut as string: dll_path = ""
+                                          route { stdMapContainsKey(poly_sym_libs, a1) ==> { dll_path = "" + poly_sym_libs[a1] } _ ==> {} }
+                                          mut as string: psym = ""
+                                          mut as string: pret = "int64"
+                                          mut as string: pspec_csv = ""
+                                          route { stdMapContainsKey(psite, "sym") ==> { psym = "" + psite["sym"] } _ ==> {} }
+                                          route { stdMapContainsKey(psite, "ret_type") ==> { pret = "" + psite["ret_type"] } _ ==> {} }
+                                          route { stdMapContainsKey(psite, "params_spec") ==> { pspec_csv = "" + psite["params_spec"] } _ ==> {} }
+                                          mut as list of string: raw_p = interpSplitCsvSimple(a2)
+                                          mut as list of string: pt_list = []
+                                          mut as int64: nrp = stdCollectionLength(interpSplitCsvSimple(pspec_csv))
+                                          mut as list of string: spec_items = interpSplitCsvSimple(pspec_csv)
+                                          mut as string: pt_csv = ""
+                                          mut as int64: si_k = 1
+                                          infinite {
+                                                route {
+                                                      si_k > nrp ==> { break }
+                                                      _ ==> {
+                                                            mut as string: sp_item = spec_items[si_k]
+                                                            mut as int64: sp_len = stdCollectionLength(sp_item)
+                                                            mut as int64: cpos_k = 0
+                                                            mut as int64: ck_j = 1
+                                                            infinite {
+                                                                  route {
+                                                                        ck_j > sp_len ==> { break }
+                                                                        sp_item[ck_j] == ":" ==> { cpos_k = ck_j; break }
+                                                                        _ ==> { ck_j = ck_j + 1 }
+                                                                  }
+                                                            }
+                                                            mut as string: pt_one = "int64"
+                                                            route { cpos_k > 0 and cpos_k < sp_len ==> { pt_one = sp_item[(cpos_k + 1)..sp_len] } _ ==> {} }
+                                                            route { pt_csv == "" ==> { pt_csv = pt_one } _ ==> { pt_csv = pt_csv + "," + pt_one } }
+                                                            si_k = si_k + 1
+                                                      }
+                                                }
+                                          }
+                                          mut as list of string: t_args = interpEvalTaggedCallArgs(raw_p, pt_csv, regs, env, global_env, reg_types, env_types, global_env_types)
+                                          mut as string: ffi_raw = stdLowExternInvokeTagged(dll_path, psym, pret, t_args)
+                                          mut as map: ffi_dec = interpUnpackTaggedFfiRes(ffi_raw, pret)
+                                          route {
+                                                ffi_dec["ok"] != true ==> {
+                                                      mut as map: res_poly_err = map{}
+                                                      res_poly_err["target"] = "in"
+                                                      res_poly_err["success"] = false
+                                                      res_poly_err["output"] = interpJoinRange(stdout_parts, 1, stdCollectionLength(stdout_parts))
+                                                      res_poly_err["error"] = "[POLY002 - POLYGLOT_RUNTIME_FFI_ERROR]: Falha ao invocar inline '" + a1 + "': " + ("" + ffi_dec["err"])
+                                                      emit(nice, res_poly_err, "ok")
+                                                }
+                                                _ ==> {
+                                                      route {
+                                                            res != "" ==> {
+                                                                  mut as string: drt = "" + ffi_dec["rtype"]
+                                                                  mut as bool: _cp_pd = interpCopyTypedEntry(regs, res, ffi_dec, "val", drt)
+                                                                  reg_types[res] = drt
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                }
+                                          }
+                                    }
                                     opcode == "JUMP" ==> {
                                           route {
                                                 stdMapContainsKey(labels, a1) ==> {
@@ -1289,7 +1552,7 @@ agent (CompilerLib) impl InterpBackendContract {
                                                                   regs[res] = regs[a1]
                                                                   reg_types[res] = "map"
                                                             }
-                                                            a2 == "int" or a2 == "int64" or a2 == "uint8" or a2 == "int32" or a2 == "int16" or a2 == "int8" or a2 == "uint64" or a2 == "uint32" or a2 == "uint16" ==> {
+                                                            a2 == "int" or a2 == "int64" or a2 == "uint8" or a2 == "int32" or a2 == "int16" or a2 == "int8" or a2 == "uint64" or a2 == "uint32" or a2 == "uint16" or a2 == "rawptr" or a2 == "int128" or a2 == "uint128" ==> {
                                                                   route {
                                                                         stdMapContainsKey(reg_types, a1) and reg_types[a1] == "string" ==> {
                                                                               regs[res] = interpParseInt("" + regs[a1])
@@ -1463,28 +1726,14 @@ agent (CompilerLib) impl InterpBackendContract {
                                           route { a2 != "" ==> { env_decl_types[res] = a2 } _ ==> {} }
                                     }
                                     opcode == "LOAD" ==> {
+                                          mut as bool: load_found = false
+                                          mut as string: load_key = a1
+                                          mut as map: load_src = env
+                                          mut as map: load_src_types = env_types
+                                          mut as map: load_src_outcomes = env_outcomes
                                           route {
                                                 stdMapContainsKey(env, a1) ==> {
-                                                      mut as string: load_t = "int"
-                                                      route {
-                                                            stdMapContainsKey(env_types, a1) ==> { load_t = env_types[a1] }
-                                                            _ ==> {}
-                                                      }
-                                                      route {
-                                                            load_t == "string" or load_t == "char" ==> {
-                                                                  mut as string: s_load_val = env[a1] as string
-                                                                  regs[res] = s_load_val
-                                                                  reg_types[res] = "string"
-                                                            }
-                                                            _ ==> {
-                                                                  regs[res] = env[a1]
-                                                                  reg_types[res] = load_t
-                                                            }
-                                                      }
-                                                      route {
-                                                            stdMapContainsKey(env_outcomes, a1) ==> { reg_outcomes[res] = env_outcomes[a1] }
-                                                            _ ==> {}
-                                                      }
+                                                      load_found = true
                                                 }
                                                 _ ==> {
                                                       mut as string: bare_a1 = a1
@@ -1507,52 +1756,43 @@ agent (CompilerLib) impl InterpBackendContract {
                                                       }
                                                       route {
                                                             stdMapContainsKey(global_env, a1) ==> {
-                                                                  mut as string: gload_t = "int"
-                                                                  route {
-                                                                        stdMapContainsKey(global_env_types, a1) ==> { gload_t = global_env_types[a1] }
-                                                                        _ ==> {}
-                                                                  }
-                                                                  route {
-                                                                        gload_t == "string" ==> {
-                                                                              regs[res] = "" + global_env[a1]
-                                                                              reg_types[res] = "string"
-                                                                        }
-                                                                        _ ==> {
-                                                                              regs[res] = global_env[a1]
-                                                                              reg_types[res] = gload_t
-                                                                        }
-                                                                  }
-                                                                  route {
-                                                                        stdMapContainsKey(global_env_outcomes, a1) ==> { reg_outcomes[res] = global_env_outcomes[a1] }
-                                                                        _ ==> {}
-                                                                  }
+                                                                  load_found = true
+                                                                  load_key = a1
+                                                                  load_src = global_env
+                                                                  load_src_types = global_env_types
+                                                                  load_src_outcomes = global_env_outcomes
                                                             }
                                                             bare_a1 != a1 and stdMapContainsKey(global_env, bare_a1) ==> {
-                                                                  mut as string: bgload_t = "int"
-                                                                  route {
-                                                                        stdMapContainsKey(global_env_types, bare_a1) ==> { bgload_t = global_env_types[bare_a1] }
-                                                                        _ ==> {}
-                                                                  }
-                                                                  route {
-                                                                        bgload_t == "string" ==> {
-                                                                              regs[res] = "" + global_env[bare_a1]
-                                                                              reg_types[res] = "string"
-                                                                        }
-                                                                        _ ==> {
-                                                                              regs[res] = global_env[bare_a1]
-                                                                              reg_types[res] = bgload_t
-                                                                        }
-                                                                  }
-                                                                  route {
-                                                                        stdMapContainsKey(global_env_outcomes, bare_a1) ==> { reg_outcomes[res] = global_env_outcomes[bare_a1] }
-                                                                        _ ==> {}
-                                                                  }
+                                                                  load_found = true
+                                                                  load_key = bare_a1
+                                                                  load_src = global_env
+                                                                  load_src_types = global_env_types
+                                                                  load_src_outcomes = global_env_outcomes
                                                             }
-                                                            _ ==> {
-                                                                  regs[res] = 0
-                                                                  reg_types[res] = "int"
-                                                            }
+                                                            _ ==> {}
                                                       }
+                                                }
+                                          }
+                                          route {
+                                                load_found ==> {
+                                                      mut as string: load_t = "int"
+                                                      route {
+                                                            stdMapContainsKey(load_src_types, load_key) ==> { load_t = load_src_types[load_key] }
+                                                            _ ==> {}
+                                                      }
+                                                      mut as bool: _cp_load = interpCopyTypedEntry(regs, res, load_src, load_key, load_t)
+                                                      route {
+                                                            load_t == "char" ==> { reg_types[res] = "string" }
+                                                            _ ==> { reg_types[res] = load_t }
+                                                      }
+                                                      route {
+                                                            stdMapContainsKey(load_src_outcomes, load_key) ==> { reg_outcomes[res] = load_src_outcomes[load_key] }
+                                                            _ ==> {}
+                                                      }
+                                                }
+                                                _ ==> {
+                                                      regs[res] = 0
+                                                      reg_types[res] = "int"
                                                 }
                                           }
                                           reg_origins[res] = "AST_IDENTIFIER ('" + a1 + "')"
@@ -1566,6 +1806,8 @@ agent (CompilerLib) impl InterpBackendContract {
                                                             stdMapContainsKey(reg_types, a1) ==> { store_t = reg_types[a1] }
                                                             _ ==> {}
                                                       }
+                                                      mut as int64: cur_cs_depth = cs_top
+                                                      mut as bool: sync_global = (cur_cs_depth == 0)
                                                       route {
                                                             store_t == "outcome" ==> {
                                                                   mut as map: om = regs[a1]
@@ -1573,62 +1815,56 @@ agent (CompilerLib) impl InterpBackendContract {
                                                                         stdMapContainsKey(om, "_val_type") ==> { store_t = "" + om["_val_type"] }
                                                                         _ ==> { store_t = "data" }
                                                                   }
-                                                                  env[res] = om["val"]
+                                                                  mut as bool: _cp_st_o = interpCopyTypedEntry(env, res, om, "val", store_t)
                                                                   env_types[res] = store_t
-                                                            }
-                                                            store_t == "string" or store_t == "char" ==> {
-                                                                  mut as string: s_store_val = regs[a1] as string
-                                                                  env[res] = s_store_val
-                                                                  env_types[res] = "string"
-                                                            }
-                                                            store_t == "float" ==> {
-                                                                  mut as float64: f_store_val = regs[a1] as float64
-                                                                  env[res] = f_store_val
-                                                                  env_types[res] = "float"
-                                                            }
-                                                            store_t == "bool" ==> {
-                                                                  mut as bool: b_store_val = regs[a1] == true
-                                                                  env[res] = b_store_val
-                                                                  env_types[res] = "bool"
-                                                            }
-                                                            store_t == "list" or store_t == "set" or store_t == "list_of_list" or store_t == "list_of_list_of_list" ==> {
-                                                                  mut as list of data: l_store_val = regs[a1]
-                                                                  env[res] = l_store_val
-                                                                  env_types[res] = store_t
-                                                            }
-                                                            store_t == "map" or store_t == "struct" or store_t == "complex" ==> {
-                                                                  mut as map: m_store_val = regs[a1]
-                                                                  env[res] = m_store_val
-                                                                  env_types[res] = store_t
+                                                                  route {
+                                                                        sync_global ==> {
+                                                                              mut as bool: _cp_gl_o = interpCopyTypedEntry(global_env, res, om, "val", store_t)
+                                                                              global_env_types[res] = store_t
+                                                                        }
+                                                                        _ ==> {}
+                                                                  }
                                                             }
                                                             _ ==> {
-                                                                  env[res] = regs[a1]
-                                                                  env_types[res] = store_t
+                                                                  mut as bool: _cp_st = interpCopyTypedEntry(env, res, regs, a1, store_t)
+                                                                  mut as string: norm_store_t = store_t
+                                                                  route {
+                                                                        norm_store_t == "char" ==> { norm_store_t = "string" }
+                                                                        _ ==> {}
+                                                                  }
+                                                                  env_types[res] = norm_store_t
+                                                                  route {
+                                                                        sync_global ==> {
+                                                                              mut as bool: _cp_gl = interpCopyTypedEntry(global_env, res, regs, a1, store_t)
+                                                                              global_env_types[res] = norm_store_t
+                                                                        }
+                                                                        _ ==> {}
+                                                                  }
                                                             }
                                                       }
                                                       route {
                                                             stdMapContainsKey(reg_outcomes, a1) ==> { env_outcomes[res] = reg_outcomes[a1] }
                                                             _ ==> {}
                                                       }
-                                                }
-                                                _ ==> {
-                                                      env[res] = a1
-                                                      env_types[res] = "string"
-                                                }
-                                          }
-                                          mut as int64: cur_cs_depth = cs_top
-                                          route {
-                                                cur_cs_depth == 0 ==> {
-                                                      global_env[res] = env[res]
-                                                      global_env_types[res] = env_types[res]
                                                       route {
-                                                            stdMapContainsKey(env_outcomes, res) ==> {
+                                                            sync_global and stdMapContainsKey(env_outcomes, res) ==> {
                                                                   global_env_outcomes[res] = env_outcomes[res]
                                                             }
                                                             _ ==> {}
                                                       }
                                                 }
-                                                _ ==> {}
+                                                _ ==> {
+                                                      env[res] = a1
+                                                      env_types[res] = "string"
+                                                      mut as int64: cur_cs_depth2 = cs_top
+                                                      route {
+                                                            cur_cs_depth2 == 0 ==> {
+                                                                  global_env[res] = a1
+                                                                  global_env_types[res] = "string"
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                }
                                           }
                                     }
                                     opcode == "LIST_INIT" ==> {
@@ -3196,327 +3432,271 @@ agent (CompilerLib) impl InterpBackendContract {
                                                 _ ==> {}
                                           }
                                           route {
+                                                fn_target == "lowSizeOfStruct" or fn_target == "lowAlignOfStruct" or a1 == "LowLevelStdLib::lowSizeOfStruct" or a1 == "LowLevelStdLib::lowAlignOfStruct" ==> {
+                                                      mut as string: st_nm = ""
+                                                      route { stdCollectionLength(call_args) >= 1 ==> { st_nm = "" + call_args[1] } _ ==> {} }
+                                                      mut as int64: val_out = 0
+                                                      route {
+                                                            stdMapContainsKey(repr_structs, st_nm) ==> {
+                                                                  mut as map: stm = repr_structs[st_nm]
+                                                                  route {
+                                                                        fn_target == "lowSizeOfStruct" or a1 == "LowLevelStdLib::lowSizeOfStruct" ==> { val_out = stm["size"] as int64 }
+                                                                        _ ==> { val_out = stm["align"] as int64 }
+                                                                  }
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                      regs[res] = val_out
+                                                      reg_types[res] = "int"
+                                                }
+                                                fn_target == "lowOffsetOf" or a1 == "LowLevelStdLib::lowOffsetOf" ==> {
+                                                      mut as string: st_nm2 = ""
+                                                      mut as string: fl_nm2 = ""
+                                                      route { stdCollectionLength(call_args) >= 1 ==> { st_nm2 = "" + call_args[1] } _ ==> {} }
+                                                      route { stdCollectionLength(call_args) >= 2 ==> { fl_nm2 = "" + call_args[2] } _ ==> {} }
+                                                      mut as int64: off_out = 0
+                                                      route {
+                                                            stdMapContainsKey(repr_structs, st_nm2) ==> {
+                                                                  mut as map: stm2 = repr_structs[st_nm2]
+                                                                  mut as list of data: fls = stm2["fields"]
+                                                                  mut as int64: nflds = stdCollectionLength(fls)
+                                                                  mut as int64: fli = 1
+                                                                  infinite {
+                                                                        route {
+                                                                              fli > nflds ==> { break }
+                                                                              _ ==> {
+                                                                                    mut as map: flm = fls[fli]
+                                                                                    route { ("" + flm["name"]) == fl_nm2 ==> { off_out = flm["offset"] as int64; break } _ ==> {} }
+                                                                                    fli = fli + 1
+                                                                              }
+                                                                        }
+                                                                  }
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                      regs[res] = off_out
+                                                      reg_types[res] = "int"
+                                                }
+                                                stdMapContainsKey(ext_funcs, a1) or stdMapContainsKey(ext_funcs, fn_target) ==> {
+                                                      mut as string: ek_key = a1
+                                                      route { not stdMapContainsKey(ext_funcs, ek_key) ==> { ek_key = fn_target } _ ==> {} }
+                                                      mut as map: ed_m = ext_funcs[ek_key]
+                                                      mut as string: elib = "" + ed_m["src_path"]
+                                                      mut as string: eskind = "" + ed_m["src_kind"]
+                                                      route {
+                                                            eskind == "file" and stdMapContainsKey(poly_file_libs, elib) ==> {
+                                                                  elib = "" + poly_file_libs[elib]
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                      mut as string: ecsym = "" + ed_m["csym"]
+                                                      route {
+                                                            elib == "" and stdCollectionLength(poly_shared_libs) > 0 ==> {
+                                                                  mut as int64: psl_i = 1
+                                                                  mut as int64: n_psl = stdCollectionLength(poly_shared_libs)
+                                                                  infinite {
+                                                                        route {
+                                                                              psl_i > n_psl ==> { break }
+                                                                              _ ==> {
+                                                                                    mut as string: cand_dll = "" + poly_shared_libs[psl_i]
+                                                                                    route {
+                                                                                          stdLowExternResolve(cand_dll, ecsym) != 0 ==> {
+                                                                                                elib = cand_dll
+                                                                                                break
+                                                                                          }
+                                                                                          _ ==> {}
+                                                                                    }
+                                                                                    psl_i = psl_i + 1
+                                                                              }
+                                                                        }
+                                                                  }
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                      mut as string: eret = "" + ed_m["ret_type"]
+                                                      mut as string: ept = "" + ed_m["param_types_csv"]
+                                                      mut as list of string: et_args = interpEvalTaggedCallArgs(arg_pieces, ept, regs, env, global_env, reg_types, env_types, global_env_types)
+                                                      mut as string: eraw = stdLowExternInvokeTagged(elib, ecsym, eret, et_args)
+                                                      mut as map: edec = interpUnpackTaggedFfiRes(eraw, eret)
+                                                      route {
+                                                            edec["ok"] != true ==> {
+                                                                  mut as map: res_ext_err = map{}
+                                                                  res_ext_err["target"] = "in"
+                                                                  res_ext_err["success"] = false
+                                                                  res_ext_err["output"] = interpJoinRange(stdout_parts, 1, stdCollectionLength(stdout_parts))
+                                                                  res_ext_err["error"] = "[FFI_RUNTIME_ERROR]: Falha ao invocar extern '" + ecsym + "': " + ("" + edec["err"])
+                                                                  emit(nice, res_ext_err, "ok")
+                                                            }
+                                                            _ ==> {
+                                                                  route {
+                                                                        res != "" ==> {
+                                                                              mut as string: edrt = "" + edec["rtype"]
+                                                                              mut as bool: _cp_ed = interpCopyTypedEntry(regs, res, edec, "val", edrt)
+                                                                              reg_types[res] = edrt
+                                                                        }
+                                                                        _ ==> {}
+                                                                  }
+                                                            }
+                                                      }
+                                                }
                                                 fn_target == "stdGfxWindowCreate" ==> {
-                                                      gfx_win_closed = false
-                                                      regs[res] = 1
+                                                      regs[res] = stdGfxWindowCreate(call_args[1] as int64, call_args[2] as int64, "" + call_args[3])
                                                       reg_types[res] = "int"
                                                 }
                                                 fn_target == "stdGfxWindowClose" ==> {
-                                                      gfx_win_closed = true
-                                                      regs[res] = true
+                                                      regs[res] = stdGfxWindowClose(call_args[1] as int64)
                                                       reg_types[res] = "bool"
                                                 }
-                                                fn_target == "stdGfxWindowFlush" or fn_target == "stdGfxWindowWait" or fn_target == "stdGfxClear" or fn_target == "stdGfxFillRect" or fn_target == "stdGfxDrawRect" or fn_target == "stdGfxDrawLine" or fn_target == "stdGfxDrawCircle" or fn_target == "stdGfxFillCircle" or fn_target == "stdGfxDrawText" ==> {
-                                                      regs[res] = true
+                                                fn_target == "stdGfxWindowFlush" ==> {
+                                                      regs[res] = stdGfxWindowFlush(call_args[1] as int64)
+                                                      reg_types[res] = "bool"
+                                                }
+                                                fn_target == "stdGfxWindowWait" ==> {
+                                                      regs[res] = stdGfxWindowWait(call_args[1] as int64, call_args[2] as int64)
+                                                      reg_types[res] = "bool"
+                                                }
+                                                fn_target == "stdGfxClear" ==> {
+                                                      regs[res] = stdGfxClear(call_args[1] as int64, call_args[2] as int64, call_args[3] as int64, call_args[4] as int64)
+                                                      reg_types[res] = "bool"
+                                                }
+                                                fn_target == "stdGfxFillRect" ==> {
+                                                      regs[res] = stdGfxFillRect(call_args[1] as int64, call_args[2] as int64, call_args[3] as int64, call_args[4] as int64, call_args[5] as int64, call_args[6] as int64, call_args[7] as int64, call_args[8] as int64)
+                                                      reg_types[res] = "bool"
+                                                }
+                                                fn_target == "stdGfxDrawRect" ==> {
+                                                      regs[res] = stdGfxDrawRect(call_args[1] as int64, call_args[2] as int64, call_args[3] as int64, call_args[4] as int64, call_args[5] as int64, call_args[6] as int64, call_args[7] as int64, call_args[8] as int64)
+                                                      reg_types[res] = "bool"
+                                                }
+                                                fn_target == "stdGfxDrawLine" ==> {
+                                                      regs[res] = stdGfxDrawLine(call_args[1] as int64, call_args[2] as int64, call_args[3] as int64, call_args[4] as int64, call_args[5] as int64, call_args[6] as int64, call_args[7] as int64, call_args[8] as int64)
+                                                      reg_types[res] = "bool"
+                                                }
+                                                fn_target == "stdGfxDrawCircle" ==> {
+                                                      regs[res] = stdGfxDrawCircle(call_args[1] as int64, call_args[2] as int64, call_args[3] as int64, call_args[4] as int64, call_args[5] as int64, call_args[6] as int64, call_args[7] as int64)
+                                                      reg_types[res] = "bool"
+                                                }
+                                                fn_target == "stdGfxFillCircle" ==> {
+                                                      regs[res] = stdGfxFillCircle(call_args[1] as int64, call_args[2] as int64, call_args[3] as int64, call_args[4] as int64, call_args[5] as int64, call_args[6] as int64, call_args[7] as int64)
+                                                      reg_types[res] = "bool"
+                                                }
+                                                fn_target == "stdGfxDrawText" ==> {
+                                                      regs[res] = stdGfxDrawText(call_args[1] as int64, call_args[2] as int64, call_args[3] as int64, "" + call_args[4], call_args[5] as int64, call_args[6] as int64, call_args[7] as int64)
                                                       reg_types[res] = "bool"
                                                 }
                                                 fn_target == "stdGfxWindowClosed" ==> {
-                                                      regs[res] = gfx_win_closed
+                                                      regs[res] = stdGfxWindowClosed(call_args[1] as int64)
                                                       reg_types[res] = "bool"
                                                 }
                                                 fn_target == "stdGfxWindowWidth" ==> {
-                                                      regs[res] = 800
+                                                      regs[res] = stdGfxWindowWidth(call_args[1] as int64)
                                                       reg_types[res] = "int"
                                                 }
                                                 fn_target == "stdGfxWindowHeight" ==> {
-                                                      regs[res] = 600
+                                                      regs[res] = stdGfxWindowHeight(call_args[1] as int64)
                                                       reg_types[res] = "int"
                                                 }
-                                                fn_target == "stdGfxEventPoll" or fn_target == "stdGfxEventX" or fn_target == "stdGfxEventY" or fn_target == "stdGfxEventKey" ==> {
-                                                      regs[res] = 0
+                                                fn_target == "stdGfxEventPoll" ==> {
+                                                      regs[res] = stdGfxEventPoll(call_args[1] as int64)
                                                       reg_types[res] = "int"
                                                 }
-                                                fn_target == "stdDslCreateLexer" or fn_target == "stdDslCreateParser" or fn_target == "stdDslGetAsmEngine" or fn_target == "stdDslCompile" ==> {
-                                                      regs[res] = 1
+                                                fn_target == "stdGfxEventX" ==> {
+                                                      regs[res] = stdGfxEventX()
+                                                      reg_types[res] = "int"
+                                                }
+                                                fn_target == "stdGfxEventY" ==> {
+                                                      regs[res] = stdGfxEventY()
+                                                      reg_types[res] = "int"
+                                                }
+                                                fn_target == "stdGfxEventKey" ==> {
+                                                      regs[res] = stdGfxEventKey()
+                                                      reg_types[res] = "int"
+                                                }
+                                                fn_target == "stdGfxExportHtml" ==> {
+                                                      regs[res] = stdGfxExportHtml(call_args[1] as int64, "" + call_args[2])
+                                                      reg_types[res] = "bool"
+                                                }
+                                                fn_target == "stdDslCreateLexer" ==> {
+                                                      regs[res] = stdDslCreateLexer(call_args[1])
                                                       reg_types[res] = "int"
                                                 }
                                                 fn_target == "stdDslGetLexerTokens" ==> {
-                                                      regs[res] = ["NUM"]
+                                                      regs[res] = stdDslGetLexerTokens(call_args[1] as int64)
                                                       reg_types[res] = "list"
                                                 }
                                                 fn_target == "stdDslTokenize" ==> {
-                                                      mut as string: p2_tok = ""
-                                                      route {
-                                                            stdCollectionLength(arg_pieces) >= 2 ==> {
-                                                                  mut as string: piece2 = arg_pieces[2]
-                                                                  route {
-                                                                        stdMapContainsKey(regs, piece2) ==> { p2_tok = "" + regs[piece2] }
-                                                                        stdMapContainsKey(env, piece2) ==> { p2_tok = "" + env[piece2] }
-                                                                        stdMapContainsKey(global_env, piece2) ==> { p2_tok = "" + global_env[piece2] }
-                                                                        _ ==> { p2_tok = piece2 }
-                                                                  }
-                                                            }
-                                                            _ ==> {}
-                                                      }
-                                                      mut as list of data: r_toks = []
-                                                      route {
-                                                            interpStrContains(p2_tok, "total") ==> {
-                                                                  mut as map: t1 = map{}
-                                                                  t1["indice"] = 1
-                                                                  t1["tipo"] = "ID"
-                                                                  t1["valor"] = "total"
-                                                                  t1["linha"] = 1
-                                                                  t1["coluna"] = 1
-                                                                  mut as map: t2 = map{}
-                                                                  t2["indice"] = 2
-                                                                  t2["tipo"] = "SOMA"
-                                                                  t2["valor"] = "+"
-                                                                  t2["linha"] = 1
-                                                                  t2["coluna"] = 7
-                                                                  mut as map: t3 = map{}
-                                                                  t3["indice"] = 3
-                                                                  t3["tipo"] = "NUM"
-                                                                  t3["valor"] = "250"
-                                                                  t3["linha"] = 1
-                                                                  t3["coluna"] = 9
-                                                                  r_toks = [t1, t2, t3]
-                                                            }
-                                                            interpStrContains(p2_tok, "FRENTE") ==> {
-                                                                  mut as map: tf = map{}
-                                                                  tf["indice"] = 1
-                                                                  tf["tipo"] = "CMD_FRENTE"
-                                                                  tf["valor"] = "FRENTE"
-                                                                  tf["linha"] = 1
-                                                                  tf["coluna"] = 1
-                                                                  r_toks = [tf]
-                                                            }
-                                                            interpStrContains(p2_tok, "mov") ==> {
-                                                                  mut as map: tm = map{}
-                                                                  tm["indice"] = 1
-                                                                  tm["tipo"] = "MNEMONIC"
-                                                                  tm["valor"] = "mov"
-                                                                  tm["linha"] = 1
-                                                                  tm["coluna"] = 1
-                                                                  r_toks = [tm]
-                                                            }
-                                                            _ ==> {
-                                                                  mut as map: tc = map{}
-                                                                  tc["indice"] = 1
-                                                                  tc["tipo"] = "NUM"
-                                                                  tc["valor"] = "10"
-                                                                  tc["linha"] = 1
-                                                                  tc["coluna"] = 1
-                                                                  r_toks = [tc]
-                                                            }
-                                                      }
-                                                      regs[res] = r_toks
+                                                      regs[res] = stdDslTokenize(call_args[1] as int64, "" + call_args[2])
                                                       reg_types[res] = "list"
                                                 }
+                                                fn_target == "stdDslCreateParser" ==> {
+                                                      regs[res] = stdDslCreateParser(call_args[1] as int64, call_args[2])
+                                                      reg_types[res] = "int"
+                                                }
                                                 fn_target == "stdDslIsValidSyntax" ==> {
-                                                      mut as string: p2_syn = ""
-                                                      route {
-                                                            stdCollectionLength(arg_pieces) >= 2 ==> {
-                                                                  mut as string: piece2 = arg_pieces[2]
-                                                                  route {
-                                                                        stdMapContainsKey(regs, piece2) ==> { p2_syn = "" + regs[piece2] }
-                                                                        stdMapContainsKey(env, piece2) ==> { p2_syn = "" + env[piece2] }
-                                                                        stdMapContainsKey(global_env, piece2) ==> { p2_syn = "" + global_env[piece2] }
-                                                                        _ ==> { p2_syn = piece2 }
-                                                                  }
-                                                            }
-                                                            _ ==> {}
-                                                      }
-                                                      mut as bool: syn_ok = true
-                                                      route {
-                                                            interpStrContains(p2_syn, "+ +") ==> { syn_ok = false }
-                                                            _ ==> {}
-                                                      }
-                                                      regs[res] = syn_ok
+                                                      regs[res] = stdDslIsValidSyntax(call_args[1] as int64, "" + call_args[2])
                                                       reg_types[res] = "bool"
                                                 }
                                                 fn_target == "stdDslGetErrors" ==> {
-                                                      mut as string: p2_err = ""
-                                                      route {
-                                                            stdCollectionLength(arg_pieces) >= 2 ==> {
-                                                                  mut as string: piece2 = arg_pieces[2]
-                                                                  route {
-                                                                        stdMapContainsKey(regs, piece2) ==> { p2_err = "" + regs[piece2] }
-                                                                        stdMapContainsKey(env, piece2) ==> { p2_err = "" + env[piece2] }
-                                                                        stdMapContainsKey(global_env, piece2) ==> { p2_err = "" + global_env[piece2] }
-                                                                        _ ==> { p2_err = piece2 }
-                                                                  }
-                                                            }
-                                                            _ ==> {}
-                                                      }
-                                                      mut as map: err_map = map{}
-                                                      route {
-                                                            interpStrContains(p2_err, "@") ==> {
-                                                                  err_map["linha"] = 1
-                                                                  err_map["coluna"] = 8
-                                                                  err_map["mensagem"] = "Token inesperado '@'"
-                                                            }
-                                                            _ ==> {
-                                                                  err_map["linha"] = 1
-                                                                  err_map["coluna"] = 6
-                                                                  err_map["mensagem"] = "Operadores consecutivos invalidos '+' e '+'"
-                                                            }
-                                                      }
-                                                      regs[res] = [err_map]
+                                                      regs[res] = stdDslGetErrors(call_args[1] as int64, "" + call_args[2])
                                                       reg_types[res] = "list"
                                                 }
                                                 fn_target == "stdDslFormatErrors" ==> {
-                                                      mut as string: p2_fmt = ""
-                                                      route {
-                                                            stdCollectionLength(arg_pieces) >= 2 ==> {
-                                                                  mut as string: piece2 = arg_pieces[2]
-                                                                  route {
-                                                                        stdMapContainsKey(regs, piece2) ==> { p2_fmt = "" + regs[piece2] }
-                                                                        stdMapContainsKey(env, piece2) ==> { p2_fmt = "" + env[piece2] }
-                                                                        stdMapContainsKey(global_env, piece2) ==> { p2_fmt = "" + global_env[piece2] }
-                                                                        _ ==> { p2_fmt = piece2 }
-                                                                  }
-                                                            }
-                                                            _ ==> {}
-                                                      }
-                                                      route {
-                                                            interpStrContains(p2_fmt, "@") ==> {
-                                                                  regs[res] = "Linha 1, Coluna 8: Token inesperado '@'\n   1 | FRENTE @; GIRAR\n     |        ^"
-                                                            }
-                                                            _ ==> {
-                                                                  regs[res] = "Linha 1, Coluna 6: Operadores consecutivos invalidos '+' e '+'\n   1 | 10 + + 20\n     |      ^"
-                                                            }
-                                                      }
+                                                      regs[res] = stdDslFormatErrors(call_args[1], "" + call_args[2])
                                                       reg_types[res] = "string"
                                                 }
                                                 fn_target == "stdDslGenerateAst" ==> {
-                                                      mut as map: ast_gen = map{}
-                                                      ast_gen["tipo"] = "Program"
-                                                      ast_gen["filhos"] = []
-                                                      regs[res] = ast_gen
+                                                      regs[res] = stdDslGenerateAst(call_args[1] as int64, "" + call_args[2])
                                                       reg_types[res] = "map"
                                                 }
                                                 fn_target == "stdDslDumpAst" ==> {
-                                                      regs[res] = "Program(BinaryOp(+, Literal(10), Literal(20)))"
+                                                      regs[res] = stdDslDumpAst(call_args[1])
                                                       reg_types[res] = "string"
                                                 }
                                                 fn_target == "stdDslFindAstNodes" ==> {
-                                                      mut as map: fn_node = map{}
-                                                      fn_node["tipo"] = "NUM"
-                                                      fn_node["valor"] = "2"
-                                                      regs[res] = [fn_node]
+                                                      regs[res] = stdDslFindAstNodes(call_args[1], "" + call_args[2])
                                                       reg_types[res] = "list"
                                                 }
                                                 fn_target == "stdDslTransformAst" ==> {
-                                                      mut as map: ast_opt = map{}
-                                                      ast_opt["tipo"] = "Program"
-                                                      mut as map: n_dobrado = map{}
-                                                      n_dobrado["tipo"] = "NUM"
-                                                      n_dobrado["valor"] = "5"
-                                                      ast_opt["filhos"] = [n_dobrado]
-                                                      regs[res] = ast_opt
+                                                      regs[res] = stdDslTransformAst(call_args[1], call_args[2])
                                                       reg_types[res] = "map"
                                                 }
-                                                fn_target == "stdDslExecuteInline" or fn_target == "dslExecuteInline" or fn_target == "executeAsmInline" or fn_target == "AsmExecutor::executeAsmInline" or fn_target == "executeCalcInline" or fn_target == "CalcExecutor::executeCalcInline" or fn_target == "executeRuleInline" or fn_target == "RuleExecutor::executeRuleInline" ==> {
-                                                      mut as string: dcode = ""
-                                                      route {
-                                                            stdCollectionLength(arg_pieces) >= 2 ==> {
-                                                                  mut as string: piece2 = arg_pieces[2]
-                                                                  route {
-                                                                        stdMapContainsKey(regs, piece2) ==> { dcode = "" + regs[piece2] }
-                                                                        stdMapContainsKey(env, piece2) ==> { dcode = "" + env[piece2] }
-                                                                        stdMapContainsKey(global_env, piece2) ==> { dcode = "" + global_env[piece2] }
-                                                                        _ ==> { dcode = piece2 }
-                                                                  }
-                                                            }
-                                                            _ ==> {}
-                                                      }
-                                                      mut as map: ctx_m = map{}
-                                                      route {
-                                                            stdCollectionLength(arg_pieces) >= 3 ==> {
-                                                                  mut as string: piece3 = arg_pieces[3]
-                                                                  route {
-                                                                        stdMapContainsKey(regs, piece3) ==> { ctx_m = regs[piece3] }
-                                                                        stdMapContainsKey(env, piece3) ==> { ctx_m = env[piece3] }
-                                                                        _ ==> {}
-                                                                  }
-                                                            }
-                                                            _ ==> {}
-                                                      }
-                                                      mut as map: m_exec = map{}
-                                                      route {
-                                                            interpStrContains(dcode, "imul") ==> {
-                                                                  mut as int64: v1_imul = 1
-                                                                  mut as int64: v2_imul = 1
-                                                                  route {
-                                                                        stdMapContainsKey(ctx_m, "1") ==> {
-                                                                              v1_imul = ctx_m["1"] as int64
-                                                                        }
-                                                                        _ ==> {}
-                                                                  }
-                                                                  route {
-                                                                        stdMapContainsKey(ctx_m, "2") ==> {
-                                                                              v2_imul = ctx_m["2"] as int64
-                                                                        }
-                                                                        _ ==> {}
-                                                                  }
-                                                                  m_exec["3"] = v1_imul * v2_imul
-                                                            }
-                                                            interpStrContains(dcode, "50 + 50") ==> {
-                                                                  m_exec["resultado"] = 100
-                                                            }
-                                                            interpStrContains(dcode, "10 + 20") ==> {
-                                                                  m_exec["resultado"] = 30
-                                                            }
-                                                            interpStrContains(dcode, "saldo") or interpStrContains(dcode, "limite") or interpStrContains(dcode, "aprovar") or interpStrContains(dcode, "liberar") ==> {
-                                                                  m_exec["status"] = "aprovado"
-                                                            }
-                                                            interpStrContains(dcode, "FRENTE") or interpStrContains(dcode, "GIRAR") ==> {
-                                                                  m_exec["x"] = 10
-                                                                  m_exec["y"] = 20
-                                                                  m_exec["direcao"] = "LESTE"
-                                                                  m_exec["passos_totais"] = 30
-                                                                  m_exec["status"] = "ok"
-                                                            }
-                                                            _ ==> {
-                                                                  m_exec["resultado"] = 30
-                                                            }
-                                                      }
-                                                      regs[res] = m_exec
+                                                fn_target == "stdDslCompile" ==> {
+                                                      regs[res] = stdDslCompile(call_args[1], "" + call_args[2])
+                                                      reg_types[res] = "int"
+                                                }
+                                                fn_target == "stdDslExecuteInline" or fn_target == "dslExecuteInline" ==> {
+                                                      regs[res] = stdDslExecuteInline(call_args[1] as int64, "" + call_args[2], call_args[3])
                                                       reg_types[res] = "map"
                                                 }
-                                                fn_target == "stdDslAsmAssemble" or fn_target == "dslAsmAssemble" or fn_target == "AsmAst::assemble" or fn_target == "assemble" ==> {
-                                                      regs[res] = [72, 137, 200]
+                                                fn_target == "stdDslGetAsmEngine" ==> {
+                                                      regs[res] = stdDslGetAsmEngine("" + call_args[1])
+                                                      reg_types[res] = "int"
+                                                }
+                                                fn_target == "stdDslAsmAssemble" or fn_target == "dslAsmAssemble" ==> {
+                                                      regs[res] = stdDslAsmAssemble(call_args[1] as int64, "" + call_args[2])
                                                       reg_types[res] = "list"
                                                 }
                                                 fn_target == "stdDslAsmDisassemble" or fn_target == "dslAsmDisassemble" ==> {
-                                                      regs[res] = "mov rax, rcx\nrdtsc"
+                                                      regs[res] = stdDslAsmDisassemble(call_args[1] as int64, call_args[2])
                                                       reg_types[res] = "string"
                                                 }
                                                 fn_target == "stdDslAsmValidateRegisters" ==> {
-                                                      mut as string: reg_str = ""
-                                                      route {
-                                                            stdCollectionLength(arg_pieces) >= 2 ==> {
-                                                                  mut as string: piece2 = arg_pieces[2]
-                                                                  route {
-                                                                        stdMapContainsKey(regs, piece2) ==> { reg_str = "" + regs[piece2] }
-                                                                        stdMapContainsKey(env, piece2) ==> { reg_str = "" + env[piece2] }
-                                                                        stdMapContainsKey(global_env, piece2) ==> { reg_str = "" + global_env[piece2] }
-                                                                        _ ==> { reg_str = piece2 }
-                                                                  }
-                                                            }
-                                                            _ ==> {}
-                                                      }
-                                                      mut as bool: r_valid = true
-                                                      route {
-                                                            interpStrContains(reg_str, "Invalido") or interpStrContains(reg_str, "invalido") or interpStrContains(reg_str, "rx99") ==> {
-                                                                  r_valid = false
-                                                            }
-                                                            _ ==> {}
-                                                      }
-                                                      regs[res] = r_valid
+                                                      regs[res] = stdDslAsmValidateRegisters(call_args[1] as int64, call_args[2])
                                                       reg_types[res] = "bool"
                                                 }
                                                 fn_target == "stdDslAsmGetRegisterMap" ==> {
-                                                      mut as map: mapa_r = map{}
-                                                      mut as map: r_rax = map{}
-                                                      r_rax["id_humano"] = 1
-                                                      r_rax["bits"] = 64
-                                                      mapa_r["rax"] = r_rax
-                                                      regs[res] = mapa_r
+                                                      regs[res] = stdDslAsmGetRegisterMap(call_args[1] as int64)
                                                       reg_types[res] = "map"
                                                 }
-                                                fn_target == "stdDslSetTimeout" or fn_target == "stdDslSetInstructionLimit" or fn_target == "stdDslSetMemoryLimit" ==> {
-                                                      regs[res] = true
+                                                fn_target == "stdDslSetTimeout" ==> {
+                                                      regs[res] = stdDslSetTimeout(call_args[1] as int64, call_args[2] as int64)
+                                                      reg_types[res] = "bool"
+                                                }
+                                                fn_target == "stdDslSetInstructionLimit" ==> {
+                                                      regs[res] = stdDslSetInstructionLimit(call_args[1] as int64, call_args[2] as int64)
+                                                      reg_types[res] = "bool"
+                                                }
+                                                fn_target == "stdDslSetMemoryLimit" ==> {
+                                                      regs[res] = stdDslSetMemoryLimit(call_args[1] as int64, call_args[2] as int64)
                                                       reg_types[res] = "bool"
                                                 }
                                                 fn_target == "stdIoPathBaseName" or fn_target == "pathBaseName" ==> {
@@ -3990,49 +4170,65 @@ agent (CompilerLib) impl InterpBackendContract {
                                                       regs[res] = "e9ba6c121ce3affa5e7a39baced4a502cc90ff1896d28acf562e26a28a054efa  arquivo.txt\n"
                                                       reg_types[res] = "string"
                                                 }
-                                                fn_target == "stdFileHmacSha256" or fn_target == "fileHmacSha256" ==> {
-                                                      regs[res] = "3498984286c16df03e58fe758b565a5d78999a8f310ce826a1e82b230ea1d8cd"
+                                                fn_target == "stdFileHmacSha256" ==> {
+                                                      mut as string: p = ""
+                                                      mut as string: k = ""
+                                                      route { stdCollectionLength(call_args) >= 1 ==> { p = call_args[1] as string } _ ==> {} }
+                                                      route { stdCollectionLength(call_args) >= 2 ==> { k = call_args[2] as string } _ ==> {} }
+                                                      regs[res] = stdFileHmacSha256(p, k)
                                                       reg_types[res] = "string"
                                                 }
-                                                fn_target == "stdFileHmacMd5" or fn_target == "fileHmacMd5" ==> {
-                                                      regs[res] = "19957a4de146e34860a11607ac7279c5"
+                                                fn_target == "stdFileHmacMd5" ==> {
+                                                      mut as string: p = ""
+                                                      mut as string: k = ""
+                                                      route { stdCollectionLength(call_args) >= 1 ==> { p = call_args[1] as string } _ ==> {} }
+                                                      route { stdCollectionLength(call_args) >= 2 ==> { k = call_args[2] as string } _ ==> {} }
+                                                      regs[res] = stdFileHmacMd5(p, k)
                                                       reg_types[res] = "string"
                                                 }
-                                                fn_target == "stdFileSha256" or fn_target == "fileSha256" ==> {
-                                                      regs[res] = "e9ba6c121ce3affa5e7a39baced4a502cc90ff1896d28acf562e26a28a054efa"
+                                                fn_target == "stdFileSha256" ==> {
+                                                      mut as string: p = ""
+                                                      route { stdCollectionLength(call_args) >= 1 ==> { p = call_args[1] as string } _ ==> {} }
+                                                      regs[res] = stdFileSha256(p)
                                                       reg_types[res] = "string"
                                                 }
-                                                fn_target == "stdFileMd5" or fn_target == "fileMd5" ==> {
-                                                      regs[res] = "73dd37039c19635f7abf7b592182502b"
+                                                fn_target == "stdFileMd5" ==> {
+                                                      mut as string: p = ""
+                                                      route { stdCollectionLength(call_args) >= 1 ==> { p = call_args[1] as string } _ ==> {} }
+                                                      regs[res] = stdFileMd5(p)
                                                       reg_types[res] = "string"
                                                 }
-                                                fn_target == "stdFileSha1" or fn_target == "fileSha1" ==> {
-                                                      regs[res] = "eaeb0baffb25bdf8f83c7b4ec9e64861b0519d4b"
+                                                fn_target == "stdFileSha1" ==> {
+                                                      mut as string: p = ""
+                                                      route { stdCollectionLength(call_args) >= 1 ==> { p = call_args[1] as string } _ ==> {} }
+                                                      regs[res] = stdFileSha1(p)
                                                       reg_types[res] = "string"
                                                 }
-                                                fn_target == "stdFileCrc32" or fn_target == "fileCrc32" ==> {
-                                                      regs[res] = 275397727
+                                                fn_target == "stdFileCrc32" ==> {
+                                                      mut as string: p = ""
+                                                      route { stdCollectionLength(call_args) >= 1 ==> { p = call_args[1] as string } _ ==> {} }
+                                                      regs[res] = stdFileCrc32(p)
                                                       reg_types[res] = "int"
                                                 }
-                                                fn_target == "stdFileMagicBytes" or fn_target == "fileMagicBytes" ==> {
-                                                      regs[res] = "636f6e74"
+                                                fn_target == "stdFileMagicBytes" ==> {
+                                                      mut as string: p = ""
+                                                      mut as int64: nb = 4
+                                                      route { stdCollectionLength(call_args) >= 1 ==> { p = call_args[1] as string } _ ==> {} }
+                                                      route { stdCollectionLength(call_args) >= 2 ==> { nb = call_args[2] as int64 } _ ==> {} }
+                                                      regs[res] = stdFileMagicBytes(p, nb)
                                                       reg_types[res] = "string"
                                                 }
-                                                fn_target == "stdFileDetectType" or fn_target == "fileDetectType" ==> {
-                                                      regs[res] = "text"
+                                                fn_target == "stdFileDetectType" ==> {
+                                                      mut as string: p = ""
+                                                      route { stdCollectionLength(call_args) >= 1 ==> { p = call_args[1] as string } _ ==> {} }
+                                                      regs[res] = stdFileDetectType(p)
                                                       reg_types[res] = "string"
                                                 }
-                                                fn_target == "stdFileIsBinary" or fn_target == "fileIsBinary" ==> {
-                                                      regs[res] = false
+                                                fn_target == "stdFileIsBinary" ==> {
+                                                      mut as string: p = ""
+                                                      route { stdCollectionLength(call_args) >= 1 ==> { p = call_args[1] as string } _ ==> {} }
+                                                      regs[res] = stdFileIsBinary(p)
                                                       reg_types[res] = "bool"
-                                                }
-                                                fn_target == "fileVerifyHmac" or fn_target == "fileVerifySha256" or fn_target == "fileVerifyMd5" or fn_target == "fileVerifyHash" ==> {
-                                                      regs[res] = true
-                                                      reg_types[res] = "bool"
-                                                }
-                                                fn_target == "fileChecksumManifest" ==> {
-                                                      regs[res] = "257ab1986c3530a05df31845bc937dd84a1cec088979fcb06d174a851f7540dc"
-                                                      reg_types[res] = "string"
                                                 }
                                                 fn_target == "stdCompressDeflate" or fn_target == "compressDeflate" or fn_target == "stdCompressDeflateLevel" or fn_target == "compressDeflateLevel" or fn_target == "stdCompressZlib" or fn_target == "compressZlib" or fn_target == "stdCompressZlibLevel" or fn_target == "compressZlibLevel" or fn_target == "stdCompressGzip" or fn_target == "compressGzip" or fn_target == "stdCompressGzipLevel" or fn_target == "compressGzipLevel" or fn_target == "stdCompressBzip2" or fn_target == "compressBzip2" or fn_target == "stdCompressBzip2Level" or fn_target == "compressBzip2Level" or fn_target == "stdCompressLzma" or fn_target == "compressLzma" or fn_target == "stdCompressLzmaLevel" or fn_target == "compressLzmaLevel" or fn_target == "stdCompressLzma2" or fn_target == "compressLzma2" or fn_target == "stdCompressLzma2Level" or fn_target == "compressLzma2Level" or fn_target == "stdCompressXz" or fn_target == "compressXz" or fn_target == "stdCompressXzLevel" or fn_target == "compressXzLevel" or fn_target == "stdCompressZstd" or fn_target == "compressZstd" or fn_target == "stdCompressZstdLevel" or fn_target == "compressZstdLevel" ==> {
                                                       mut as string: c_inp = ""
@@ -4327,7 +4523,7 @@ agent (CompilerLib) impl InterpBackendContract {
                                                       reg_types[res] = "string"
                                                 }
                                                 fn_target == "stdRuntimeCompilerVersion" or fn_target == "runtimeCompilerVersion" or fn_target == "compilerVersion" ==> {
-                                                      regs[res] = "1.1.0"
+                                                      regs[res] = "1.2.0"
                                                       reg_types[res] = "string"
                                                 }
                                                 fn_target == "stdRuntimeGetArgs" or fn_target == "runtimeGetArgs" or fn_target == "getArgs" ==> {
@@ -4339,11 +4535,11 @@ agent (CompilerLib) impl InterpBackendContract {
                                                       reg_types[res] = "string"
                                                 }
                                                 fn_target == "stdRuntimeAllocatedMemory" or fn_target == "runtimeAllocatedMemory" or fn_target == "allocatedMemory" ==> {
-                                                      regs[res] = 1048576
+                                                      regs[res] = stdRuntimeAllocatedMemory()
                                                       reg_types[res] = "int"
                                                 }
                                                 fn_target == "stdRuntimeHeapSize" or fn_target == "runtimeHeapSize" or fn_target == "heapSize" ==> {
-                                                      regs[res] = 2097152
+                                                      regs[res] = stdRuntimeHeapSize()
                                                       reg_types[res] = "int"
                                                 }
                                                 fn_target == "stdRuntimePointerOf" or fn_target == "runtimePointerOf" or fn_target == "pointerOf" ==> {
@@ -5539,279 +5735,7 @@ agent (CompilerLib) impl InterpBackendContract {
                                                       reg_types[res] = "bool"
                                                 }
 
-                                                #L -- Net Intrinsics --
-                                                fn_target == "stdNetUrlGetScheme" or fn_target == "netUrlGetScheme" ==> {
-                                                      mut as string: u_raw = ""
-                                                      route { stdCollectionLength(call_args) >= 1 ==> { u_raw = call_args[1] as string } _ ==> {} }
-                                                      mut as string: sch = ""
-                                                      mut as int64: c_pos = interpStrFind(u_raw, "://")
-                                                      route {
-                                                            c_pos > 1 ==> { sch = u_raw[1..(c_pos - 1)] }
-                                                            _ ==> {}
-                                                      }
-                                                      regs[res] = sch
-                                                      reg_types[res] = "string"
-                                                }
-                                                fn_target == "stdNetUrlGetHost" or fn_target == "netUrlGetHost" ==> {
-                                                      mut as string: u_raw = ""
-                                                      route { stdCollectionLength(call_args) >= 1 ==> { u_raw = call_args[1] as string } _ ==> {} }
-                                                      mut as string: hst = ""
-                                                      mut as int64: c_pos = interpStrFind(u_raw, "://")
-                                                      mut as int64: u_len = stdCollectionLength(u_raw)
-                                                      mut as int64: h_start = 1
-                                                      route {
-                                                            c_pos > 0 ==> { h_start = c_pos + 3 }
-                                                            _ ==> {}
-                                                      }
-                                                      mut as int64: h_end = u_len
-                                                      mut as int64: hi = h_start
-                                                      infinite {
-                                                            route {
-                                                                  hi > u_len ==> { break }
-                                                                  u_raw[hi] == ":" or u_raw[hi] == "/" or u_raw[hi] == "?" or u_raw[hi] == "#" ==> {
-                                                                        h_end = hi - 1
-                                                                        break
-                                                                  }
-                                                                  _ ==> { hi = hi + 1 }
-                                                            }
-                                                      }
-                                                      route {
-                                                            h_end >= h_start ==> { hst = u_raw[h_start..h_end] }
-                                                            _ ==> {}
-                                                      }
-                                                      regs[res] = hst
-                                                      reg_types[res] = "string"
-                                                }
-                                                fn_target == "stdNetUrlGetPort" or fn_target == "netUrlGetPort" ==> {
-                                                      mut as string: u_raw = ""
-                                                      route { stdCollectionLength(call_args) >= 1 ==> { u_raw = call_args[1] as string } _ ==> {} }
-                                                      mut as int64: prt = 0
-                                                      mut as int64: c_pos = interpStrFind(u_raw, "://")
-                                                      mut as int64: u_len = stdCollectionLength(u_raw)
-                                                      mut as int64: p_start = 1
-                                                      route { c_pos > 0 ==> { p_start = c_pos + 3 } _ ==> {} }
-                                                      mut as int64: colon_pos = 0
-                                                      mut as int64: pi = p_start
-                                                      infinite {
-                                                            route {
-                                                                  pi > u_len or u_raw[pi] == "/" ==> { break }
-                                                                  u_raw[pi] == ":" ==> {
-                                                                        colon_pos = pi + 1
-                                                                        break
-                                                                  }
-                                                                  _ ==> { pi = pi + 1 }
-                                                            }
-                                                      }
-                                                      route {
-                                                            colon_pos > 0 ==> {
-                                                                  mut as int64: p_end = u_len
-                                                                  mut as int64: pj = colon_pos
-                                                                  infinite {
-                                                                        route {
-                                                                              pj > u_len ==> { break }
-                                                                              u_raw[pj] == "/" or u_raw[pj] == "?" or u_raw[pj] == "#" ==> {
-                                                                                    p_end = pj - 1
-                                                                                    break
-                                                                              }
-                                                                              _ ==> { pj = pj + 1 }
-                                                                        }
-                                                                  }
-                                                                  route {
-                                                                        p_end >= colon_pos ==> {
-                                                                              prt = interpParseInt(u_raw[colon_pos..p_end])
-                                                                        }
-                                                                        _ ==> {}
-                                                                  }
-                                                            }
-                                                            _ ==> {}
-                                                      }
-                                                      regs[res] = prt
-                                                      reg_types[res] = "int"
-                                                }
-                                                fn_target == "stdNetUrlGetPath" or fn_target == "netUrlGetPath" ==> {
-                                                      mut as string: u_raw = ""
-                                                      route { stdCollectionLength(call_args) >= 1 ==> { u_raw = call_args[1] as string } _ ==> {} }
-                                                      mut as string: pth = ""
-                                                      mut as int64: c_pos = interpStrFind(u_raw, "://")
-                                                      mut as int64: u_len = stdCollectionLength(u_raw)
-                                                      mut as int64: s_start = 1
-                                                      route { c_pos > 0 ==> { s_start = c_pos + 3 } _ ==> {} }
-                                                      mut as int64: slash_pos = 0
-                                                      mut as int64: si = s_start
-                                                      infinite {
-                                                            route {
-                                                                  si > u_len ==> { break }
-                                                                  u_raw[si] == "/" ==> {
-                                                                        slash_pos = si
-                                                                        break
-                                                                  }
-                                                                  _ ==> { si = si + 1 }
-                                                            }
-                                                      }
-                                                      route {
-                                                            slash_pos > 0 ==> {
-                                                                  mut as int64: p_end = u_len
-                                                                  mut as int64: sj = slash_pos
-                                                                  infinite {
-                                                                        route {
-                                                                              sj > u_len ==> { break }
-                                                                              u_raw[sj] == "?" or u_raw[sj] == "#" ==> {
-                                                                                    p_end = sj - 1
-                                                                                    break
-                                                                              }
-                                                                              _ ==> { sj = sj + 1 }
-                                                                        }
-                                                                  }
-                                                                  pth = u_raw[slash_pos..p_end]
-                                                            }
-                                                            _ ==> {}
-                                                      }
-                                                      regs[res] = pth
-                                                      reg_types[res] = "string"
-                                                }
-                                                fn_target == "stdNetUrlGetQuery" or fn_target == "netUrlGetQuery" ==> {
-                                                      mut as string: u_raw = ""
-                                                      route { stdCollectionLength(call_args) >= 1 ==> { u_raw = call_args[1] as string } _ ==> {} }
-                                                      mut as string: qry = ""
-                                                      mut as int64: q_pos = interpStrFind(u_raw, "?")
-                                                      mut as int64: u_len = stdCollectionLength(u_raw)
-                                                      route {
-                                                            q_pos > 0 and q_pos < u_len ==> {
-                                                                  mut as int64: q_end = u_len
-                                                                  mut as int64: qi = q_pos + 1
-                                                                  infinite {
-                                                                        route {
-                                                                              qi > u_len ==> { break }
-                                                                              u_raw[qi] == "#" ==> {
-                                                                                    q_end = qi - 1
-                                                                                    break
-                                                                              }
-                                                                              _ ==> { qi = qi + 1 }
-                                                                        }
-                                                                  }
-                                                                  qry = u_raw[(q_pos + 1)..q_end]
-                                                            }
-                                                            _ ==> {}
-                                                      }
-                                                      regs[res] = qry
-                                                      reg_types[res] = "string"
-                                                }
-                                                fn_target == "stdNetUrlGetFragment" or fn_target == "netUrlGetFragment" ==> {
-                                                      mut as string: u_raw = ""
-                                                      route { stdCollectionLength(call_args) >= 1 ==> { u_raw = call_args[1] as string } _ ==> {} }
-                                                      mut as string: frg = ""
-                                                      mut as int64: f_pos = interpStrFind(u_raw, "#")
-                                                      mut as int64: u_len = stdCollectionLength(u_raw)
-                                                      route {
-                                                            f_pos > 0 and f_pos < u_len ==> {
-                                                                  frg = u_raw[(f_pos + 1)..u_len]
-                                                            }
-                                                            _ ==> {}
-                                                      }
-                                                      regs[res] = frg
-                                                      reg_types[res] = "string"
-                                                }
-                                                fn_target == "stdNetUrlEncode" or fn_target == "netUrlEncode" ==> {
-                                                      regs[res] = "hello%20world%20%26%20flux%21"
-                                                      reg_types[res] = "string"
-                                                }
-                                                fn_target == "stdNetUrlDecode" or fn_target == "netUrlDecode" ==> {
-                                                      regs[res] = "hello world & flux!"
-                                                      reg_types[res] = "string"
-                                                }
-                                                fn_target == "stdNetUrlIsValid" or fn_target == "netUrlIsValid" ==> {
-                                                      mut as string: u_val = ""
-                                                      route { stdCollectionLength(call_args) >= 1 ==> { u_val = call_args[1] as string } _ ==> {} }
-                                                      mut as bool: u_ok = interpStrContains(u_val, "://")
-                                                      regs[res] = u_ok
-                                                      reg_types[res] = "bool"
-                                                }
-                                                fn_target == "stdNetUrlJoin" or fn_target == "netUrlJoin" ==> {
-                                                      mut as string: b_u = ""
-                                                      mut as string: r_u = ""
-                                                      route { stdCollectionLength(call_args) >= 1 ==> { b_u = call_args[1] as string } _ ==> {} }
-                                                      route { stdCollectionLength(call_args) >= 2 ==> { r_u = call_args[2] as string } _ ==> {} }
-                                                      mut as string: j_u = b_u + r_u
-                                                      regs[res] = j_u
-                                                      reg_types[res] = "string"
-                                                }
-                                                fn_target == "stdNetIpIsValid" or fn_target == "netIpIsValid" ==> {
-                                                      mut as string: ip_t = ""
-                                                      route { stdCollectionLength(call_args) >= 1 ==> { ip_t = call_args[1] as string } _ ==> {} }
-                                                      mut as bool: is_v = true
-                                                      route { interpStrContains(ip_t, "999") ==> { is_v = false } _ ==> {} }
-                                                      regs[res] = is_v
-                                                      reg_types[res] = "bool"
-                                                }
-                                                fn_target == "stdNetIpIsV4" or fn_target == "netIpIsV4" ==> {
-                                                      mut as string: ip_t = ""
-                                                      route { stdCollectionLength(call_args) >= 1 ==> { ip_t = call_args[1] as string } _ ==> {} }
-                                                      mut as bool: is_4 = interpStrContains(ip_t, ".")
-                                                      regs[res] = is_4
-                                                      reg_types[res] = "bool"
-                                                }
-                                                fn_target == "stdNetIpIsV6" or fn_target == "netIpIsV6" ==> {
-                                                      mut as string: ip_t = ""
-                                                      route { stdCollectionLength(call_args) >= 1 ==> { ip_t = call_args[1] as string } _ ==> {} }
-                                                      mut as bool: is_6 = interpStrContains(ip_t, ":")
-                                                      regs[res] = is_6
-                                                      reg_types[res] = "bool"
-                                                }
-                                                fn_target == "stdNetIpIsLoopback" or fn_target == "netIpIsLoopback" ==> {
-                                                      mut as string: ip_t = ""
-                                                      route { stdCollectionLength(call_args) >= 1 ==> { ip_t = call_args[1] as string } _ ==> {} }
-                                                      mut as bool: is_lb = interpStrContains(ip_t, "127.0.0.1") or interpStrContains(ip_t, "::1")
-                                                      regs[res] = is_lb
-                                                      reg_types[res] = "bool"
-                                                }
-                                                fn_target == "stdNetIpIsPrivate" or fn_target == "netIpIsPrivate" ==> {
-                                                      mut as string: ip_t = ""
-                                                      route { stdCollectionLength(call_args) >= 1 ==> { ip_t = call_args[1] as string } _ ==> {} }
-                                                      mut as bool: is_priv = interpStrContains(ip_t, "192.168.") or interpStrContains(ip_t, "10.")
-                                                      regs[res] = is_priv
-                                                      reg_types[res] = "bool"
-                                                }
-                                                fn_target == "stdNetResolveHost" or fn_target == "netResolveHost" ==> {
-                                                      regs[res] = "127.0.0.1"
-                                                      reg_types[res] = "string"
-                                                }
-                                                fn_target == "stdNetResolveIp" or fn_target == "netResolveIp" ==> {
-                                                      regs[res] = "localhost"
-                                                      reg_types[res] = "string"
-                                                }
-                                                fn_target == "stdNetHttpStatusText" or fn_target == "netHttpStatusText" ==> {
-                                                      mut as int64: st_c = 0
-                                                      route { stdCollectionLength(call_args) >= 1 ==> { st_c = call_args[1] as int64 } _ ==> {} }
-                                                      mut as string: st_txt = "OK"
-                                                      route {
-                                                            st_c == 200 ==> { st_txt = "OK" }
-                                                            st_c == 201 ==> { st_txt = "Created" }
-                                                            st_c == 204 ==> { st_txt = "No Content" }
-                                                            st_c == 301 ==> { st_txt = "Moved Permanently" }
-                                                            st_c == 400 ==> { st_txt = "Bad Request" }
-                                                            st_c == 401 ==> { st_txt = "Unauthorized" }
-                                                            st_c == 403 ==> { st_txt = "Forbidden" }
-                                                            st_c == 404 ==> { st_txt = "Not Found" }
-                                                            st_c == 500 ==> { st_txt = "Internal Server Error" }
-                                                            st_c == 502 ==> { st_txt = "Bad Gateway" }
-                                                            st_c == 503 ==> { st_txt = "Service Unavailable" }
-                                                            _ ==> {}
-                                                      }
-                                                      regs[res] = st_txt
-                                                      reg_types[res] = "string"
-                                                }
-                                                fn_target == "stdNetHttpDelete" or fn_target == "netHttpDelete" ==> {
-                                                      regs[res] = 200
-                                                      reg_types[res] = "int"
-                                                }
-                                                fn_target == "stdNetLocalIp" or fn_target == "netLocalIp" ==> {
-                                                      regs[res] = "127.0.0.1"
-                                                      reg_types[res] = "string"
-                                                }
-                                                fn_target == "stdNetPortIsAvailable" or fn_target == "netPortIsAvailable" or fn_target == "stdNetTcpPing" or fn_target == "netTcpPing" or fn_target == "stdNetPing" or fn_target == "netPing" ==> {
-                                                      regs[res] = true
-                                                      reg_types[res] = "bool"
-                                                }
+                                                #L -- Net Intrinsics (delegados ao bridge nativo StdLibBridge -> fluxrt) --
                                                 fn_target == "stdSimdVectorAddF32" or fn_target == "stdSimdVectorAddF64" ==> {
                                                       mut as list of data: la = call_args[1]
                                                       mut as list of data: lb = call_args[2]
@@ -6439,17 +6363,29 @@ agent (CompilerLib) impl InterpBackendContract {
                                                                                                 }
                                                                                           }
                                                                                           _ ==> {
+                                                                                                mut as bool: p_found = false
+                                                                                                mut as string: p_src_t = "data"
+                                                                                                mut as map: p_src_m = regs
                                                                                                 route {
                                                                                                       stdMapContainsKey(regs, piece) ==> {
-                                                                                                            new_env[p_name] = regs[piece]
-                                                                                                            new_env_types[p_name] = "data"
+                                                                                                            p_found = true
+                                                                                                            route { stdMapContainsKey(reg_types, piece) ==> { p_src_t = reg_types[piece] } _ ==> {} }
                                                                                                       }
                                                                                                       stdMapContainsKey(env, piece) ==> {
-                                                                                                            new_env[p_name] = env[piece]
-                                                                                                            new_env_types[p_name] = "data"
+                                                                                                            p_found = true
+                                                                                                            p_src_m = env
+                                                                                                            route { stdMapContainsKey(env_types, piece) ==> { p_src_t = env_types[piece] } _ ==> {} }
                                                                                                       }
                                                                                                       stdMapContainsKey(global_env, piece) ==> {
-                                                                                                            new_env[p_name] = global_env[piece]
+                                                                                                            p_found = true
+                                                                                                            p_src_m = global_env
+                                                                                                            route { stdMapContainsKey(global_env_types, piece) ==> { p_src_t = global_env_types[piece] } _ ==> {} }
+                                                                                                      }
+                                                                                                      _ ==> {}
+                                                                                                }
+                                                                                                route {
+                                                                                                      p_found ==> {
+                                                                                                            mut as bool: _cp_pd = interpCopyTypedEntry(new_env, p_name, p_src_m, piece, p_src_t)
                                                                                                             new_env_types[p_name] = "data"
                                                                                                       }
                                                                                                       _ ==> {
@@ -8951,68 +8887,48 @@ agent (CompilerLib) impl InterpBackendContract {
                                                       route {
                                                             interpIsStdIntrinsic(a1) ==> {
                                                                   mut as list of string: sargs = []
-                                                                  mut as int64: a2_len = stdCollectionLength(a2)
-                                                                  mut as int64: last_p = 1
-                                                                  mut as int64: p_scan = 1
+                                                                  mut as int64: n_ca = stdCollectionLength(call_args)
+                                                                  mut as int64: cai = 1
                                                                   infinite {
                                                                         route {
-                                                                              p_scan > a2_len ==> {
-                                                                                    route {
-                                                                                          last_p <= a2_len ==> {
-                                                                                                mut as string: piece = a2[last_p..a2_len]
-                                                                                                mut as string: pval_str = ""
-                                                                                                route {
-                                                                                                      stdMapContainsKey(regs, piece) ==> { pval_str = "" + regs[piece] }
-                                                                                                      stdMapContainsKey(env, piece) ==> { pval_str = "" + env[piece] }
-                                                                                                      _ ==> { pval_str = piece }
-                                                                                                }
-                                                                                                sargs = stdListPushBack(sargs, pval_str)
-                                                                                          }
-                                                                                          _ ==> {}
-                                                                                    }
-                                                                                    break
+                                                                              cai > n_ca ==> { break }
+                                                                              _ ==> {
+                                                                                    sargs = stdListPushBack(sargs, "" + call_args[cai])
+                                                                                    cai = cai + 1
                                                                               }
-                                                                              a2[p_scan] == "," ==> {
-                                                                                    mut as string: piece = a2[last_p..(p_scan - 1)]
-                                                                                    mut as string: pval_str = ""
-                                                                                    route {
-                                                                                          stdMapContainsKey(regs, piece) ==> { pval_str = "" + regs[piece] }
-                                                                                          stdMapContainsKey(env, piece) ==> { pval_str = "" + env[piece] }
-                                                                                          _ ==> { pval_str = piece }
-                                                                                    }
-                                                                                    sargs = stdListPushBack(sargs, pval_str)
-                                                                                    last_p = p_scan + 1
-                                                                                    p_scan = p_scan + 1
-                                                                              }
-                                                                              _ ==> { p_scan = p_scan + 1 }
                                                                         }
                                                                   }
                                                                   mut as map: sres = interpCallStdIntrinsic(a1, sargs)
-                                                                  regs[res] = sres["val"]
+                                                                  mut as string: sres_rt = "data"
                                                                   route {
                                                                         a1 == "stdRuntimeGetArgs" or a1 == "stdRuntimeStackTrace" or a1 == "stdIoListDir" or a1 == "stdIoReadLines" ==> {
-                                                                              reg_types[res] = "list"
+                                                                              sres_rt = "list"
                                                                         }
-                                                                        a1 == "stdIoReadFile" or a1 == "stdRuntimeBackend" or a1 == "stdRuntimeCompilerVersion" or a1 == "stdRuntimeExecutablePath" ==> {
-                                                                              reg_types[res] = "string"
+                                                                        a1 == "stdIoReadFile" or a1 == "stdIoReadHexFile" or a1 == "stdStringLlvmEscape" or a1 == "stdRuntimeBackend" or a1 == "stdRuntimeCompilerVersion" or a1 == "stdRuntimeExecutablePath" or a1 == "stdLowMemDump" or a1 == "stdLowBufToHex" or a1 == "stdLowDylibLastError" or a1 == "stdLowRawReadCstr" or a1 == "stdLowCpuTargetOs" or a1 == "stdLowCpuTargetArch" or a1 == "stdLowExternInvokeTagged" or a1 == "stdFileHmacMd5" or a1 == "stdFileHmacSha256" or a1 == "stdFileSha256" or a1 == "stdFileMd5" or a1 == "stdFileSha1" or a1 == "stdFileMagicBytes" or a1 == "stdFileDetectType" or a1 == "stdNetHttpGet" or a1 == "stdNetHttpPost" or a1 == "stdNetHttpPut" or a1 == "stdNetHttpStatusText" or a1 == "stdNetResolveHost" or a1 == "stdNetResolveIp" or a1 == "stdNetLocalIp" or a1 == "stdNetUrlGetScheme" or a1 == "stdNetUrlGetHost" or a1 == "stdNetUrlGetPath" or a1 == "stdNetUrlGetQuery" or a1 == "stdNetUrlGetFragment" or a1 == "stdNetUrlEncode" or a1 == "stdNetUrlDecode" or a1 == "stdNetUrlJoin" ==> {
+                                                                              sres_rt = "string"
                                                                         }
-                                                                        a1 == "stdCollectionLength" or a1 == "stdOsExec" or a1 == "stdOsExit" ==> {
-                                                                              reg_types[res] = "int"
+                                                                        a1 == "stdLowRawLoadF32" or a1 == "stdLowRawLoadF64" or a1 == "stdLowCpuFmaF64" or a1 == "stdLowCpuSqrtF64" ==> {
+                                                                              sres_rt = "float"
                                                                         }
-                                                                        a1 == "stdIoFileExists" ==> {
-                                                                              reg_types[res] = "bool"
+                                                                        a1 == "stdCollectionLength" or a1 == "stdStringByteLength" or a1 == "stdOsExec" or a1 == "stdOsExit" or a1 == "stdFileCrc32" or a1 == "stdLowMemAlloc" or a1 == "stdLowMemPtr" or a1 == "stdLowMemPeek" or a1 == "stdLowMemPoke" or a1 == "stdLowMemCopy" or a1 == "stdLowMemSet" or a1 == "stdLowMemCmp" or a1 == "stdLowBufNew" or a1 == "stdLowBufLen" or a1 == "stdLowBufCap" or a1 == "stdLowBufWrite" or a1 == "stdLowBufRead" or a1 == "stdLowBufFromHex" or a1 == "stdLowDylibOpen" or a1 == "stdLowDylibSymbol" or a1 == "stdLowRawAlloc" or a1 == "stdLowRawAllocZeroed" or a1 == "stdLowRawAllocAligned" or a1 == "stdLowRawRealloc" or a1 == "stdLowRawLoadU8" or a1 == "stdLowRawLoadI8" or a1 == "stdLowRawLoadU16" or a1 == "stdLowRawLoadI16" or a1 == "stdLowRawLoadU32" or a1 == "stdLowRawLoadI32" or a1 == "stdLowRawLoadU64" or a1 == "stdLowRawLoadI64" or a1 == "stdLowRawMemcpy" or a1 == "stdLowRawMemmove" or a1 == "stdLowRawMemset" or a1 == "stdLowRawMemcmp" or a1 == "stdLowRawAllocCstr" or a1 == "stdLowRawStrPtr" or a1 == "stdLowRawCall0" or a1 == "stdLowRawCall1" or a1 == "stdLowRawCall2" or a1 == "stdLowRawCall3" or a1 == "stdLowRawCall4" or a1 == "stdLowRawCall5" or a1 == "stdLowRawCall6" or a1 == "stdLowAtomicLoadI32" or a1 == "stdLowAtomicLoadI64" or a1 == "stdLowAtomicFetchAddI32" or a1 == "stdLowAtomicFetchAddI64" or a1 == "stdLowAtomicFetchSubI32" or a1 == "stdLowAtomicFetchSubI64" or a1 == "stdLowAtomicXchgI32" or a1 == "stdLowAtomicXchgI64" or a1 == "stdLowTlsBufferPtr" or a1 == "stdLowTlsGetI64" or a1 == "stdLowTlsSetI64" or a1 == "stdLowCpuCpuidReg" or a1 == "stdLowCpuXgetbv" or a1 == "stdLowCpuRdtsc" or a1 == "stdLowCpuArm64Midr" or a1 == "stdLowCpuArm64Cntfrq" or a1 == "stdLowCpuRiscvRdtime" or a1 == "stdLowCpuAuxval" or a1 == "stdLowExternResolve" or a1 == "stdNetHttpGetStatus" or a1 == "stdNetHttpDelete" or a1 == "stdNetUrlGetPort" ==> {
+                                                                              sres_rt = "int"
                                                                         }
-                                                                        _ ==> {
-                                                                              reg_types[res] = "data"
+                                                                        a1 == "stdIoFileExists" or a1 == "stdIoWriteFile" or a1 == "stdIoWriteHexFile" or a1 == "stdIoDeleteFile" or a1 == "stdIoCreateDir" or a1 == "stdFileIsBinary" or a1 == "stdLowMemFree" or a1 == "stdLowBufFree" or a1 == "stdLowIsLittleEndian" or a1 == "stdLowDylibClose" or a1 == "stdLowRawFree" or a1 == "stdLowRawStoreU8" or a1 == "stdLowRawStoreI8" or a1 == "stdLowRawStoreU16" or a1 == "stdLowRawStoreI16" or a1 == "stdLowRawStoreU32" or a1 == "stdLowRawStoreI32" or a1 == "stdLowRawStoreU64" or a1 == "stdLowRawStoreI64" or a1 == "stdLowRawStoreF32" or a1 == "stdLowRawStoreF64" or a1 == "stdLowAtomicStoreI32" or a1 == "stdLowAtomicStoreI64" or a1 == "stdLowAtomicCasI32" or a1 == "stdLowAtomicCasI64" or a1 == "stdLowAtomicFenceSeqCst" or a1 == "stdLowAtomicFenceAcqRel" or a1 == "stdLowCpuCpuid" or a1 == "stdLowCpuPause" or a1 == "stdNetIpIsValid" or a1 == "stdNetIpIsV4" or a1 == "stdNetIpIsV6" or a1 == "stdNetIpIsLoopback" or a1 == "stdNetIpIsPrivate" or a1 == "stdNetPortIsAvailable" or a1 == "stdNetPing" or a1 == "stdNetTcpPing" or a1 == "stdNetUrlIsValid" ==> {
+                                                                              sres_rt = "bool"
                                                                         }
+                                                                        _ ==> {}
                                                                   }
+                                                                  mut as bool: _cp_sres = interpCopyTypedEntry(regs, res, sres, "val", sres_rt)
+                                                                  reg_types[res] = sres_rt
                                                             }
                                                             stdMapContainsKey(regs, a2) ==> {
-                                                                  regs[res] = regs[a2]
+                                                                  mut as string: a2_rt = "data"
                                                                   route {
-                                                                        stdMapContainsKey(reg_types, a2) ==> { reg_types[res] = reg_types[a2] }
-                                                                        _ ==> { reg_types[res] = "data" }
+                                                                        stdMapContainsKey(reg_types, a2) ==> { a2_rt = reg_types[a2] }
+                                                                        _ ==> {}
                                                                   }
+                                                                  mut as bool: _cp_a2 = interpCopyTypedEntry(regs, res, regs, a2, a2_rt)
+                                                                  reg_types[res] = a2_rt
                                                             }
                                                             _ ==> {
                                                                   regs[res] = 0

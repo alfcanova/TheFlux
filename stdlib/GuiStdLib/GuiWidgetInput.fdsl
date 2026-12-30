@@ -13,19 +13,121 @@ agent (GuiStdLib) impl GuiWidgetInputContract {
       #L 7. GuiWidgetInputContract
       #L =====================================================================
 
+      op _guiRenderInputBox (as map: ctx, as int64: bx, as int64: by, as int64: w, as int64: h, as string: label, as string: display_val) as list of data ==> {
+            mut as int64: win_id = _guiNativeWin(ctx)
+            mut as bool: focused = false
+            mut as int64: key_code = 0
+            route {
+                  win_id > 0 ==> {
+                        mut as bool: hover = _guiIsHover(ctx, bx, by, w, h)
+                        route {
+                              hover and _guiIsMouseDown(ctx) ==> {
+                                    ctx["focused_widget"] = label
+                              }
+                        }
+                        route {
+                              _mapHasKey(ctx, "focused_widget") ==> {
+                                    focused = ("" + ctx["focused_widget"]) == label
+                              }
+                        }
+                        route {
+                              focused and _mapHasKey(ctx, "last_key") ==> {
+                                    key_code = ctx["last_key"] as int64
+                              }
+                        }
+                        mut as list of int64: bg = _guiThemeRgb(ctx, "panel", 45, 45, 52)
+                        mut as list of int64: bc = _guiThemeRgb(ctx, "border", 70, 70, 80)
+                        route {
+                              focused ==> {
+                                    bc = _guiThemeRgb(ctx, "primary", 0, 120, 215)
+                              }
+                        }
+                        mut as list of int64: tc = _guiThemeRgb(ctx, "text", 240, 240, 240)
+                        stdGfxFillRect(win_id, bx, by, w, h, bg[1], bg[2], bg[3])
+                        stdGfxDrawRect(win_id, bx, by, w, h, bc[1], bc[2], bc[3])
+                        stdGfxDrawText(win_id, bx + 6, by + 5, label + " " + display_val, tc[1], tc[2], tc[3])
+                  }
+            }
+            emit(nice, [ctx, focused, key_code], "ok")
+      }
+
       op guiInputText (as map: ctx, as string: label, as string: current_text, as int64: max_len) as list of data ==> {
+            mut as int64: bx = ctx["cursor_x"] as int64
+            mut as int64: by = ctx["cursor_y"] as int64
+            mut as string: next_text = current_text
+            mut as list of data: st = _guiRenderInputBox(ctx, bx, by, 200, 24, label, next_text)
+            ctx = st[1] as map
+            mut as bool: focused = st[2] == true
+            mut as int64: kc = st[3] as int64
+            route {
+                  focused and kc > 0 ==> {
+                        route {
+                              kc == 8 ==> {
+                                    next_text = _guiPopChar(next_text)
+                              }
+                              _ ==> {
+                                    mut as string: ch = _guiAsciiChar(kc)
+                                    route {
+                                          ch != "" and _guiStrLen(next_text) < max_len ==> {
+                                                next_text = next_text + ch
+                                          }
+                                    }
+                              }
+                        }
+                  }
+            }
             mut as map: new_ctx = _advanceWidget(ctx, 200, 24)
-            emit(nice, [new_ctx, current_text], "ok")
+            emit(nice, [new_ctx, next_text], "ok")
       }
 
       op guiInputInt (as map: ctx, as string: label, as int64: current_val) as list of data ==> {
+            mut as int64: bx = ctx["cursor_x"] as int64
+            mut as int64: by = ctx["cursor_y"] as int64
+            mut as int64: next_val = current_val
+            mut as list of data: st = _guiRenderInputBox(ctx, bx, by, 120, 24, label, "" + next_val)
+            ctx = st[1] as map
+            mut as bool: focused = st[2] == true
+            mut as int64: kc = st[3] as int64
+            route {
+                  focused and kc > 0 ==> {
+                        route {
+                              kc == 8 ==> { next_val = next_val /i 10 }
+                              kc == 45 ==> { next_val = 0 - next_val }
+                              kc >= 48 and kc <= 57 ==> {
+                                    mut as int64: d = kc - 48
+                                    route {
+                                          next_val >= 0 ==> { next_val = next_val * 10 + d }
+                                          _ ==> { next_val = next_val * 10 - d }
+                                    }
+                              }
+                        }
+                  }
+            }
             mut as map: new_ctx = _advanceWidget(ctx, 120, 24)
-            emit(nice, [new_ctx, current_val], "ok")
+            emit(nice, [new_ctx, next_val], "ok")
       }
 
       op guiInputFloat (as map: ctx, as string: label, as float64: current_val) as list of data ==> {
+            mut as int64: bx = ctx["cursor_x"] as int64
+            mut as int64: by = ctx["cursor_y"] as int64
+            mut as float64: next_val = current_val
+            mut as list of data: st = _guiRenderInputBox(ctx, bx, by, 120, 24, label, "" + next_val)
+            ctx = st[1] as map
+            mut as bool: focused = st[2] == true
+            mut as int64: kc = st[3] as int64
+            route {
+                  focused and kc > 0 ==> {
+                        route {
+                              kc == 45 ==> { next_val = 0.0 - next_val }
+                              kc >= 48 and kc <= 57 ==> {
+                                    mut as float64: d = (kc - 48) as float64
+                                    next_val = next_val * 10.0 + d
+                              }
+                        }
+                  }
+            }
             mut as map: new_ctx = _advanceWidget(ctx, 120, 24)
-            emit(nice, [new_ctx, current_val], "ok")
+            emit(nice, [new_ctx, next_val], "ok")
       }
 
       #L =====================================================================

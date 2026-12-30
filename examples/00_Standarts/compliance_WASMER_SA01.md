@@ -1,10 +1,10 @@
 ﻿# 📊 Comparativo WebAssembly Interno vs. Executores Externos (`compliance_wasmer.py`)
 
-> **Status**: Concluído (1741/1741 arquivos) | **Atualizado em**: `2026-12-29 00:04:03` (início `2026-12-28 22:46:05`)
+> **Status**: Concluído (1741/1741 arquivos) | **Atualizado em**: `2026-12-30 17:44:49` (início `2026-12-30 16:21:26`)
 > **Suítes**: `examples/ScientificAlgorithms/` (13 categorias algorítmicas)
 > **VM Interna**: `D:\Projetos\TheFlux\bin\fluxwas.exe`
 > **Validadores/Executores Externos**: wasmer=`D:\Projetos\TheFlux\vendor\wasmer-7.6.0\bin\wasmer.exe` | node=`C:\Program Files\nodejs\node.EXE` | wat2wasm=`D:\Projetos\TheFlux\vendor\wabt-1.0.42\bin\wat2wasm.exe` | wasm-validate=`D:\Projetos\TheFlux\vendor\wabt-1.0.42\bin\wasm-validate.exe` | wasm-tools=`D:\Projetos\TheFlux\vendor\wasm-tools-1.264.0\wasm-tools.exe`
-> **Colunas**: `in` | `int/ext 1.0`, `2.0`, `3.0` (1º VM interna TheFlux, 2º `wasmer` + `node` WASI) | `wabt 1.0/2.0` (1º WABT 1.0, 2º WABT 2.0) | `result`
+> **Colunas**: `in` | `int/ext 1.0`, `2.0`, `3.0` (1º VM interna TheFlux, 2º `wasmer` + `node` WASI) | `wabt 1.0/2.0` (1º WABT 1.0, 2º WABT 2.0) | `result` (`✅` se habilitados verdes, `🟦` se não habilitado)
 
 ## 📦 Suíte SA: Scientific Algorithms (1741/1741)
 
@@ -1818,22 +1818,22 @@
 
 - **Perfil dos Módulos**: `1741` módulos WASI puros | `0` módulos com import host `flux_host.call`
 
-| Verificação | Total Geral | Apenas WASI Puros |
-| :--- | ---: | ---: |
-| IN (referência AST) | ✅ `1741/1741` | ✅ `1741/1741` |
-| Wasm 1.0 — VM Interna TheFlux (Was1Vm) | ✅ `1741/1741` | ✅ `1741/1741` |
-| Wasm 1.0 — Executores Externos (wasmer + node) | ✅ `1741/1741` | ✅ `1741/1741` |
-| Wasm 2.0 — VM Interna TheFlux (Was2Vm) | ✅ `1741/1741` | ✅ `1741/1741` |
-| Wasm 2.0 — Executores Externos (wasmer + node) | ✅ `1741/1741` | ✅ `1741/1741` |
-| Wasm 3.0 — VM Interna TheFlux (Was3Vm) | ✅ `1741/1741` | ✅ `1741/1741` |
-| Wasm 3.0 — Executores Externos (wasmer + node) | ✅ `1741/1741` | ✅ `1741/1741` |
-| WABT 1.0 — Validação Externa (wat2wasm + wasm-validate) | ✅ `1741/1741` | ✅ `1741/1741` |
-| WABT 2.0 — Validação Externa (wat2wasm + wasm-validate) | ✅ `1741/1741` | ✅ `1741/1741` |
-| wasm-tools 3.0 — Validação Externa (parse .wat + validate .wasm) | ✅ `1741/1741` | ✅ `1741/1741` |
+| Verificação | Verdes (OK+🟦) | Aprovados | Reprovados | Não Hab. | Total | Taxa | Apenas WASI Puros | Status |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
+| IN (referência AST) | 1741 | 1741 | 0 | 0 | 1741 | 100.00% | ✅ `1741/1741` | ✅ |
+| Wasm 1.0 — VM Interna TheFlux (Was1Vm) | 1741 | 1741 | 0 | 0 | 1741 | 100.00% | ✅ `1741/1741` | ✅ |
+| Wasm 1.0 — Executores Externos (wasmer + node) | 1741 | 1741 | 0 | 0 | 1741 | 100.00% | ✅ `1741/1741` | ✅ |
+| Wasm 2.0 — VM Interna TheFlux (Was2Vm) | 1741 | 1741 | 0 | 0 | 1741 | 100.00% | ✅ `1741/1741` | ✅ |
+| Wasm 2.0 — Executores Externos (wasmer + node) | 1741 | 1741 | 0 | 0 | 1741 | 100.00% | ✅ `1741/1741` | ✅ |
+| Wasm 3.0 — VM Interna TheFlux (Was3Vm) | 1741 | 1741 | 0 | 0 | 1741 | 100.00% | ✅ `1741/1741` | ✅ |
+| Wasm 3.0 — Executores Externos (wasmer + node) | 1741 | 1741 | 0 | 0 | 1741 | 100.00% | ✅ `1741/1741` | ✅ |
+| WABT 1.0 — Validação Externa (wat2wasm + wasm-validate) | 1741 | 1741 | 0 | 0 | 1741 | 100.00% | ✅ `1741/1741` | ✅ |
+| WABT 2.0 — Validação Externa (wat2wasm + wasm-validate) | 1741 | 1741 | 0 | 0 | 1741 | 100.00% | ✅ `1741/1741` | ✅ |
+| wasm-tools 3.0 — Validação Externa (parse .wat + validate .wasm) | 1741 | 1741 | 0 | 0 | 1741 | 100.00% | ✅ `1741/1741` | ✅ |
 
-#### Categorias de Divergências / Evidências
+#### 🟦 Não Habilitados / Não Aplicáveis
 
-Nenhuma divergência registrada (`0` ocorrências; `ExampleOfGrafosComplexidadeFPTASKnapsack.flux` revalidado com `--timeout 300`).
+Nenhuma verificação marcada como não habilitada nesta execução.
 
 ## 📊 Relatório de Regressão vs Baseline Fixa
 
@@ -1850,9 +1850,9 @@ Nenhuma divergência registrada (`0` ocorrências; `ExampleOfGrafosComplexidadeF
 | `wtools 3.0` | 1741/1741 | 1741/1741 | = |
 | `result` | 1741/1741 | 1741/1741 | = |
 
-### ❌ Regressões Detectadas (✅ → ❌): 0
+### ❌ Regressões Detectadas (✅/🟦 → ❌): 0
 
-Nenhuma regressão detectada em relação à baseline.
+Nenhuma regressão detectada em relação à baseline `examples/00_Standarts/compliance_WASMER_SA00.md`.
 
 ### ✅ Melhorias Detectadas (❌ → ✅): 0
 
@@ -1860,4 +1860,4 @@ Nenhuma melhoria pontual em relação à baseline.
 
 ## 🔍 Detalhamento de Erros e Evidências (0 ocorrência(s))
 
-Nenhum erro registrado.
+Nenhuma divergência detectada entre executores internos e externos.

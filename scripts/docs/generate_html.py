@@ -728,7 +728,7 @@ LANG_CONFIG = {
         "hero_title": "TheFlux Language",
         "hero_desc": "Documentacao completa de palavras-chave, tipos, operadores e literais",
         "search_placeholder": "Buscar...",
-        "sidebar_subtitle": "Documentacao da Linguagem v0.1",
+        "sidebar_subtitle": "Documentação da Linguagem v1.2.0",
         "nav_conceitos": "Conceitos",
         "nav_categorias": "Categorias",
         "filter_all": "Todas",
@@ -746,33 +746,41 @@ LANG_CONFIG = {
         "detail_pseudocode": "Pseudocodigo",
         "detail_usos": "Usos",
         "detail_restricoes": "Restricoes",
-        "btn_copy": "ðŸ“‹ Copiar",
-        "btn_copied": "âœ“ Copiado!",
+        "btn_copy": "📋 Copiar",
+        "btn_copied": "✓ Copiado!",
         "tag_keyword": "Keywords",
         "tag_operator": "Operadores",
         "tag_type": "Tipos",
         "tag_literal": "Literais",
         "category_order": [
-            "Declaracao de Tipo", "Declaracao de Variavel", "Declaracao de Funcao",
-            "Declaracao de Operacao", "Declaracao de Contrato", "Implementacao de Contrato",
-            "Declaracao de Agente", "Ponto de Entrada", "Declaracao de Importacao",
-            "Estrutura de Loop", "Estrutura Condicional", "Pattern Matching",
-            "Controle de Fluxo", "Instrucao de Saida", "Instrucao de Retorno",
+            "Ponto de Entrada", "Declaração de Variável", "Declaração de Variável Imutável",
+            "Declaração de Tipo", "Declaração de Função", "Declaração de Operação",
+            "Declaração de Contrato", "Implementação de Contrato",
+            "Declaração de Agente", "Declaração de Importação",
+            "Interoperabilidade e FFI", "Layout de Memória",
+            "Estrutura de Loop", "Controle de Loop", "Controle de Fluxo Condicional",
+            "Estrutura Condicional", "Pattern Matching", "Tratamento Condicional Estatal",
+            "Controle de Fluxo", "Instrução de Saída", "Instrução de Retorno",
             "Status de Retorno", "Entrada de Dados",
-            "Tipo Numerico - Inteiro", "Tipo Numerico - Ponto Flutuante",
-            "Tipo Numerico - Complexo", "Tipo Escalar Primitivo",
-            "Tipo de Colecao", "Tipo de Tensor",
-            "Erro Fatal", "Expressao de Erro", "Recuperacao de Erro",
-            "Execucao Garantida", "Propagacao de Erro",
-            "Operador Aritmetico", "Operador de Comparacao", "Operador Logico",
-            "Operador Bitwise", "Operador de Atribuicao", "Operador de Dataflow",
-            "Operador de Range / Slice", "Operador de Acesso", "Operador de Cast",
-            "Tarefas Assincronas", "Ownership (Propriedade)", "Bloco Inseguro",
-            "Metaprogramacao (Compile-time)", "Metaprogramacao (Macro)",
-            "Metaprogramacao (AST)", "Iteracao", "Telemetria/Debug",
-            "Literal", "Literal Numerico", "Token Especial - Wildcard",
-            "Comentario / Documentacao", "Interpolacao de String",
-            "Composicao de Tipo", "Outros",
+            "Tipo Numérico - Inteiro", "Tipo Numérico - Ponto Flutuante",
+            "Tipo Numérico - Complexo", "Tipo Escalar Primitivo", "Tipo de Sistema",
+            "Tipo Caractere", "Tipo String",
+            "Tipo de Coleção - Data", "Tipo de Coleção - List",
+            "Tipo de Coleção - Map", "Tipo de Coleção - Set",
+            "Tipo de Coleção", "Tipo Tensor",
+            "Erro Fatal", "Expressão de Erro", "Recuperação de Erro",
+            "Execução Garantida", "Propagação de Erro",
+            "Operador Aritmético", "Operador de Atribuição Aritmética",
+            "Operador de Atribuição Bitwise", "Operador de Comparação", "Operador Lógico",
+            "Operador Bitwise", "Operador de Atribuição", "Operador de Dataflow",
+            "Operador de Range / Slice", "Operador de Cast / Alias de Importação",
+            "Operador de Acesso", "Operador de Cast",
+            "Tarefas Assíncronas", "Ownership (Propriedade)", "Bloco Inseguro",
+            "Metaprogramação", "Metaprogramação (Compile-time)",
+            "Metaprogramação (Macro)", "Metaprogramação (AST)", "Iteração", "Telemetria/Debug",
+            "Literal", "Literal Booleano", "Literal de Data/Hora", "Literal Numérico",
+            "Token Especial - Wildcard", "Comentário / Documentação",
+            "Interpolação de String", "Composição de Tipo", "Outros",
         ],
     },
     "en": {
@@ -781,7 +789,7 @@ LANG_CONFIG = {
         "hero_title": "TheFlux Language",
         "hero_desc": "Complete documentation of keywords, types, operators, and literals",
         "search_placeholder": "Search...",
-        "sidebar_subtitle": "Language Documentation v0.1",
+        "sidebar_subtitle": "Language Documentation v1.2.0",
         "nav_conceitos": "Concepts",
         "nav_categorias": "Categories",
         "filter_all": "All",
@@ -799,33 +807,41 @@ LANG_CONFIG = {
         "detail_pseudocode": "Pseudocode",
         "detail_usos": "Usages",
         "detail_restricoes": "Restrictions",
-        "btn_copy": "ðŸ“‹ Copy",
-        "btn_copied": "âœ“ Copied!",
+        "btn_copy": "📋 Copy",
+        "btn_copied": "✓ Copied!",
         "tag_keyword": "Keywords",
         "tag_operator": "Operators",
         "tag_type": "Types",
         "tag_literal": "Literals",
         "category_order": [
-            "Type Declaration", "Variable Declaration", "Function Declaration",
-            "Operation Declaration", "Contract Declaration", "Contract Implementation",
-            "Agent Declaration", "Entry Point", "Import Declaration",
-            "Loop Structure", "Conditional Structure", "Pattern Matching",
+            "Entry Point", "Variable Declaration", "Immutable Variable Declaration",
+            "Type Declaration", "Function Declaration", "Operation Declaration",
+            "Contract Declaration", "Contract Implementation",
+            "Agent Declaration", "Import Declaration",
+            "Interoperability & FFI", "Memory Layout",
+            "Loop Structure", "Loop Control", "Conditional Flow Control",
+            "Conditional Structure", "Pattern Matching", "Stateful Conditional Handling",
             "Flow Control", "Output Instruction", "Return Instruction",
             "Return Status", "Data Input",
             "Numeric Type - Integer", "Numeric Type - Floating Point",
-            "Numeric Type - Complex", "Primitive Scalar Type",
+            "Numeric Type - Complex", "Primitive Scalar Type", "Type - System",
+            "Character Type", "String Type",
+            "Collection Type - Data", "Collection Type - List",
+            "Collection Type - Map", "Collection Type - Set",
             "Collection Type", "Tensor Type",
             "Fatal Error", "Error Expression", "Error Recovery",
             "Guaranteed Execution", "Error Propagation",
-            "Arithmetic Operator", "Comparison Operator", "Logical Operator",
+            "Arithmetic Operator", "Arithmetic Assignment Operator", "Bitwise Assignment Operator",
+            "Comparison Operator", "Logical Operator",
             "Bitwise Operator", "Assignment Operator", "Dataflow Operator",
-            "Range / Slice Operator", "Access Operator", "Cast Operator",
+            "Range / Slice Operator", "Cast Operator / Import Alias",
+            "Access Operator", "Cast Operator",
             "Asynchronous Tasks", "Ownership", "Unsafe Block",
-            "Metaprogramming (Compile-time)", "Metaprogramming (Macro)",
-            "Metaprogramming (AST)", "Iteration", "Telemetry/Debug",
-            "Literal", "Numeric Literal", "Special Token - Wildcard",
-            "Comment / Documentation", "String Interpolation",
-            "Type Composition", "Others",
+            "Metaprogramming", "Metaprogramming (Compile-time)",
+            "Metaprogramming (Macro)", "Metaprogramming (AST)", "Iteration", "Telemetry/Debug",
+            "Literal", "Boolean Literal", "Datetime Literal", "Numeric Literal",
+            "Special Token - Wildcard", "Comment / Documentation",
+            "String Interpolation", "Type Composition", "Others",
         ],
     }
 }
@@ -853,7 +869,7 @@ def get_tag(category):
         if "cast" not in cat_lower:
             return "operator"
     if "tipo" in cat_lower or "type" in cat_lower:
-        if cat_lower.startswith("tipo") or cat_lower.startswith("type") or "numeric" in cat_lower or "scalar" in cat_lower or "collection" in cat_lower or "tensor" in cat_lower:
+        if cat_lower.startswith("tipo") or cat_lower.startswith("type") or "numeric" in cat_lower or "scalar" in cat_lower or "system" in cat_lower or "collection" in cat_lower or "tensor" in cat_lower:
             return "type"
     if cat_lower == "literal" or cat_lower == "literal numerico" or cat_lower == "numeric literal":
         return "literal"
@@ -877,9 +893,9 @@ def html_escape(text):
 def highlight_code(code):
     code = html_escape(code)
     import re
-    keywords = r"\b(mut|imut|Struct|Enum|contract|impl|function|break|continue|match|error|catch|ensure|fallback|panic|program|emit|nice|fail|route|infinite|agent|op|use|of|comptime|macro|quote|unquote|spawn|async|await|keep|move|borrow|unsafe|print|input|spy|as|in|true|false|True|False|TRUE|FALSE|split|join|and|or|not)\b"
+    keywords = r"\b(mut|imut|struct|enum|Struct|Enum|contract|impl|function|break|continue|match|error|catch|ensure|fallback|panic|program|emit|nice|fail|route|infinite|agent|op|use|of|comptime|meta|lift|lower|macro|quote|unquote|spawn|async|await|keep|move|borrow|unsafe|extern|export|foreign|inline|repr|from|file|print|println|input|spy|as|in|true|false|split|join|and|or|not)\b"
     code = re.sub(keywords, r'<span class="kw">\1</span>', code)
-    types = r"\b(int8|int16|int32|int64|uint8|uint16|uint32|uint64|float16|float32|float64|fp8_e4m3|fp8_e5m2|bf16_e8m7|tf32_e8m10|complex16|complex32|complex64|complex128|char|bool|datetime|string|data|list|set|map|tensor|task|int|uint|float|complex|none)\b"
+    types = r"\b(int8|int16|int32|int64|int128|uint8|uint16|uint32|uint64|uint128|float16|float32|float64|fp8_e4m3|fp8_e5m2|bf16_e8m7|tf32_e8m10|complex16|complex32|complex64|complex128|char|bool|datetime|string|data|list|set|map|tensor|rawptr|void|task|int|uint|float|complex|none)\b"
     code = re.sub(types, r'<span class="type">\1</span>', code)
     code = re.sub(r'("[^"]*")', r'<span class="str">\1</span>', code)
     code = re.sub(r"\b(\d+\.?\d*(?:[eE][+-]?\d+)?i?)\b", r'<span class="num">\1</span>', code)
@@ -1713,7 +1729,7 @@ def main():
     langs = ["pt", "en"] if args.lang == "all" else [args.lang]
     for lang in langs:
         generate_for_lang(lang)
-    print("GeraÃ§Ã£o HTML concluÃ­da com sucesso!")
+    print("Geração HTML concluída com sucesso!")
 
 
 if __name__ == "__main__":

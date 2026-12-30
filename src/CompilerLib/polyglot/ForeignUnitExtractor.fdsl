@@ -1,0 +1,911 @@
+#L ==============================================================================
+#L TheFlux Native Compiler: CompilerLib
+#L Modulo: ForeignUnitExtractor (Extracao e Compilacao de Unidades Estrangeiras)
+#L ==============================================================================
+
+contract (ForeignUnitExtractorContract) {
+      op polySplitCsvRaw (as string: csv) as list of string
+      op polyTypeToForeign (as string: lang, as string: ftype) as string
+      op polyWrapInlineSnippet (as string: lang, as string: sym, as string: pspec_csv, as string: ret_type, as string: body_code, as bool: for_shared) as string
+      op polyIsLangAbi (as string: raw_abi) as bool
+      op polyLangFromPath (as string: path) as string
+      op polyProcessFmirModule (as map: fmir_mod, as string: target, as string: triple, as map: opts) as map
+}
+
+agent (CompilerLib) impl ForeignUnitExtractorContract {
+      op polySplitCsvRaw (as string: csv) as list of string ==> {
+            mut as list of string: out = []
+            mut as int64: n = stdCollectionLength(csv)
+            mut as string: cur = ""
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > n ==> { break }
+                        _ ==> {
+                              mut as string: ch = csv[i]
+                              route {
+                                    ch == "," ==> {
+                                          route { cur != "" ==> { out = stdListPushBack(out, cur) } _ ==> {} }
+                                          cur = ""
+                                    }
+                                    _ ==> { cur = cur + ch }
+                              }
+                              i = i + 1
+                        }
+                  }
+            }
+            route { cur != "" ==> { out = stdListPushBack(out, cur) } _ ==> {} }
+            emit(nice, out, "ok")
+      }
+
+      op _polyFormatPythonBlock (as string: body_code, as string: indent) as string ==> {
+            mut as list of string: lines = []
+            mut as string: cur = ""
+            mut as int64: n = stdCollectionLength(body_code)
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > (n + 1) ==> { break }
+                        _ ==> {
+                              mut as string: ch = "\n"
+                              route { i <= n ==> { ch = body_code[i] } _ ==> {} }
+                              route {
+                                    ch == "\r" ==> {}
+                                    ch == "\n" ==> {
+                                          lines = stdListPushBack(lines, cur)
+                                          cur = ""
+                                    }
+                                    _ ==> { cur = cur + ch }
+                              }
+                              i = i + 1
+                        }
+                  }
+            }
+            mut as int64: nl = stdCollectionLength(lines)
+            mut as int64: min_lead = -1
+            mut as int64: li = 1
+            infinite {
+                  route {
+                        li > nl ==> { break }
+                        _ ==> {
+                              mut as string: ln = "" + lines[li]
+                              mut as int64: ll = stdCollectionLength(ln)
+                              mut as int64: ws = 0
+                              infinite {
+                                    route {
+                                          ws >= ll ==> { break }
+                                          ln[ws + 1] == " " or ln[ws + 1] == "\t" ==> { ws = ws + 1 }
+                                          _ ==> { break }
+                                    }
+                              }
+                              route {
+                                    ws < ll ==> {
+                                          route { min_lead < 0 or ws < min_lead ==> { min_lead = ws } _ ==> {} }
+                                    }
+                                    _ ==> {}
+                              }
+                              li = li + 1
+                        }
+                  }
+            }
+            route { min_lead < 0 ==> { min_lead = 0 } _ ==> {} }
+            mut as string: out = ""
+            li = 1
+            infinite {
+                  route {
+                        li > nl ==> { break }
+                        _ ==> {
+                              mut as string: ln = "" + lines[li]
+                              mut as int64: ll = stdCollectionLength(ln)
+                              mut as int64: ws = 0
+                              infinite {
+                                    route {
+                                          ws >= ll ==> { break }
+                                          ln[ws + 1] == " " or ln[ws + 1] == "\t" ==> { ws = ws + 1 }
+                                          _ ==> { break }
+                                    }
+                              }
+                              route {
+                                    ws >= ll ==> { out = out + "\n" }
+                                    _ ==> { out = out + indent + ln[(min_lead + 1)..ll] + "\n" }
+                              }
+                              li = li + 1
+                        }
+                  }
+            }
+            emit(nice, out, "ok")
+      }
+
+      op _polyMergeGoUnits (as list of string: go_srcs) as string ==> {
+            mut as list of string: c_pre = []
+            mut as list of string: go_imps = []
+            mut as list of string: go_decls = []
+            mut as map: imp_seen = map{}
+            imp_seen["\"C\""] = true
+
+            mut as int64: ns = stdCollectionLength(go_srcs)
+            mut as int64: si = 1
+            infinite {
+                  route {
+                        si > ns ==> { break }
+                        _ ==> {
+                              mut as string: src = "" + go_srcs[si]
+                              mut as int64: sn = stdCollectionLength(src)
+                              mut as string: cur = ""
+                              mut as bool: in_cblk = false
+                              mut as bool: in_impblk = false
+                              mut as int64: k = 1
+                              infinite {
+                                    route {
+                                          k > (sn + 1) ==> { break }
+                                          _ ==> {
+                                                mut as string: ch = "\n"
+                                                route { k <= sn ==> { ch = src[k] } _ ==> {} }
+                                                route {
+                                                      ch == "\r" ==> { k = k + 1 }
+                                                      ch == "\n" ==> {
+                                                            mut as int64: cl = stdCollectionLength(cur)
+                                                            mut as int64: a = 1
+                                                            mut as int64: b = cl
+                                                            infinite { route { a <= b and (cur[a] == " " or cur[a] == "\t") ==> { a = a + 1 } _ ==> { break } } }
+                                                            infinite { route { b >= a and (cur[b] == " " or cur[b] == "\t") ==> { b = b - 1 } _ ==> { break } } }
+                                                            mut as string: tr = ""
+                                                            route { a <= b ==> { tr = cur[a..b] } _ ==> {} }
+                                                            mut as int64: tl = stdCollectionLength(tr)
+                                                            route {
+                                                                  in_cblk ==> {
+                                                                        c_pre = stdListPushBack(c_pre, cur)
+                                                                        route { tl >= 2 and stdStringContains(tr, "*/") ==> { in_cblk = false } _ ==> {} }
+                                                                  }
+                                                                  in_impblk ==> {
+                                                                        route {
+                                                                              tr == ")" ==> { in_impblk = false }
+                                                                              tr != "" and not stdMapContainsKey(imp_seen, tr) ==> {
+                                                                                    imp_seen[tr] = true
+                                                                                    go_imps = stdListPushBack(go_imps, "import " + tr)
+                                                                              }
+                                                                              _ ==> {}
+                                                                        }
+                                                                  }
+                                                                  tl >= 7 and tr[1..7] == "package" ==> {}
+                                                                  tr == "func main() {}" or tr == "func main(){}" ==> {}
+                                                                  tl >= 2 and tr[1..2] == "/*" ==> {
+                                                                        c_pre = stdListPushBack(c_pre, cur)
+                                                                        route { not stdStringContains(tr, "*/") ==> { in_cblk = true } _ ==> {} }
+                                                                  }
+                                                                  tr == "import \"C\"" ==> {}
+                                                                  tr == "import (" ==> { in_impblk = true }
+                                                                  tl > 7 and tr[1..7] == "import " ==> {
+                                                                        mut as string: imp_item = tr[8..tl]
+                                                                        route {
+                                                                              not stdMapContainsKey(imp_seen, imp_item) ==> {
+                                                                                    imp_seen[imp_item] = true
+                                                                                    go_imps = stdListPushBack(go_imps, cur)
+                                                                              }
+                                                                              _ ==> {}
+                                                                        }
+                                                                  }
+                                                                  _ ==> {
+                                                                        go_decls = stdListPushBack(go_decls, cur)
+                                                                  }
+                                                            }
+                                                            cur = ""
+                                                            k = k + 1
+                                                      }
+                                                      _ ==> { cur = cur + ch; k = k + 1 }
+                                                }
+                                          }
+                                    }
+                              }
+                              si = si + 1
+                        }
+                  }
+            }
+
+            mut as string: out = "package main\n"
+            mut as int64: ci = 1
+            infinite { route { ci > stdCollectionLength(c_pre) ==> { break } _ ==> { out = out + ("" + c_pre[ci]) + "\n"; ci = ci + 1 } } }
+            out = out + "import \"C\"\n"
+            mut as int64: ii = 1
+            infinite { route { ii > stdCollectionLength(go_imps) ==> { break } _ ==> { out = out + ("" + go_imps[ii]) + "\n"; ii = ii + 1 } } }
+            mut as int64: di = 1
+            infinite { route { di > stdCollectionLength(go_decls) ==> { break } _ ==> { out = out + ("" + go_decls[di]) + "\n"; di = di + 1 } } }
+            out = out + "func main() {}\n"
+            emit(nice, out, "ok")
+      }
+
+      op polyTypeToForeign (as string: lang, as string: ftype) as string ==> {
+            mut as string: nlang = polyNormalizeLang(lang)
+            mut as string: ft = ftype
+            route { ft == "" ==> { ft = "int64" } _ ==> {} }
+            route {
+                  nlang == "c" or nlang == "cpp" or nlang == "cuda" or nlang == "python" ==> {
+                        route {
+                              ft == "void" ==> { emit(nice, "void", "ok") }
+                              ft == "bool" ==> { emit(nice, "bool", "ok") }
+                              ft == "int8" ==> { emit(nice, "int8_t", "ok") }
+                              ft == "uint8" ==> { emit(nice, "uint8_t", "ok") }
+                              ft == "int16" ==> { emit(nice, "int16_t", "ok") }
+                              ft == "uint16" ==> { emit(nice, "uint16_t", "ok") }
+                              ft == "int32" ==> { emit(nice, "int32_t", "ok") }
+                              ft == "uint32" ==> { emit(nice, "uint32_t", "ok") }
+                              ft == "float32" ==> { emit(nice, "float", "ok") }
+                              ft == "float64" or ft == "float" ==> { emit(nice, "double", "ok") }
+                              ft == "rawptr" ==> { emit(nice, "void*", "ok") }
+                              ft == "string" ==> { emit(nice, "const char*", "ok") }
+                              ft == "uint64" ==> { emit(nice, "uint64_t", "ok") }
+                              _ ==> { emit(nice, "int64_t", "ok") }
+                        }
+                  }
+                  nlang == "rust" ==> {
+                        route {
+                              ft == "void" ==> { emit(nice, "()", "ok") }
+                              ft == "bool" ==> { emit(nice, "bool", "ok") }
+                              ft == "int8" ==> { emit(nice, "i8", "ok") }
+                              ft == "uint8" ==> { emit(nice, "u8", "ok") }
+                              ft == "int16" ==> { emit(nice, "i16", "ok") }
+                              ft == "uint16" ==> { emit(nice, "u16", "ok") }
+                              ft == "int32" ==> { emit(nice, "i32", "ok") }
+                              ft == "uint32" ==> { emit(nice, "u32", "ok") }
+                              ft == "float32" ==> { emit(nice, "f32", "ok") }
+                              ft == "float64" or ft == "float" ==> { emit(nice, "f64", "ok") }
+                              ft == "rawptr" ==> { emit(nice, "*mut core::ffi::c_void", "ok") }
+                              ft == "string" ==> { emit(nice, "*const i8", "ok") }
+                              ft == "uint64" ==> { emit(nice, "u64", "ok") }
+                              _ ==> { emit(nice, "i64", "ok") }
+                        }
+                  }
+                  nlang == "zig" ==> {
+                        route {
+                              ft == "void" ==> { emit(nice, "void", "ok") }
+                              ft == "bool" ==> { emit(nice, "bool", "ok") }
+                              ft == "int8" ==> { emit(nice, "i8", "ok") }
+                              ft == "uint8" ==> { emit(nice, "u8", "ok") }
+                              ft == "int16" ==> { emit(nice, "i16", "ok") }
+                              ft == "uint16" ==> { emit(nice, "u16", "ok") }
+                              ft == "int32" ==> { emit(nice, "i32", "ok") }
+                              ft == "uint32" ==> { emit(nice, "u32", "ok") }
+                              ft == "float32" ==> { emit(nice, "f32", "ok") }
+                              ft == "float64" or ft == "float" ==> { emit(nice, "f64", "ok") }
+                              ft == "rawptr" ==> { emit(nice, "?*anyopaque", "ok") }
+                              ft == "string" ==> { emit(nice, "[*:0]const u8", "ok") }
+                              ft == "uint64" ==> { emit(nice, "u64", "ok") }
+                              _ ==> { emit(nice, "i64", "ok") }
+                        }
+                  }
+                  nlang == "go" ==> {
+                        route {
+                              ft == "void" ==> { emit(nice, "", "ok") }
+                              ft == "bool" ==> { emit(nice, "bool", "ok") }
+                              ft == "int8" ==> { emit(nice, "int8", "ok") }
+                              ft == "uint8" ==> { emit(nice, "uint8", "ok") }
+                              ft == "int16" ==> { emit(nice, "int16", "ok") }
+                              ft == "uint16" ==> { emit(nice, "uint16", "ok") }
+                              ft == "int32" ==> { emit(nice, "int32", "ok") }
+                              ft == "uint32" ==> { emit(nice, "uint32", "ok") }
+                              ft == "float32" ==> { emit(nice, "float32", "ok") }
+                              ft == "float64" or ft == "float" ==> { emit(nice, "float64", "ok") }
+                              ft == "rawptr" ==> { emit(nice, "unsafe.Pointer", "ok") }
+                              ft == "string" ==> { emit(nice, "*C.char", "ok") }
+                              ft == "uint64" ==> { emit(nice, "uint64", "ok") }
+                              _ ==> { emit(nice, "int64", "ok") }
+                        }
+                  }
+                  nlang == "fortran" ==> {
+                        route {
+                              ft == "int32" ==> { emit(nice, "integer(c_int32_t)", "ok") }
+                              ft == "float32" ==> { emit(nice, "real(c_float)", "ok") }
+                              ft == "float64" or ft == "float" ==> { emit(nice, "real(c_double)", "ok") }
+                              ft == "rawptr" ==> { emit(nice, "type(c_ptr)", "ok") }
+                              _ ==> { emit(nice, "integer(c_int64_t)", "ok") }
+                        }
+                  }
+                  nlang == "pascal" ==> {
+                        route {
+                              ft == "bool" ==> { emit(nice, "Boolean", "ok") }
+                              ft == "int32" ==> { emit(nice, "Int32", "ok") }
+                              ft == "uint32" ==> { emit(nice, "UInt32", "ok") }
+                              ft == "float32" ==> { emit(nice, "Single", "ok") }
+                              ft == "float64" or ft == "float" ==> { emit(nice, "Double", "ok") }
+                              ft == "rawptr" ==> { emit(nice, "Pointer", "ok") }
+                              ft == "string" ==> { emit(nice, "PChar", "ok") }
+                              _ ==> { emit(nice, "Int64", "ok") }
+                        }
+                  }
+                  _ ==> { emit(nice, "i64", "ok") }
+            }
+      }
+
+      op polyWrapInlineSnippet (as string: lang, as string: sym, as string: pspec_csv, as string: ret_type, as string: body_code, as bool: for_shared) as string ==> {
+            mut as string: nlang = polyNormalizeLang(lang)
+            mut as list of string: pitems = polySplitCsvRaw(pspec_csv)
+            mut as int64: np = stdCollectionLength(pitems)
+
+            mut as list of string: pnames = []
+            mut as list of string: ptypes = []
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > np ==> { break }
+                        _ ==> {
+                              mut as string: it = "" + pitems[i]
+                              mut as int64: il = stdCollectionLength(it)
+                              mut as int64: cpos = 0
+                              mut as int64: k = 1
+                              infinite {
+                                    route {
+                                          k > il ==> { break }
+                                          it[k] == ":" ==> { cpos = k; break }
+                                          _ ==> { k = k + 1 }
+                                    }
+                              }
+                              mut as string: pn = "arg" + ("" + i)
+                              mut as string: pt = "int64"
+                              route {
+                                    cpos > 1 ==> {
+                                          pn = it[1..(cpos - 1)]
+                                          route { cpos < il ==> { pt = it[(cpos + 1)..il] } _ ==> {} }
+                                    }
+                                    cpos == 0 and it != "" ==> { pn = it }
+                                    _ ==> {}
+                              }
+                              pnames = stdListPushBack(pnames, pn)
+                              ptypes = stdListPushBack(ptypes, pt)
+                              i = i + 1
+                        }
+                  }
+            }
+
+            route {
+                  nlang == "c" or nlang == "cpp" or nlang == "cuda" ==> {
+                        mut as string: hdr = "#include <stdint.h>\n#include <stdbool.h>\n"
+                        route { nlang == "cuda" ==> { hdr = hdr + "#include <cuda_runtime.h>\n" } _ ==> {} }
+                        mut as string: lnk = ""
+                        route { nlang == "cpp" or nlang == "cuda" ==> { lnk = "extern \"C\" " } _ ==> {} }
+                        mut as string: exp_macro = ""
+                        mut as string: exp_attr = ""
+                        route {
+                              for_shared ==> {
+                                    exp_macro = "#ifdef _WIN32\n#define _FLUX_POLY_EXPORT __declspec(dllexport)\n#else\n#define _FLUX_POLY_EXPORT\n#endif\n"
+                                    exp_attr = "_FLUX_POLY_EXPORT "
+                              }
+                              _ ==> {}
+                        }
+                        mut as string: plist = ""
+                        i = 1
+                        infinite {
+                              route {
+                                    i > np ==> { break }
+                                    _ ==> {
+                                          mut as string: decl = polyTypeToForeign(nlang, "" + ptypes[i]) + " " + ("" + pnames[i])
+                                          route { plist == "" ==> { plist = decl } _ ==> { plist = plist + ", " + decl } }
+                                          i = i + 1
+                                    }
+                              }
+                        }
+                        route { plist == "" ==> { plist = "void" } _ ==> {} }
+                        mut as string: cret = polyTypeToForeign(nlang, ret_type)
+                        emit(nice, hdr + exp_macro + lnk + exp_attr + cret + " " + sym + "(" + plist + ") {\n" + body_code + "\n}\n", "ok")
+                  }
+                  nlang == "rust" ==> {
+                        mut as string: plist = ""
+                        i = 1
+                        infinite {
+                              route {
+                                    i > np ==> { break }
+                                    _ ==> {
+                                          mut as string: decl = ("" + pnames[i]) + ": " + polyTypeToForeign("rust", "" + ptypes[i])
+                                          route { plist == "" ==> { plist = decl } _ ==> { plist = plist + ", " + decl } }
+                                          i = i + 1
+                                    }
+                              }
+                        }
+                        mut as string: rret = polyTypeToForeign("rust", ret_type)
+                        emit(nice, "#[no_mangle]\npub extern \"C\" fn " + sym + "(" + plist + ") -> " + rret + " {\n" + body_code + "\n}\n", "ok")
+                  }
+                  nlang == "zig" ==> {
+                        mut as string: plist = ""
+                        i = 1
+                        infinite {
+                              route {
+                                    i > np ==> { break }
+                                    _ ==> {
+                                          mut as string: decl = ("" + pnames[i]) + ": " + polyTypeToForeign("zig", "" + ptypes[i])
+                                          route { plist == "" ==> { plist = decl } _ ==> { plist = plist + ", " + decl } }
+                                          i = i + 1
+                                    }
+                              }
+                        }
+                        mut as string: zret = polyTypeToForeign("zig", ret_type)
+                        emit(nice, "export fn " + sym + "(" + plist + ") callconv(.c) " + zret + " {\n" + body_code + "\n}\n", "ok")
+                  }
+                  nlang == "go" ==> {
+                        mut as string: plist = ""
+                        i = 1
+                        infinite {
+                              route {
+                                    i > np ==> { break }
+                                    _ ==> {
+                                          mut as string: decl = ("" + pnames[i]) + " " + polyTypeToForeign("go", "" + ptypes[i])
+                                          route { plist == "" ==> { plist = decl } _ ==> { plist = plist + ", " + decl } }
+                                          i = i + 1
+                                    }
+                              }
+                        }
+                        mut as string: gret = polyTypeToForeign("go", ret_type)
+                        mut as string: gret_sp = ""
+                        route { gret != "" ==> { gret_sp = " " + gret } _ ==> {} }
+                        emit(nice, "package main\nimport \"C\"\nimport \"unsafe\"\nvar _ = unsafe.Sizeof(0)\n//export " + sym + "\nfunc " + sym + "(" + plist + ")" + gret_sp + " {\n" + body_code + "\n}\nfunc main() {}\n", "ok")
+                  }
+                  nlang == "python" ==> {
+                        mut as string: plist = ""
+                        i = 1
+                        infinite {
+                              route {
+                                    i > np ==> { break }
+                                    _ ==> {
+                                          mut as string: pn = "" + pnames[i]
+                                          route { plist == "" ==> { plist = pn } _ ==> { plist = plist + ", " + pn } }
+                                          i = i + 1
+                                    }
+                              }
+                        }
+                        mut as string: ibody = _polyFormatPythonBlock(body_code, "    ")
+                        emit(nice, "def " + sym + "(" + plist + "):\n" + ibody, "ok")
+                  }
+                  nlang == "fortran" ==> {
+                        mut as string: plist = ""
+                        mut as string: pdecls = ""
+                        i = 1
+                        infinite {
+                              route {
+                                    i > np ==> { break }
+                                    _ ==> {
+                                          mut as string: pn = "" + pnames[i]
+                                          mut as string: ft = polyTypeToForeign("fortran", "" + ptypes[i])
+                                          route { plist == "" ==> { plist = pn } _ ==> { plist = plist + ", " + pn } }
+                                          pdecls = pdecls + "  " + ft + ", value :: " + pn + "\n"
+                                          i = i + 1
+                                    }
+                              }
+                        }
+                        mut as string: fret = polyTypeToForeign("fortran", ret_type)
+                        route {
+                              ret_type == "void" ==> {
+                                    emit(nice, "subroutine " + sym + "(" + plist + ") bind(C, name=\"" + sym + "\")\n  use, intrinsic :: iso_c_binding\n" + pdecls + body_code + "\nend subroutine\n", "ok")
+                              }
+                              _ ==> {
+                                    emit(nice, "function " + sym + "(" + plist + ") result(res) bind(C, name=\"" + sym + "\")\n  use, intrinsic :: iso_c_binding\n" + pdecls + "  " + fret + " :: res\n" + body_code + "\nend function\n", "ok")
+                              }
+                        }
+                  }
+                  nlang == "pascal" ==> {
+                        mut as string: plist = ""
+                        i = 1
+                        infinite {
+                              route {
+                                    i > np ==> { break }
+                                    _ ==> {
+                                          mut as string: decl = ("" + pnames[i]) + ": " + polyTypeToForeign("pascal", "" + ptypes[i])
+                                          route { plist == "" ==> { plist = decl } _ ==> { plist = plist + "; " + decl } }
+                                          i = i + 1
+                                    }
+                              }
+                        }
+                        mut as string: hdr = "library " + sym + "_lib;\n{$mode objfpc}{$H+}\n"
+                        route {
+                              ret_type == "void" ==> {
+                                    emit(nice, hdr + "procedure " + sym + "(" + plist + "); cdecl;\nbegin\n" + body_code + "\nend;\nexports " + sym + " name '" + sym + "';\nbegin\nend.\n", "ok")
+                              }
+                              _ ==> {
+                                    mut as string: pret = polyTypeToForeign("pascal", ret_type)
+                                    emit(nice, hdr + "function " + sym + "(" + plist + "): " + pret + "; cdecl;\nbegin\n" + body_code + "\nend;\nexports " + sym + " name '" + sym + "';\nbegin\nend.\n", "ok")
+                              }
+                        }
+                  }
+                  nlang == "nasm" ==> {
+                        mut as string: hdr = "default rel\n"
+                        hdr = hdr + "%ifidn __OUTPUT_FORMAT__, win64\n%define arg1 rcx\n%define arg2 rdx\n%define arg3 r8\n%define arg4 r9\n%else\n%define arg1 rdi\n%define arg2 rsi\n%define arg3 rdx\n%define arg4 rcx\n%endif\n"
+                        hdr = hdr + "section .text\nglobal " + sym + "\n" + sym + ":\n" + body_code + "\n    ret\n"
+                        emit(nice, hdr, "ok")
+                  }
+                  _ ==> {
+                        emit(nice, ".text\n.globl " + sym + "\n" + sym + ":\n" + body_code + "\n  ret\n", "ok")
+                  }
+            }
+      }
+
+      op polyIsLangAbi (as string: raw_abi) as bool ==> {
+            route {
+                  raw_abi == "c" or raw_abi == "cpp" or raw_abi == "c++" or raw_abi == "rust" or raw_abi == "zig" or raw_abi == "pascal" or raw_abi == "fortran" or raw_abi == "f77" or raw_abi == "asm" or raw_abi == "nasm" or raw_abi == "go" or raw_abi == "golang" or raw_abi == "cuda" or raw_abi == "cu" or raw_abi == "nvcc" or raw_abi == "python" or raw_abi == "py" or raw_abi == "python3" ==> {
+                        emit(nice, true, "ok")
+                  }
+                  _ ==> { emit(nice, false, "ok") }
+            }
+      }
+
+      op polyLangFromPath (as string: path) as string ==> {
+            mut as int64: n = stdCollectionLength(path)
+            route {
+                  n >= 2 and path[(n - 1)..n] == ".c" ==> { emit(nice, "c", "ok") }
+                  n >= 4 and (path[(n - 3)..n] == ".cpp" or path[(n - 3)..n] == ".cxx") ==> { emit(nice, "cpp", "ok") }
+                  n >= 3 and path[(n - 2)..n] == ".rs" ==> { emit(nice, "rust", "ok") }
+                  n >= 4 and path[(n - 3)..n] == ".zig" ==> { emit(nice, "zig", "ok") }
+                  n >= 4 and path[(n - 3)..n] == ".pas" ==> { emit(nice, "pascal", "ok") }
+                  n >= 4 and (path[(n - 3)..n] == ".f90" or path[(n - 3)..n] == ".f95" or path[(n - 3)..n] == ".f77") ==> { emit(nice, "fortran", "ok") }
+                  n >= 3 and path[(n - 2)..n] == ".go" ==> { emit(nice, "go", "ok") }
+                  n >= 3 and path[(n - 2)..n] == ".cu" ==> { emit(nice, "cuda", "ok") }
+                  n >= 3 and path[(n - 2)..n] == ".py" ==> { emit(nice, "python", "ok") }
+                  n >= 4 and path[(n - 3)..n] == ".asm" ==> { emit(nice, "nasm", "ok") }
+                  n >= 2 and (path[(n - 1)..n] == ".f" or path[(n - 1)..n] == ".s" or path[(n - 1)..n] == ".S") ==> {
+                        route { path[n] == "f" ==> { emit(nice, "fortran", "ok") } _ ==> { emit(nice, "asm", "ok") } }
+                  }
+                  _ ==> { emit(nice, "", "ok") }
+            }
+      }
+
+      op _polyCollectUnitSpecs (as map: mod, as string: lang, as string: src_text, as string: src_path) as map ==> {
+            mut as map: ext_funcs = map{}
+            route { stdMapContainsKey(mod, "extern_funcs") ==> { ext_funcs = mod["extern_funcs"] } _ ==> {} }
+            mut as list of data: ekeys = []
+            route { stdMapContainsKey(mod, "extern_keys") ==> { ekeys = mod["extern_keys"] } _ ==> {} }
+            mut as string: nlang = polyNormalizeLang(lang)
+            mut as string: py_specs = ""
+            mut as string: sym_csv = ""
+            mut as map: seen = map{}
+            mut as int64: n = stdCollectionLength(ekeys)
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > n ==> { break }
+                        _ ==> {
+                              mut as string: k = "" + ekeys[i]
+                              route {
+                                    stdMapContainsKey(ext_funcs, k) ==> {
+                                          mut as map: ed = ext_funcs[k]
+                                          mut as string: csym = "" + ed["csym"]
+                                          mut as string: eskind = "" + ed["src_kind"]
+                                          mut as string: espath = "" + ed["src_path"]
+                                          mut as string: eabi = polyNormalizeLang("" + ed["abi"])
+                                          mut as bool: matched = false
+                                          route {
+                                                src_path != "" and eskind == "file" and espath == src_path ==> { matched = true }
+                                                src_path == "" and eskind != "file" and eskind != "from" ==> {
+                                                      route {
+                                                            eabi == nlang ==> { matched = true }
+                                                            src_text != "" and csym != "" and stdStringContains(src_text, csym) ==> { matched = true }
+                                                            _ ==> {}
+                                                      }
+                                                }
+                                                _ ==> {}
+                                          }
+                                          route {
+                                                matched and csym != "" and not stdMapContainsKey(seen, csym) ==> {
+                                                      seen[csym] = true
+                                                      route { sym_csv == "" ==> { sym_csv = csym } _ ==> { sym_csv = sym_csv + "," + csym } }
+                                                      py_specs = py_specs + csym + "|" + ("" + ed["ret_type"]) + "|" + ("" + ed["param_types_csv"]) + ";"
+                                                }
+                                                _ ==> {}
+                                          }
+                                    }
+                                    _ ==> {}
+                              }
+                              i = i + 1
+                        }
+                  }
+            }
+            mut as map: info = map{}
+            info["sym_csv"] = sym_csv
+            info["py_specs"] = py_specs
+            emit(nice, info, "ok")
+      }
+
+      op _polyExtractInlineTypeCsv (as string: pspec_csv) as string ==> {
+            mut as list of string: items = polySplitCsvRaw(pspec_csv)
+            mut as int64: n = stdCollectionLength(items)
+            mut as string: out = ""
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > n ==> { break }
+                        _ ==> {
+                              mut as string: it = "" + items[i]
+                              mut as int64: il = stdCollectionLength(it)
+                              mut as int64: cpos = 0
+                              mut as int64: k = 1
+                              infinite { route { k > il ==> { break } it[k] == ":" ==> { cpos = k; break } _ ==> { k = k + 1 } } }
+                              mut as string: pt = "int64"
+                              route { cpos > 0 and cpos < il ==> { pt = it[(cpos + 1)..il] } _ ==> {} }
+                              route { out == "" ==> { out = pt } _ ==> { out = out + "," + pt } }
+                              i = i + 1
+                        }
+                  }
+            }
+            emit(nice, out, "ok")
+      }
+
+      op polyProcessFmirModule (as map: fmir_mod, as string: target, as string: triple, as map: opts) as map ==> {
+            mut as map: mod = fmir_mod
+            mut as map: out = map{}
+            out["success"] = true
+            out["module"] = mod
+            out["errors"] = []
+
+            mut as list of data: errs = []
+            mut as list of data: fblocks = []
+            route { stdMapContainsKey(mod, "foreign_blocks") ==> { fblocks = mod["foreign_blocks"] } _ ==> {} }
+            mut as list of data: ext_libs = []
+            route { stdMapContainsKey(mod, "extern_libs") ==> { ext_libs = mod["extern_libs"] } _ ==> {} }
+            mut as list of data: pkeys = []
+            route { stdMapContainsKey(mod, "poly_inline_keys") ==> { pkeys = mod["poly_inline_keys"] } _ ==> {} }
+            mut as map: psites = map{}
+            route { stdMapContainsKey(mod, "poly_inline") ==> { psites = mod["poly_inline"] } _ ==> {} }
+
+            #L Coleta arquivos fonte estrangeiros declarados com extern "<lang>" file "<path>"
+            mut as list of map: poly_files = []
+            mut as int64: nel = stdCollectionLength(ext_libs)
+            mut as int64: ei = 1
+            infinite {
+                  route {
+                        ei > nel ==> { break }
+                        _ ==> {
+                              mut as map: le = ext_libs[ei]
+                              mut as string: lkind = "" + le["kind"]
+                              mut as string: lpath = "" + le["path"]
+                              mut as string: labi = "" + le["abi"]
+                              mut as string: flang = polyLangFromPath(lpath)
+                              route {
+                                    flang == "" and polyIsLangAbi(labi) ==> { flang = polyNormalizeLang(labi) }
+                                    _ ==> {}
+                              }
+                              route {
+                                    lkind == "file" and flang != "" ==> {
+                                          mut as map: pf = map{}
+                                          pf["lang"] = flang
+                                          pf["path"] = lpath
+                                          pf["contract"] = "" + le["contract"]
+                                          poly_files = stdListPushBack(poly_files, pf)
+                                    }
+                                    _ ==> {}
+                              }
+                              ei = ei + 1
+                        }
+                  }
+            }
+
+            mut as int64: nfb = stdCollectionLength(fblocks)
+            mut as int64: npf = stdCollectionLength(poly_files)
+            mut as int64: npi = stdCollectionLength(pkeys)
+            route {
+                  nfb == 0 and npf == 0 and npi == 0 ==> {
+                        mod["poly_objects"] = []
+                        mod["poly_shared_libs"] = []
+                        mod["poly_sym_libs"] = map{}
+                        mod["poly_link_flags"] = []
+                        out["module"] = mod
+                        emit(nice, out, "ok")
+                  }
+                  _ ==> {}
+            }
+
+            #L Rejeicao rigida em WebAssembly para unidades estrangeiras nativas do host (POLY003)
+            mut as bool: is_wasm = (target == "was" or target == "was-1.0" or target == "was-2.0" or target == "was-3.0" or target == "was1" or target == "was2" or target == "was3" or target == "wat" or target == "wat-1.0" or target == "wat-2.0" or target == "wat-3.0" or target == "wat1" or target == "wat2" or target == "wat3" or target == "wasm" or target == "wasm-1.0" or target == "wasm-2.0" or target == "wasm-3.0")
+            route {
+                  is_wasm ==> {
+                        errs = stdListPushBack(errs, "[POLY003 - FOREIGN_UNSUPPORTED_TARGET]: Unidades estrangeiras (foreign / inline poliglota / extern file) nao sao suportadas no alvo WebAssembly (" + target + "). Utilize '--target llvm', '--target in', '--target vm' ou '--target vmr'.")
+                        out["success"] = false
+                        out["errors"] = errs
+                        emit(nice, out, "ok")
+                  }
+                  _ ==> {}
+            }
+
+            mut as string: comp_mode = "shared"
+            route {
+                  target == "llvm" or target == "lv" ==> { comp_mode = "obj" }
+                  _ ==> {}
+            }
+
+            mut as list of string: override_list = []
+            route { stdMapContainsKey(opts, "foreign_cc") ==> { override_list = opts["foreign_cc"] } _ ==> {} }
+            mut as map: comp_opts = map{}
+            comp_opts["foreign_overrides"] = polyParseCliOverrides(override_list)
+            comp_opts["toml_cfg"] = polyLoadConfigToml("polyglot.toml")
+
+            mut as list of string: poly_objs = []
+            mut as list of string: poly_shared = []
+            mut as list of string: poly_flags = []
+            mut as map: poly_sym_libs = map{}
+            mut as map: poly_file_libs = map{}
+            mut as bool: for_shared = (comp_mode == "shared")
+            mut as list of string: go_bundle_srcs = []
+            mut as string: go_bundle_exports = ""
+
+            #L 1. Compila blocos foreign "<lang>" { ... }
+            mut as int64: fi = 1
+            infinite {
+                  route {
+                        fi > nfb ==> { break }
+                        _ ==> {
+                              mut as map: fb = fblocks[fi]
+                              mut as string: flg = polyNormalizeLang("" + fb["lang"])
+                              mut as string: fcd = "" + fb["code"]
+                              route { flg == "python" ==> { fcd = _polyFormatPythonBlock(fcd, "") } _ ==> {} }
+                              mut as map: sp_info = _polyCollectUnitSpecs(mod, flg, fcd, "")
+                              route {
+                                    flg == "go" and comp_mode == "obj" ==> {
+                                          go_bundle_srcs = stdListPushBack(go_bundle_srcs, fcd)
+                                          route {
+                                                ("" + sp_info["sym_csv"]) != "" ==> {
+                                                      route { go_bundle_exports == "" ==> { go_bundle_exports = "" + sp_info["sym_csv"] } _ ==> { go_bundle_exports = go_bundle_exports + "," + ("" + sp_info["sym_csv"]) } }
+                                                }
+                                                _ ==> {}
+                                          }
+                                    }
+                                    _ ==> {
+                                          comp_opts["export_syms"] = "" + sp_info["sym_csv"]
+                                          comp_opts["py_specs"] = "" + sp_info["py_specs"]
+                                          mut as map: cres = polyCompileUnit("foreign_blk_" + fi, flg, fcd, "", comp_mode, triple, comp_opts)
+                                          comp_opts["export_syms"] = ""
+                                          comp_opts["py_specs"] = ""
+                                          route {
+                                                cres["success"] != true ==> { errs = stdListPushBack(errs, cres["error"]) }
+                                                _ ==> {
+                                                      mut as string: art = "" + cres["artifact"]
+                                                      mut as string: llibs = "" + cres["link_libs"]
+                                                      route { for_shared ==> { poly_shared = stdListPushBack(poly_shared, art) } _ ==> { poly_objs = stdListPushBack(poly_objs, art) } }
+                                                      route { llibs != "" ==> { poly_flags = stdListPushBack(poly_flags, llibs) } _ ==> {} }
+                                                }
+                                          }
+                                    }
+                              }
+                              fi = fi + 1
+                        }
+                  }
+            }
+
+            #L 2. Compila arquivos externos declarados via extern "<lang>" file "<path>"
+            mut as int64: pfi = 1
+            infinite {
+                  route {
+                        pfi > npf ==> { break }
+                        _ ==> {
+                              mut as map: pf = poly_files[pfi]
+                              mut as string: pflg = polyNormalizeLang("" + pf["lang"])
+                              mut as string: pfpath = "" + pf["path"]
+                              mut as map: sp_info = _polyCollectUnitSpecs(mod, pflg, "", pfpath)
+                              route {
+                                    pflg == "go" and comp_mode == "obj" and stdIoFileExists(pfpath) ==> {
+                                          go_bundle_srcs = stdListPushBack(go_bundle_srcs, stdIoReadFile(pfpath))
+                                          route {
+                                                ("" + sp_info["sym_csv"]) != "" ==> {
+                                                      route { go_bundle_exports == "" ==> { go_bundle_exports = "" + sp_info["sym_csv"] } _ ==> { go_bundle_exports = go_bundle_exports + "," + ("" + sp_info["sym_csv"]) } }
+                                                }
+                                                _ ==> {}
+                                          }
+                                    }
+                                    _ ==> {
+                                          comp_opts["export_syms"] = "" + sp_info["sym_csv"]
+                                          comp_opts["py_specs"] = "" + sp_info["py_specs"]
+                                          mut as map: cres = polyCompileUnit("foreign_file_" + pfi, pflg, "", pfpath, comp_mode, triple, comp_opts)
+                                          comp_opts["export_syms"] = ""
+                                          comp_opts["py_specs"] = ""
+                                          route {
+                                                cres["success"] != true ==> { errs = stdListPushBack(errs, cres["error"]) }
+                                                _ ==> {
+                                                      mut as string: art = "" + cres["artifact"]
+                                                      mut as string: llibs = "" + cres["link_libs"]
+                                                      route {
+                                                            for_shared ==> {
+                                                                  poly_shared = stdListPushBack(poly_shared, art)
+                                                                  poly_file_libs[pfpath] = art
+                                                            }
+                                                            _ ==> { poly_objs = stdListPushBack(poly_objs, art) }
+                                                      }
+                                                      route { llibs != "" ==> { poly_flags = stdListPushBack(poly_flags, llibs) } _ ==> {} }
+                                                }
+                                          }
+                                    }
+                              }
+                              pfi = pfi + 1
+                        }
+                  }
+            }
+
+            #L 3. Compila snippets inline "<lang>" (...) { ... }
+            mut as int64: pi = 1
+            infinite {
+                  route {
+                        pi > npi ==> { break }
+                        _ ==> {
+                              mut as string: pk = "" + pkeys[pi]
+                              mut as map: ps = psites[pk]
+                              mut as string: ilang = polyNormalizeLang("" + ps["lang"])
+                              mut as string: isym = "" + ps["sym"]
+                              mut as string: pspec = "" + ps["params_spec"]
+                              mut as string: iret = "" + ps["ret_type"]
+                              mut as string: icode = "" + ps["code"]
+                              mut as string: wrapped = polyWrapInlineSnippet(ilang, isym, pspec, iret, icode, for_shared)
+                              route {
+                                    ilang == "go" and comp_mode == "obj" ==> {
+                                          go_bundle_srcs = stdListPushBack(go_bundle_srcs, wrapped)
+                                          route { go_bundle_exports == "" ==> { go_bundle_exports = isym } _ ==> { go_bundle_exports = go_bundle_exports + "," + isym } }
+                                    }
+                                    _ ==> {
+                                          comp_opts["export_sym"] = isym
+                                          comp_opts["export_syms"] = isym
+                                          route {
+                                                ilang == "python" ==> {
+                                                      comp_opts["py_specs"] = isym + "|" + iret + "|" + _polyExtractInlineTypeCsv(pspec) + ";"
+                                                }
+                                                _ ==> { comp_opts["py_specs"] = "" }
+                                          }
+                                          mut as map: cres = polyCompileUnit(pk, ilang, wrapped, "", comp_mode, triple, comp_opts)
+                                          comp_opts["export_sym"] = ""
+                                          comp_opts["export_syms"] = ""
+                                          comp_opts["py_specs"] = ""
+                                          route {
+                                                cres["success"] != true ==> { errs = stdListPushBack(errs, cres["error"]) }
+                                                _ ==> {
+                                                      mut as string: art = "" + cres["artifact"]
+                                                      mut as string: llibs = "" + cres["link_libs"]
+                                                      route {
+                                                            for_shared ==> {
+                                                                  poly_shared = stdListPushBack(poly_shared, art)
+                                                                  poly_sym_libs[pk] = art
+                                                            }
+                                                            _ ==> {
+                                                                  poly_objs = stdListPushBack(poly_objs, art)
+                                                            }
+                                                      }
+                                                      route { llibs != "" ==> { poly_flags = stdListPushBack(poly_flags, llibs) } _ ==> {} }
+                                                }
+                                          }
+                                    }
+                              }
+                              pi = pi + 1
+                        }
+                  }
+            }
+
+            #L 3b. Compilacao unificada de unidades Go estaticas (--target llvm) para evitar duplicacao de runtime Go
+            route {
+                  comp_mode == "obj" and stdCollectionLength(go_bundle_srcs) > 0 ==> {
+                        mut as string: go_merged = ""
+                        route {
+                              stdCollectionLength(go_bundle_srcs) == 1 ==> { go_merged = "" + go_bundle_srcs[1] }
+                              _ ==> { go_merged = _polyMergeGoUnits(go_bundle_srcs) }
+                        }
+                        comp_opts["export_syms"] = go_bundle_exports
+                        mut as map: gres = polyCompileUnit("go_bundle", "go", go_merged, "", "obj", triple, comp_opts)
+                        comp_opts["export_syms"] = ""
+                        route {
+                              gres["success"] != true ==> { errs = stdListPushBack(errs, gres["error"]) }
+                              _ ==> {
+                                    poly_objs = stdListPushBack(poly_objs, "" + gres["artifact"])
+                                    mut as string: gl = "" + gres["link_libs"]
+                                    route { gl != "" ==> { poly_flags = stdListPushBack(poly_flags, gl) } _ ==> {} }
+                              }
+                        }
+                  }
+                  _ ==> {}
+            }
+
+            route {
+                  stdCollectionLength(errs) > 0 ==> {
+                        out["success"] = false
+                        out["errors"] = errs
+                        emit(nice, out, "ok")
+                  }
+                  _ ==> {}
+            }
+
+            mod["poly_objects"] = poly_objs
+            mod["poly_shared_libs"] = poly_shared
+            mod["poly_sym_libs"] = poly_sym_libs
+            mod["poly_file_libs"] = poly_file_libs
+            mod["poly_link_flags"] = poly_flags
+            out["module"] = mod
+            emit(nice, out, "ok")
+      }
+}

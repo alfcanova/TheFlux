@@ -1,0 +1,1398 @@
+#L ==============================================================================
+#L TheFlux Native Compiler: CompilerLib
+#L Modulo: PolyglotToolchain (Deteccao Real e Compilacao Nativa Poliglota)
+#L ==============================================================================
+
+contract (PolyglotToolchainContract) {
+      op polyNormalizeLang (as string: raw_lang) as string
+      op polyParseCliOverrides (as list of string: override_list) as map
+      op polyLoadConfigToml (as string: toml_path) as map
+      op polyProbeExecutable (as string: cmd_name, as string: ver_flag) as map
+      op polyProbeToolchain (as string: lang, as map: cli_overrides, as map: toml_cfg) as map
+      op polyCompileUnit (as string: unit_id, as string: lang, as string: src_code, as string: src_file, as string: mode, as string: triple, as map: opts) as map
+}
+
+agent (CompilerLib) impl PolyglotToolchainContract {
+      op polyNormalizeLang (as string: raw_lang) as string ==> {
+            mut as string: s = raw_lang
+            route {
+                  s == "C" or s == "c" ==> { emit(nice, "c", "ok") }
+                  s == "cpp" or s == "c++" or s == "C++" or s == "cxx" or s == "CXX" ==> { emit(nice, "cpp", "ok") }
+                  s == "rust" or s == "Rust" or s == "rs" ==> { emit(nice, "rust", "ok") }
+                  s == "zig" or s == "Zig" ==> { emit(nice, "zig", "ok") }
+                  s == "pascal" or s == "Pascal" or s == "pas" or s == "fpc" or s == "delphi" ==> { emit(nice, "pascal", "ok") }
+                  s == "fortran" or s == "Fortran" or s == "f90" or s == "f95" or s == "f77" or s == "fortran77" ==> { emit(nice, "fortran", "ok") }
+                  s == "nasm" or s == "NASM" ==> { emit(nice, "nasm", "ok") }
+                  s == "asm" or s == "ASM" or s == "s" or s == "gas" ==> { emit(nice, "asm", "ok") }
+                  s == "go" or s == "Go" or s == "GO" or s == "golang" ==> { emit(nice, "go", "ok") }
+                  s == "cuda" or s == "Cuda" or s == "CUDA" or s == "cu" or s == "nvcc" ==> { emit(nice, "cuda", "ok") }
+                  s == "python" or s == "Python" or s == "PYTHON" or s == "py" or s == "python3" ==> { emit(nice, "python", "ok") }
+                  _ ==> { emit(nice, s, "ok") }
+            }
+      }
+
+      op _polyWinPath (as string: p) as string ==> {
+            mut as string: out = ""
+            mut as int64: n = stdCollectionLength(p)
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > n ==> { break }
+                        _ ==> {
+                              mut as string: ch = p[i]
+                              route { ch == "/" ==> { out = out + "\\" } _ ==> { out = out + ch } }
+                              i = i + 1
+                        }
+                  }
+            }
+            emit(nice, out, "ok")
+      }
+
+      op _polySanitizeId (as string: s) as string ==> {
+            mut as string: out = ""
+            mut as int64: n = stdCollectionLength(s)
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > n ==> { break }
+                        _ ==> {
+                              mut as string: ch = s[i]
+                              mut as bool: ok = (ch >= "a" and ch <= "z") or (ch >= "A" and ch <= "Z") or (ch >= "0" and ch <= "9") or ch == "_"
+                              route { ok ==> { out = out + ch } _ ==> { out = out + "_" } }
+                              i = i + 1
+                        }
+                  }
+            }
+            route { out == "" ==> { out = "u" } _ ==> {} }
+            emit(nice, out, "ok")
+      }
+
+      op _polyHashText16 (as string: txt) as string ==> {
+            mut as int64: n = stdStringByteLength(txt)
+            mut as int64: h1 = 2166136261
+            mut as int64: h2 = 33554467
+            route {
+                  n > 0 ==> {
+                        unsafe {
+                              mut as int64: p = stdLowRawStrPtr(txt)
+                              route {
+                                    p != 0 ==> {
+                                          mut as int64: i = 0
+                                          infinite (i < n) {
+                                                mut as int64: b = stdLowRawLoadU8(p + i)
+                                                h1 = ((h1 ^ b) * 16777619) & 4294967295
+                                                h2 = ((h2 * 65599) ^ (b + (i * 31) + 17)) & 4294967295
+                                                i = i + 1
+                                          }
+                                    }
+                                    _ ==> {}
+                              }
+                        }
+                  }
+                  _ ==> {}
+            }
+            mut as string: hx = "0123456789abcdef"
+            mut as string: out = ""
+            mut as int64: k = 0
+            infinite (k < 8) {
+                  mut as int64: sh = (7 - k) * 4
+                  out = out + hx[((h1 >> sh) & 15) + 1]
+                  k = k + 1
+            }
+            k = 0
+            infinite (k < 8) {
+                  mut as int64: sh = (7 - k) * 4
+                  out = out + hx[((h2 >> sh) & 15) + 1]
+                  k = k + 1
+            }
+            emit(nice, out, "ok")
+      }
+
+      op _polyPromoteFile (as string: src_f, as string: dst_f, as bool: is_win) as bool ==> {
+            route {
+                  stdIoFileExists(dst_f) ==> { emit(nice, true, "ok") }
+                  not stdIoFileExists(src_f) ==> { emit(nice, false, "ok") }
+                  _ ==> {}
+            }
+            route {
+                  is_win ==> {
+                        mut as string: sw = _polyWinPath(src_f)
+                        mut as string: dw = _polyWinPath(dst_f)
+                        mut as int64: _mv = stdOsExec("cmd /c if not exist \"" + dw + "\" move /Y \"" + sw + "\" \"" + dw + "\" >nul 2>&1")
+                  }
+                  _ ==> {
+                        mut as int64: _mv = stdOsExec("mv -n \"" + src_f + "\" \"" + dst_f + "\" >/dev/null 2>&1 || mv -f \"" + src_f + "\" \"" + dst_f + "\" >/dev/null 2>&1")
+                  }
+            }
+            emit(nice, stdIoFileExists(dst_f), "ok")
+      }
+
+      op _polyCleanDir (as string: dir_p, as bool: is_win) as bool ==> {
+            route {
+                  dir_p == "" ==> { emit(nice, true, "ok") }
+                  is_win ==> {
+                        mut as string: dw = _polyWinPath(dir_p)
+                        mut as int64: _rm = stdOsExec("cmd /c if exist \"" + dw + "\" rmdir /S /Q \"" + dw + "\" >nul 2>&1")
+                  }
+                  _ ==> {
+                        mut as int64: _rm = stdOsExec("rm -rf \"" + dir_p + "\" >/dev/null 2>&1")
+                  }
+            }
+            emit(nice, true, "ok")
+      }
+
+      op _polyHostIsWindows () as bool ==> {
+            route {
+                  stdIoDirExists("/dev") ==> { emit(nice, false, "ok") }
+                  _ ==> { emit(nice, true, "ok") }
+            }
+      }
+
+      op _polySplitCsv (as string: csv) as list of string ==> {
+            mut as list of string: out = []
+            mut as int64: n = stdCollectionLength(csv)
+            mut as string: cur = ""
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > n ==> { break }
+                        _ ==> {
+                              mut as string: ch = csv[i]
+                              route {
+                                    ch == "," ==> {
+                                          route { cur != "" ==> { out = stdListPushBack(out, cur) } _ ==> {} }
+                                          cur = ""
+                                    }
+                                    _ ==> { cur = cur + ch }
+                              }
+                              i = i + 1
+                        }
+                  }
+            }
+            route { cur != "" ==> { out = stdListPushBack(out, cur) } _ ==> {} }
+            emit(nice, out, "ok")
+      }
+
+      op _polyFindVcvars64 () as string ==> {
+            mut as list of string: cands = [
+                  "C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Auxiliary\\Build\\vcvars64.bat",
+                  "C:\\Program Files\\Microsoft Visual Studio\\2022\\Enterprise\\VC\\Auxiliary\\Build\\vcvars64.bat",
+                  "C:\\Program Files\\Microsoft Visual Studio\\2022\\Professional\\VC\\Auxiliary\\Build\\vcvars64.bat",
+                  "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Auxiliary\\Build\\vcvars64.bat",
+                  "C:\\Program Files\\Microsoft Visual Studio\\18\\Enterprise\\VC\\Auxiliary\\Build\\vcvars64.bat",
+                  "C:\\Program Files\\Microsoft Visual Studio\\18\\Community\\VC\\Auxiliary\\Build\\vcvars64.bat",
+                  "C:\\Program Files\\Microsoft Visual Studio\\18\\BuildTools\\VC\\Auxiliary\\Build\\vcvars64.bat"
+            ]
+            mut as int64: i = 1
+            mut as int64: n = stdCollectionLength(cands)
+            infinite {
+                  route {
+                        i > n ==> { break }
+                        stdIoFileExists("" + cands[i]) ==> { emit(nice, "" + cands[i], "ok") }
+                        _ ==> { i = i + 1 }
+                  }
+            }
+            emit(nice, "", "ok")
+      }
+
+      op _polyFindCudaRoot (as bool: is_win, as string: tool_cmd) as string ==> {
+            mut as string: env_cuda = stdOsGetEnv("CUDA_PATH")
+            route {
+                  env_cuda != "" ==> { emit(nice, env_cuda, "ok") }
+                  _ ==> {}
+            }
+            route {
+                  is_win ==> {
+                        mut as string: wh = stdOsExecOutput("cmd /c where " + tool_cmd + " 2>nul")
+                        mut as int64: wl = stdCollectionLength(wh)
+                        mut as int64: fl = 1
+                        infinite {
+                              route {
+                                    fl > wl ==> { break }
+                                    wh[fl] == "\n" or wh[fl] == "\r" ==> { break }
+                                    _ ==> { fl = fl + 1 }
+                              }
+                        }
+                        route {
+                              fl > 1 ==> {
+                                    mut as string: p1 = wh[1..(fl - 1)]
+                                    mut as int64: pl = stdCollectionLength(p1)
+                                    route {
+                                          pl > 17 and p1[(pl - 16)..pl] == "\\bin\\x64\\nvcc.exe" ==> { emit(nice, p1[1..(pl - 17)], "ok") }
+                                          pl > 13 and p1[(pl - 12)..pl] == "\\bin\\nvcc.exe" ==> { emit(nice, p1[1..(pl - 13)], "ok") }
+                                          _ ==> {}
+                                    }
+                              }
+                              _ ==> {}
+                        }
+                        route {
+                              stdIoDirExists("C:\\Program Files\\NVIDIA GPU Computing Toolkit\\CUDA\\v13.3") ==> {
+                                    emit(nice, "C:\\Program Files\\NVIDIA GPU Computing Toolkit\\CUDA\\v13.3", "ok")
+                              }
+                              stdIoDirExists("C:\\Program Files\\NVIDIA GPU Computing Toolkit\\CUDA\\v12.8") ==> {
+                                    emit(nice, "C:\\Program Files\\NVIDIA GPU Computing Toolkit\\CUDA\\v12.8", "ok")
+                              }
+                              stdIoDirExists("C:\\Program Files\\NVIDIA GPU Computing Toolkit\\CUDA\\v12.6") ==> {
+                                    emit(nice, "C:\\Program Files\\NVIDIA GPU Computing Toolkit\\CUDA\\v12.6", "ok")
+                              }
+                              _ ==> {}
+                        }
+                  }
+                  _ ==> {
+                        mut as string: wh = stdOsExecOutput("which " + tool_cmd + " 2>/dev/null")
+                        mut as int64: wl = stdCollectionLength(wh)
+                        mut as int64: fl = 1
+                        infinite {
+                              route {
+                                    fl > wl ==> { break }
+                                    wh[fl] == "\n" or wh[fl] == "\r" ==> { break }
+                                    _ ==> { fl = fl + 1 }
+                              }
+                        }
+                        route {
+                              fl > 1 ==> {
+                                    mut as string: p1 = wh[1..(fl - 1)]
+                                    mut as int64: pl = stdCollectionLength(p1)
+                                    route {
+                                          pl > 9 and p1[(pl - 8)..pl] == "/bin/nvcc" ==> { emit(nice, p1[1..(pl - 9)], "ok") }
+                                          _ ==> {}
+                                    }
+                              }
+                              _ ==> {}
+                        }
+                        route {
+                              stdIoDirExists("/usr/local/cuda") ==> { emit(nice, "/usr/local/cuda", "ok") }
+                              _ ==> {}
+                        }
+                  }
+            }
+            emit(nice, "", "ok")
+      }
+
+      op _polyResolveLinkLibs (as string: nlang, as string: mode, as bool: is_win, as string: go_ctor_obj, as string: cuda_root) as string ==> {
+            route {
+                  nlang == "rust" and is_win and mode != "shared" ==> { emit(nice, "-lbcrypt", "ok") }
+                  nlang == "cpp" and not is_win and mode != "shared" ==> { emit(nice, "-lstdc++", "ok") }
+                  nlang == "go" and mode != "shared" ==> {
+                        route {
+                              is_win ==> {
+                                    mut as string: prefix = ""
+                                    route { go_ctor_obj != "" ==> { prefix = "\"" + go_ctor_obj + "\" " } _ ==> {} }
+                                    emit(nice, prefix + "-lwinmm -lws2_32 -lntdll", "ok")
+                              }
+                              _ ==> { emit(nice, "-lpthread -lm", "ok") }
+                        }
+                  }
+                  nlang == "cuda" and mode != "shared" ==> {
+                        route {
+                              is_win ==> {
+                                    route {
+                                          cuda_root != "" ==> { emit(nice, "-L\"" + cuda_root + "\\lib\\x64\" -lcudart", "ok") }
+                                          _ ==> { emit(nice, "-lcudart", "ok") }
+                                    }
+                              }
+                              _ ==> {
+                                    route {
+                                          cuda_root != "" ==> { emit(nice, "-L\"" + cuda_root + "/lib64\" -Wl,-rpath,\"" + cuda_root + "/lib64\" -lcudart -lstdc++", "ok") }
+                                          _ ==> { emit(nice, "-lcudart -lstdc++", "ok") }
+                                    }
+                              }
+                        }
+                  }
+                  nlang == "pascal" and mode != "shared" ==> {
+                        route {
+                              is_win ==> { emit(nice, "-lkernel32", "ok") }
+                              _ ==> { emit(nice, "-ldl", "ok") }
+                        }
+                  }
+                  nlang == "python" and not is_win and mode != "shared" ==> { emit(nice, "-ldl", "ok") }
+                  _ ==> { emit(nice, "", "ok") }
+            }
+      }
+
+      op _polyScanExportSyms (as string: src_path, as string: nlang, as string: explicit_csv) as list of string ==> {
+            mut as list of string: out = []
+            mut as map: seen = map{}
+            mut as list of string: exp_list = _polySplitCsv(explicit_csv)
+            mut as int64: ei = 1
+            mut as int64: ne = stdCollectionLength(exp_list)
+            infinite {
+                  route {
+                        ei > ne ==> { break }
+                        _ ==> {
+                              mut as string: s = "" + exp_list[ei]
+                              route {
+                                    s != "" and not stdMapContainsKey(seen, s) ==> {
+                                          seen[s] = true
+                                          out = stdListPushBack(out, s)
+                                    }
+                                    _ ==> {}
+                              }
+                              ei = ei + 1
+                        }
+                  }
+            }
+            route {
+                  src_path == "" or not stdIoFileExists(src_path) ==> { emit(nice, out, "ok") }
+                  _ ==> {}
+            }
+            mut as list of string: lines = stdIoReadLines(src_path)
+            mut as int64: nl = stdCollectionLength(lines)
+            mut as int64: li = 1
+            infinite {
+                  route {
+                        li > nl ==> { break }
+                        _ ==> {
+                              mut as string: ln = "" + lines[li]
+                              mut as int64: ll = stdCollectionLength(ln)
+                              mut as int64: a = 1
+                              mut as int64: b = ll
+                              infinite { route { a <= b and (ln[a] == " " or ln[a] == "\t" or ln[a] == "\r") ==> { a = a + 1 } _ ==> { break } } }
+                              infinite { route { b >= a and (ln[b] == " " or ln[b] == "\t" or ln[b] == "\r") ==> { b = b - 1 } _ ==> { break } } }
+                              mut as string: tr = ""
+                              route { a <= b ==> { tr = ln[a..b] } _ ==> {} }
+                              mut as int64: tl = stdCollectionLength(tr)
+                              route {
+                                    nlang == "go" and tl > 9 and tr[1..9] == "//export " ==> {
+                                          mut as string: gs = tr[10..tl]
+                                          mut as int64: gpos = 1
+                                          mut as int64: gl = stdCollectionLength(gs)
+                                          infinite { route { gpos <= gl and (gs[gpos] == " " or gs[gpos] == "\t") ==> { gpos = gpos + 1 } _ ==> { break } } }
+                                          mut as int64: gend = gpos
+                                          infinite { route { gend <= gl and gs[gend] != " " and gs[gend] != "\t" and gs[gend] != ";" ==> { gend = gend + 1 } _ ==> { break } } }
+                                          route {
+                                                gend > gpos ==> {
+                                                      mut as string: gnm = gs[gpos..(gend - 1)]
+                                                      route { not stdMapContainsKey(seen, gnm) ==> { seen[gnm] = true; out = stdListPushBack(out, gnm) } _ ==> {} }
+                                                }
+                                                _ ==> {}
+                                          }
+                                    }
+                                    nlang == "nasm" and tl > 7 and tr[1..7] == "global " ==> {
+                                          mut as string: ns = tr[8..tl]
+                                          mut as int64: npos = 1
+                                          mut as int64: nsl = stdCollectionLength(ns)
+                                          infinite { route { npos <= nsl and (ns[npos] == " " or ns[npos] == "\t") ==> { npos = npos + 1 } _ ==> { break } } }
+                                          mut as int64: nend = npos
+                                          infinite { route { nend <= nsl and ns[nend] != " " and ns[nend] != "\t" and ns[nend] != ";" and ns[nend] != ":" ==> { nend = nend + 1 } _ ==> { break } } }
+                                          route {
+                                                nend > npos ==> {
+                                                      mut as string: nnm = ns[npos..(nend - 1)]
+                                                      route { not stdMapContainsKey(seen, nnm) ==> { seen[nnm] = true; out = stdListPushBack(out, nnm) } _ ==> {} }
+                                                }
+                                                _ ==> {}
+                                          }
+                                    }
+                                    nlang == "pascal" and tl > 8 and tr[1..8] == "exports " ==> {
+                                          mut as string: ps = tr[9..tl]
+                                          mut as int64: ppos = 1
+                                          mut as int64: psl = stdCollectionLength(ps)
+                                          infinite { route { ppos <= psl and (ps[ppos] == " " or ps[ppos] == "\t") ==> { ppos = ppos + 1 } _ ==> { break } } }
+                                          mut as int64: pend = ppos
+                                          infinite { route { pend <= psl and ps[pend] != " " and ps[pend] != "\t" and ps[pend] != ";" and ps[pend] != "," ==> { pend = pend + 1 } _ ==> { break } } }
+                                          route {
+                                                pend > ppos ==> {
+                                                      mut as string: pnm = ps[ppos..(pend - 1)]
+                                                      route { not stdMapContainsKey(seen, pnm) ==> { seen[pnm] = true; out = stdListPushBack(out, pnm) } _ ==> {} }
+                                                }
+                                                _ ==> {}
+                                          }
+                                    }
+                                    _ ==> {}
+                              }
+                              li = li + 1
+                        }
+                  }
+            }
+            emit(nice, out, "ok")
+      }
+
+      op _polyEmitPascalThunkC (as string: thunk_c, as string: cache_dir, as string: pas_dll_name, as string: uid_tag, as list of string: exp_syms) as bool ==> {
+            mut as string: c = ""
+            c = c + "#ifdef _WIN32\n"
+            c = c + "__declspec(dllimport) void* __stdcall LoadLibraryA(const char*);\n"
+            c = c + "__declspec(dllimport) void* __stdcall GetProcAddress(void*, const char*);\n"
+            c = c + "__declspec(dllimport) unsigned int __stdcall GetModuleFileNameA(void*, char*, unsigned int);\n"
+            c = c + "#else\n"
+            c = c + "extern void* dlopen(const char*, int);\n"
+            c = c + "extern void* dlsym(void*, const char*);\n"
+            c = c + "extern long readlink(const char*, char*, unsigned long);\n"
+            c = c + "#endif\n"
+            mut as int64: n = stdCollectionLength(exp_syms)
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > n ==> { break }
+                        _ ==> {
+                              mut as string: sn = "" + exp_syms[i]
+                              c = c + "void* _flux_pas_fp_" + uid_tag + "_" + sn + " = 0;\n"
+                              i = i + 1
+                        }
+                  }
+            }
+            c = c + "static void* _flux_pas_open_lib(void) {\n"
+            c = c + "    static void* h = 0;\n"
+            c = c + "    if (h) return h;\n"
+            c = c + "    const char* dn = \"" + pas_dll_name + "\";\n"
+            c = c + "    char buf[1024];\n"
+            c = c + "#ifdef _WIN32\n"
+            c = c + "    unsigned int n = GetModuleFileNameA(0, buf, 1000);\n"
+            c = c + "#else\n"
+            c = c + "    long rn = readlink(\"/proc/self/exe\", buf, 1000);\n"
+            c = c + "    unsigned int n = (rn > 0) ? (unsigned int)rn : 0;\n"
+            c = c + "#endif\n"
+            c = c + "    if (n > 0) {\n"
+            c = c + "        int sep = -1;\n"
+            c = c + "        for (unsigned int k = 0; k < n; k++) { if (buf[k] == '/' || buf[k] == '\\\\') sep = (int)k; }\n"
+            c = c + "        if (sep >= 0) {\n"
+            c = c + "            int pos = sep + 1; int d = 0;\n"
+            c = c + "            while (dn[d] && pos < 1020) buf[pos++] = dn[d++];\n"
+            c = c + "            buf[pos] = 0;\n"
+            c = c + "#ifdef _WIN32\n"
+            c = c + "            h = LoadLibraryA(buf);\n"
+            c = c + "#else\n"
+            c = c + "            h = dlopen(buf, 2);\n"
+            c = c + "#endif\n"
+            c = c + "            if (h) return h;\n"
+            c = c + "        }\n"
+            c = c + "    }\n"
+            c = c + "#ifdef _WIN32\n"
+            c = c + "    h = LoadLibraryA(\"build\\\\intermediates\\\\polyglot\\\\" + pas_dll_name + "\");\n"
+            c = c + "    if (!h) h = LoadLibraryA(dn);\n"
+            c = c + "#else\n"
+            c = c + "    h = dlopen(\"" + cache_dir + "/" + pas_dll_name + "\", 2);\n"
+            c = c + "    if (!h) h = dlopen(dn, 2);\n"
+            c = c + "#endif\n"
+            c = c + "    return h;\n"
+            c = c + "}\n"
+            c = c + "__attribute__((constructor)) static void _flux_pas_init_" + uid_tag + "(void) {\n"
+            c = c + "    void* h = _flux_pas_open_lib();\n"
+            c = c + "    if (!h) return;\n"
+            i = 1
+            infinite {
+                  route {
+                        i > n ==> { break }
+                        _ ==> {
+                              mut as string: sn = "" + exp_syms[i]
+                              c = c + "#ifdef _WIN32\n"
+                              c = c + "    _flux_pas_fp_" + uid_tag + "_" + sn + " = GetProcAddress(h, \"" + sn + "\");\n"
+                              c = c + "#else\n"
+                              c = c + "    _flux_pas_fp_" + uid_tag + "_" + sn + " = dlsym(h, \"" + sn + "\");\n"
+                              c = c + "#endif\n"
+                              i = i + 1
+                        }
+                  }
+            }
+            c = c + "}\n"
+            i = 1
+            infinite {
+                  route {
+                        i > n ==> { break }
+                        _ ==> {
+                              mut as string: sn = "" + exp_syms[i]
+                              mut as string: fp = "_flux_pas_fp_" + uid_tag + "_" + sn
+                              c = c + "#if defined(__x86_64__) || defined(_M_X64)\n"
+                              c = c + "__attribute__((naked)) void " + sn + "(void) { __asm__(\"jmp *" + fp + "(%rip)\\n\"); }\n"
+                              c = c + "#elif defined(__aarch64__) || defined(_M_ARM64)\n"
+                              c = c + "__attribute__((naked)) void " + sn + "(void) { __asm__(\"adrp x16, " + fp + "\\nldr x16, [x16, :lo12:" + fp + "]\\nbr x16\\n\"); }\n"
+                              c = c + "#elif defined(__riscv)\n"
+                              c = c + "__attribute__((naked)) void " + sn + "(void) { __asm__(\"la t0, " + fp + "\\nld t0, 0(t0)\\njr t0\\n\"); }\n"
+                              c = c + "#endif\n"
+                              i = i + 1
+                        }
+                  }
+            }
+            stdIoWriteFile(thunk_c, c)
+            emit(nice, true, "ok")
+      }
+
+      op _polyEnsureGoCcWrapper (as string: cache_dir, as string: work_dir, as string: vcvars_path) as string ==> {
+            mut as string: wrap_exe = cache_dir + "/flux_go_cc.exe"
+            route {
+                  stdIoFileExists(wrap_exe) ==> { emit(nice, wrap_exe, "ok") }
+                  _ ==> {}
+            }
+            mut as string: wrap_c = work_dir + "/flux_go_cc.c"
+            mut as string: work_exe = work_dir + "/flux_go_cc.exe"
+            mut as string: src = ""
+            src = src + "#include <process.h>\n#include <stdlib.h>\n#include <string.h>\n"
+            src = src + "static const char* q(const char *s) {\n"
+            src = src + "    if (!strchr(s, ' ') && !strchr(s, '\\t')) return s;\n"
+            src = src + "    size_t n = strlen(s); char *o = (char*)malloc(n * 2 + 4); char *p = o; *p++ = '\"';\n"
+            src = src + "    for (size_t i = 0; i < n; i++) { if (s[i] == '\"') *p++ = '\\\\'; *p++ = s[i]; }\n"
+            src = src + "    *p++ = '\"'; *p = 0; return o;\n"
+            src = src + "}\n"
+            src = src + "int main(int argc, char **argv) {\n"
+            src = src + "    char **na = (char**)malloc((argc + 8) * sizeof(char*)); int j = 0;\n"
+            src = src + "    na[j++] = \"clang\"; na[j++] = \"-Qunused-arguments\";\n"
+            src = src + "    for (int i = 1; i < argc; i++) {\n"
+            src = src + "        if (strcmp(argv[i], \"-mthreads\") == 0 || strcmp(argv[i], \"-mconsole\") == 0) continue;\n"
+            src = src + "        na[j++] = (char*)q(argv[i]);\n"
+            src = src + "    }\n"
+            src = src + "    na[j] = NULL;\n"
+            src = src + "    return _spawnvp(_P_WAIT, \"clang\", (const char* const*)na);\n"
+            src = src + "}\n"
+            stdIoWriteFile(wrap_c, src)
+            mut as string: bat = work_dir + "/build_go_cc.bat"
+            mut as string: btxt = "@echo off\r\n"
+            route {
+                  vcvars_path != "" ==> {
+                        btxt = btxt + "if not defined VSINSTALLDIR call \"" + vcvars_path + "\" >nul 2>&1\r\n"
+                  }
+                  _ ==> {}
+            }
+            btxt = btxt + "clang -O2 \"" + wrap_c + "\" -o \"" + work_exe + "\"\r\n"
+            stdIoWriteFile(bat, btxt)
+            mut as int64: _rc = stdOsExec("\"" + bat + "\" >\"" + work_dir + "/build_go_cc.log\" 2>&1")
+            mut as bool: _pm = _polyPromoteFile(work_exe, wrap_exe, true)
+            route {
+                  stdIoFileExists(wrap_exe) ==> { emit(nice, wrap_exe, "ok") }
+                  _ ==> { emit(nice, work_exe, "ok") }
+            }
+      }
+
+      op _polyEnsurePyGenScript (as string: target_dir) as string ==> {
+            mut as string: gen_py = target_dir + "/flux_py_gen.py"
+            mut as string: s = ""
+            s = s + "import ctypes.util, os, py_compile, sys, sysconfig\n"
+            s = s + "src_py, spec_file, pyc_out, out_c = sys.argv[1:5]\n"
+            s = s + "py_compile.compile(src_py, cfile=pyc_out, doraise=True)\n"
+            s = s + "raw = open(src_py, 'rb').read()\n"
+            s = s + "specs_raw = open(spec_file, 'r', encoding='utf-8').read().strip()\n"
+            s = s + "if os.name == 'nt':\n"
+            s = s + "    dll_path = os.path.join(sys.base_prefix, 'python%d%d.dll' % sys.version_info[:2])\n"
+            s = s + "else:\n"
+            s = s + "    libdir = sysconfig.get_config_var('LIBDIR') or ''\n"
+            s = s + "    inst = sysconfig.get_config_var('INSTSONAME') or sysconfig.get_config_var('LDLIBRARY') or ''\n"
+            s = s + "    cand = os.path.join(libdir, inst) if libdir and inst else ''\n"
+            s = s + "    dll_path = cand if cand and os.path.exists(cand) else (ctypes.util.find_library('python%d.%d' % sys.version_info[:2]) or ('libpython%d.%d.so' % sys.version_info[:2]))\n"
+            s = s + "def c_ty(ft):\n"
+            s = s + "    m = {'void':'void','bool':'bool','int8':'int8_t','uint8':'uint8_t','int16':'int16_t','uint16':'uint16_t','int32':'int32_t','uint32':'uint32_t','float32':'float','float64':'double','float':'double','rawptr':'void*','string':'const char*','uint64':'uint64_t'}\n"
+            s = s + "    return m.get(ft, 'int64_t')\n"
+            s = s + "def py_pack(ft, var):\n"
+            s = s + "    if ft == 'bool': return 'p_from_ll(%s ? 1LL : 0LL)' % var\n"
+            s = s + "    if ft in ('float32','float64','float'): return 'p_from_dbl((double)%s)' % var\n"
+            s = s + "    if ft == 'string': return 'p_from_str(%s ? %s : \"\")' % (var, var)\n"
+            s = s + "    if ft == 'rawptr': return 'p_from_ull((unsigned long long)(uintptr_t)%s)' % var\n"
+            s = s + "    if ft in ('uint8','uint16','uint32','uint64'): return 'p_from_ull((unsigned long long)%s)' % var\n"
+            s = s + "    return 'p_from_ll((long long)%s)' % var\n"
+            s = s + "def py_ret(ft):\n"
+            s = s + "    if ft == 'void': return ('void', 'if (ret) p_dec(ret); else if (p_err()) p_prt();', '')\n"
+            s = s + "    if ft == 'bool': return ('bool', 'bool out = false; if (ret) { out = (p_is_true(ret) > 0); p_dec(ret); } else if (p_err()) p_prt();', 'return out;')\n"
+            s = s + "    if ft in ('float32','float64','float'):\n"
+            s = s + "        ct = c_ty(ft)\n"
+            s = s + "        return (ct, '%s out = 0; if (ret) { out = (%s)p_as_dbl(ret); p_dec(ret); } else if (p_err()) p_prt();' % (ct, ct), 'return out;')\n"
+            s = s + "    if ft == 'string': return ('const char*', 'const char* out = \"\"; if (ret) { const char *u = p_as_str(ret); out = u ? flux_dup(u) : \"\"; p_dec(ret); } else if (p_err()) p_prt();', 'return out;')\n"
+            s = s + "    if ft == 'rawptr': return ('void*', 'void* out = NULL; if (ret) { out = (void*)(uintptr_t)p_as_ull(ret); p_dec(ret); } else if (p_err()) p_prt();', 'return out;')\n"
+            s = s + "    if ft in ('uint8','uint16','uint32','uint64'):\n"
+            s = s + "        ct = c_ty(ft)\n"
+            s = s + "        return (ct, '%s out = 0; if (ret) { out = (%s)p_as_ull(ret); p_dec(ret); } else if (p_err()) p_prt();' % (ct, ct), 'return out;')\n"
+            s = s + "    ct = c_ty(ft)\n"
+            s = s + "    return (ct, '%s out = 0; if (ret) { out = (%s)p_as_ll(ret); p_dec(ret); } else if (p_err()) p_prt();' % (ct, ct), 'return out;')\n"
+            s = s + "bytes_lit = ', '.join(str(b) for b in raw) + (', 0' if raw else '0')\n"
+            s = s + "dll_esc = dll_path.replace('\\\\', '\\\\\\\\').replace('\"', '\\\\\"')\n"
+            s = s + "out = []\n"
+            s = s + "out.append('#include <stdint.h>\\n#include <stdbool.h>\\n#include <stddef.h>\\n#include <stdlib.h>\\n#include <string.h>\\n')\n"
+            s = s + "out.append('#ifdef _WIN32\\n#include <windows.h>\\n#define FEXP __declspec(dllexport)\\n#define DLIB HMODULE\\n#define DOPEN(p) LoadLibraryA(p)\\n#define DSYM(h,n) GetProcAddress(h,n)\\n#else\\n#include <dlfcn.h>\\n#define FEXP\\n#define DLIB void*\\n#define DOPEN(p) dlopen(p, RTLD_NOW | RTLD_GLOBAL)\\n#define DSYM(h,n) dlsym(h,n)\\n#endif\\n')\n"
+            s = s + "out.append('typedef void PyObject; typedef int PyGIL;\\n')\n"
+            s = s + "out.append('static DLIB g_py = NULL; static int g_loaded = 0; static char _flux_empty[1] = {0};\\n')\n"
+            s = s + "out.append('static PyGIL (*p_gil_ens)(void); static void (*p_gil_rel)(PyGIL);\\n')\n"
+            s = s + "out.append('static int (*p_run)(const char*); static PyObject* (*p_mod)(const char*); static PyObject* (*p_dict)(PyObject*); static PyObject* (*p_get)(PyObject*, const char*);\\n')\n"
+            s = s + "out.append('static PyObject* (*p_from_ll)(long long); static long long (*p_as_ll)(PyObject*);\\n')\n"
+            s = s + "out.append('static PyObject* (*p_from_ull)(unsigned long long); static unsigned long long (*p_as_ull)(PyObject*);\\n')\n"
+            s = s + "out.append('static PyObject* (*p_from_dbl)(double); static double (*p_as_dbl)(PyObject*);\\n')\n"
+            s = s + "out.append('static PyObject* (*p_from_str)(const char*); static const char* (*p_as_str)(PyObject*);\\n')\n"
+            s = s + "out.append('static int (*p_is_true)(PyObject*); static PyObject* (*p_tnew)(ptrdiff_t); static int (*p_tset)(PyObject*, ptrdiff_t, PyObject*);\\n')\n"
+            s = s + "out.append('static PyObject* (*p_call)(PyObject*, PyObject*); static void (*p_dec)(PyObject*); static PyObject* (*p_err)(void); static void (*p_prt)(void);\\n')\n"
+            s = s + "out.append('static char* flux_dup(const char *s) { size_t n = strlen(s) + 1; char *p = (char*)malloc(n); if (p) memcpy(p, s, n); return p ? p : _flux_empty; }\\n')\n"
+            s = s + "out.append('static const unsigned char _flux_py_src[] = {' + bytes_lit + '};\\n')\n"
+            s = s + "out.append('static const char *_flux_py_dll = \"' + dll_esc + '\";\\n')\n"
+            s = s + "out.append('static int _flux_py_ensure(void) {\\n')\n"
+            s = s + "out.append('    if (!g_py) {\\n')\n"
+            s = s + "out.append('        g_py = DOPEN(_flux_py_dll);\\n')\n"
+            s = s + "out.append('#ifdef _WIN32\\n        if (!g_py) g_py = DOPEN(\"python3.dll\");\\n#else\\n        if (!g_py) g_py = DOPEN(\"libpython3.so\");\\n#endif\\n')\n"
+            s = s + "out.append('        if (!g_py) return 0;\\n')\n"
+            s = s + "out.append('        void (*p_init)(int) = (void(*)(int))DSYM(g_py, \"Py_InitializeEx\");\\n')\n"
+            s = s + "out.append('        int (*p_is)(void) = (int(*)(void))DSYM(g_py, \"Py_IsInitialized\");\\n')\n"
+            s = s + "out.append('        p_gil_ens = (PyGIL(*)(void))DSYM(g_py, \"PyGILState_Ensure\");\\n')\n"
+            s = s + "out.append('        p_gil_rel = (void(*)(PyGIL))DSYM(g_py, \"PyGILState_Release\");\\n')\n"
+            s = s + "out.append('        p_run = (int(*)(const char*))DSYM(g_py, \"PyRun_SimpleString\");\\n')\n"
+            s = s + "out.append('        p_mod = (PyObject*(*)(const char*))DSYM(g_py, \"PyImport_AddModule\");\\n')\n"
+            s = s + "out.append('        p_dict = (PyObject*(*)(PyObject*))DSYM(g_py, \"PyModule_GetDict\");\\n')\n"
+            s = s + "out.append('        p_get = (PyObject*(*)(PyObject*, const char*))DSYM(g_py, \"PyDict_GetItemString\");\\n')\n"
+            s = s + "out.append('        p_from_ll = (PyObject*(*)(long long))DSYM(g_py, \"PyLong_FromLongLong\");\\n')\n"
+            s = s + "out.append('        p_as_ll = (long long(*)(PyObject*))DSYM(g_py, \"PyLong_AsLongLong\");\\n')\n"
+            s = s + "out.append('        p_from_ull = (PyObject*(*)(unsigned long long))DSYM(g_py, \"PyLong_FromUnsignedLongLong\");\\n')\n"
+            s = s + "out.append('        p_as_ull = (unsigned long long(*)(PyObject*))DSYM(g_py, \"PyLong_AsUnsignedLongLong\");\\n')\n"
+            s = s + "out.append('        p_from_dbl = (PyObject*(*)(double))DSYM(g_py, \"PyFloat_FromDouble\");\\n')\n"
+            s = s + "out.append('        p_as_dbl = (double(*)(PyObject*))DSYM(g_py, \"PyFloat_AsDouble\");\\n')\n"
+            s = s + "out.append('        p_from_str = (PyObject*(*)(const char*))DSYM(g_py, \"PyUnicode_FromString\");\\n')\n"
+            s = s + "out.append('        p_as_str = (const char*(*)(PyObject*))DSYM(g_py, \"PyUnicode_AsUTF8\");\\n')\n"
+            s = s + "out.append('        p_is_true = (int(*)(PyObject*))DSYM(g_py, \"PyObject_IsTrue\");\\n')\n"
+            s = s + "out.append('        p_tnew = (PyObject*(*)(ptrdiff_t))DSYM(g_py, \"PyTuple_New\");\\n')\n"
+            s = s + "out.append('        p_tset = (int(*)(PyObject*, ptrdiff_t, PyObject*))DSYM(g_py, \"PyTuple_SetItem\");\\n')\n"
+            s = s + "out.append('        p_call = (PyObject*(*)(PyObject*, PyObject*))DSYM(g_py, \"PyObject_CallObject\");\\n')\n"
+            s = s + "out.append('        p_dec = (void(*)(PyObject*))DSYM(g_py, \"Py_DecRef\");\\n')\n"
+            s = s + "out.append('        p_err = (PyObject*(*)(void))DSYM(g_py, \"PyErr_Occurred\");\\n')\n"
+            s = s + "out.append('        p_prt = (void(*)(void))DSYM(g_py, \"PyErr_Print\");\\n')\n"
+            s = s + "out.append('        if (!p_init || !p_is || !p_gil_ens || !p_run || !p_mod || !p_dict || !p_get || !p_call) return 0;\\n')\n"
+            s = s + "out.append('        if (!p_is()) p_init(0);\\n    }\\n')\n"
+            s = s + "out.append('    if (!g_loaded) {\\n        PyGIL gs = p_gil_ens();\\n        p_run((const char*)_flux_py_src);\\n        p_gil_rel(gs);\\n        g_loaded = 1;\\n    }\\n    return 1;\\n}\\n')\n"
+            s = s + "seen = set()\n"
+            s = s + "for entry in [e.strip() for e in specs_raw.split(';') if e.strip()]:\n"
+            s = s + "    parts = entry.split('|')\n"
+            s = s + "    sym, rty = parts[0], (parts[1] if len(parts) > 1 and parts[1] else 'void')\n"
+            s = s + "    if sym in seen: continue\n"
+            s = s + "    seen.add(sym)\n"
+            s = s + "    ptypes = [x for x in (parts[2].split(',') if len(parts) > 2 and parts[2] else []) if x]\n"
+            s = s + "    cargs = ', '.join('%s a%d' % (c_ty(t), idx) for idx, t in enumerate(ptypes)) or 'void'\n"
+            s = s + "    rc_t, ret_dec, ret_stmt = py_ret(rty)\n"
+            s = s + "    out.append('FEXP %s %s(%s) {\\n' % (rc_t, sym, cargs))\n"
+            s = s + "    if rty == 'void': out.append('    if (!_flux_py_ensure()) return;\\n')\n"
+            s = s + "    else: out.append('    if (!_flux_py_ensure()) { %s _z = 0; return _z; }\\n' % rc_t)\n"
+            s = s + "    out.append('    PyGIL gs = p_gil_ens();\\n    PyObject *m = p_mod(\"__main__\"); PyObject *d = p_dict(m);\\n')\n"
+            s = s + "    out.append('    PyObject *fn = p_get(d, \"%s\");\\n    PyObject *args = p_tnew(%d);\\n' % (sym, len(ptypes)))\n"
+            s = s + "    for idx, t in enumerate(ptypes): out.append('    p_tset(args, %d, %s);\\n' % (idx, py_pack(t, 'a%d' % idx)))\n"
+            s = s + "    out.append('    PyObject *ret = fn ? p_call(fn, args) : NULL;\\n')\n"
+            s = s + "    out.append('    %s\\n    p_dec(args);\\n    p_gil_rel(gs);\\n' % ret_dec)\n"
+            s = s + "    if ret_stmt: out.append('    %s\\n' % ret_stmt)\n"
+            s = s + "    out.append('}\\n')\n"
+            s = s + "open(out_c, 'w', encoding='utf-8').write(''.join(out))\n"
+            stdIoWriteFile(gen_py, s)
+            emit(nice, gen_py, "ok")
+      }
+
+      op polyParseCliOverrides (as list of string: override_list) as map ==> {
+            mut as map: out = map{}
+            mut as int64: n = stdCollectionLength(override_list)
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > n ==> { break }
+                        _ ==> {
+                              mut as string: item = "" + override_list[i]
+                              mut as int64: ilen = stdCollectionLength(item)
+                              mut as int64: eq_pos = 0
+                              mut as int64: k = 1
+                              infinite {
+                                    route {
+                                          k > ilen ==> { break }
+                                          item[k] == "=" ==> { eq_pos = k; break }
+                                          _ ==> { k = k + 1 }
+                                    }
+                              }
+                              route {
+                                    eq_pos > 1 and eq_pos < ilen ==> {
+                                          mut as string: lg = polyNormalizeLang(item[1..(eq_pos - 1)])
+                                          mut as string: cmd = item[(eq_pos + 1)..ilen]
+                                          out[lg] = cmd
+                                    }
+                                    _ ==> {}
+                              }
+                              i = i + 1
+                        }
+                  }
+            }
+            emit(nice, out, "ok")
+      }
+
+      op polyLoadConfigToml (as string: toml_path) as map ==> {
+            mut as map: cfg = map{}
+            route {
+                  toml_path == "" or not stdIoFileExists(toml_path) ==> { emit(nice, cfg, "ok") }
+                  _ ==> {}
+            }
+            mut as list of string: lines = stdIoReadLines(toml_path)
+            mut as int64: n = stdCollectionLength(lines)
+            mut as string: cur_sec = ""
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > n ==> { break }
+                        _ ==> {
+                              mut as string: raw = "" + lines[i]
+                              mut as int64: rlen = stdCollectionLength(raw)
+                              mut as int64: a = 1
+                              mut as int64: b = rlen
+                              infinite { route { a <= b and (raw[a] == " " or raw[a] == "\t" or raw[a] == "\r") ==> { a = a + 1 } _ ==> { break } } }
+                              infinite { route { b >= a and (raw[b] == " " or raw[b] == "\t" or raw[b] == "\r") ==> { b = b - 1 } _ ==> { break } } }
+                              mut as string: ln = ""
+                              route { a <= b ==> { ln = raw[a..b] } _ ==> {} }
+                              mut as int64: llen = stdCollectionLength(ln)
+                              route {
+                                    llen == 0 or ln[1] == "#" ==> {}
+                                    ln[1] == "[" and ln[llen] == "]" and llen > 2 ==> {
+                                          cur_sec = ln[2..(llen - 1)]
+                                          route {
+                                                stdCollectionLength(cur_sec) > 11 and cur_sec[1..11] == "toolchains." ==> {
+                                                      cur_sec = cur_sec[12..stdCollectionLength(cur_sec)]
+                                                }
+                                                _ ==> {}
+                                          }
+                                          cur_sec = polyNormalizeLang(cur_sec)
+                                    }
+                                    cur_sec != "" ==> {
+                                          mut as int64: eqp = 0
+                                          mut as int64: ei = 1
+                                          infinite { route { ei > llen ==> { break } ln[ei] == "=" ==> { eqp = ei; break } _ ==> { ei = ei + 1 } } }
+                                          route {
+                                                eqp > 1 and eqp < llen ==> {
+                                                      mut as string: k_raw = ln[1..(eqp - 1)]
+                                                      mut as int64: kl = stdCollectionLength(k_raw)
+                                                      infinite { route { kl >= 1 and (k_raw[kl] == " " or k_raw[kl] == "\t") ==> { kl = kl - 1 } _ ==> { break } } }
+                                                      mut as string: k_clean = ""
+                                                      route { kl >= 1 ==> { k_clean = k_raw[1..kl] } _ ==> {} }
+
+                                                      mut as string: v_raw = ln[(eqp + 1)..llen]
+                                                      mut as int64: vs = 1
+                                                      mut as int64: ve = stdCollectionLength(v_raw)
+                                                      infinite { route { vs <= ve and (v_raw[vs] == " " or v_raw[vs] == "\t") ==> { vs = vs + 1 } _ ==> { break } } }
+                                                      mut as string: v_clean = ""
+                                                      route {
+                                                            vs <= ve ==> {
+                                                                  v_clean = v_raw[vs..ve]
+                                                                  mut as int64: vl = stdCollectionLength(v_clean)
+                                                                  route {
+                                                                        vl >= 2 and ((v_clean[1] == "\"" and v_clean[vl] == "\"") or (v_clean[1] == "'" and v_clean[vl] == "'")) ==> {
+                                                                              v_clean = v_clean[2..(vl - 1)]
+                                                                        }
+                                                                        _ ==> {}
+                                                                  }
+                                                            }
+                                                            _ ==> {}
+                                                      }
+                                                      cfg[cur_sec + "." + k_clean] = v_clean
+                                                }
+                                                _ ==> {}
+                                          }
+                                    }
+                                    _ ==> {}
+                              }
+                              i = i + 1
+                        }
+                  }
+            }
+            emit(nice, cfg, "ok")
+      }
+
+      op polyProbeExecutable (as string: cmd_name, as string: ver_flag) as map ==> {
+            mut as map: res = map{}
+            res["found"] = false
+            res["tool"] = cmd_name
+            res["version"] = ""
+            route {
+                  cmd_name == "" ==> { emit(nice, res, "ok") }
+                  _ ==> {}
+            }
+            mut as string: redir = " >nul 2>&1"
+            route {
+                  stdIoDirExists("/dev") ==> { redir = " >/dev/null 2>&1" }
+                  _ ==> {}
+            }
+            mut as int64: rc = stdOsExec(cmd_name + " " + ver_flag + redir)
+            route {
+                  rc == 0 ==> {
+                        res["found"] = true
+                        mut as string: out = stdOsExecOutput(cmd_name + " " + ver_flag)
+                        mut as int64: ol = stdCollectionLength(out)
+                        mut as int64: fl = 1
+                        infinite {
+                              route {
+                                    fl > ol ==> { break }
+                                    out[fl] == "\n" or out[fl] == "\r" ==> { break }
+                                    _ ==> { fl = fl + 1 }
+                              }
+                        }
+                        route { fl > 1 ==> { res["version"] = out[1..(fl - 1)] } _ ==> {} }
+                  }
+                  _ ==> {}
+            }
+            emit(nice, res, "ok")
+      }
+
+      op polyProbeToolchain (as string: lang, as map: cli_overrides, as map: toml_cfg) as map ==> {
+            mut as string: nlang = polyNormalizeLang(lang)
+            mut as map: res = map{}
+            res["found"] = false
+            res["lang"] = nlang
+            res["tool"] = ""
+            res["version"] = ""
+            res["link_libs"] = ""
+
+            mut as string: ov_vflag = "--version"
+            route {
+                  nlang == "go" ==> { ov_vflag = "version" }
+                  nlang == "zig" ==> { ov_vflag = "version" }
+                  nlang == "pascal" ==> { ov_vflag = "-iV" }
+                  _ ==> {}
+            }
+
+            route {
+                  stdMapContainsKey(cli_overrides, nlang) ==> {
+                        mut as string: custom_cmd = "" + cli_overrides[nlang]
+                        mut as map: pr = polyProbeExecutable(custom_cmd, ov_vflag)
+                        route {
+                              pr["found"] == true ==> {
+                                    res["found"] = true
+                                    res["tool"] = custom_cmd
+                                    res["version"] = pr["version"]
+                                    emit(nice, res, "ok")
+                              }
+                              _ ==> {
+                                    res["tool"] = custom_cmd
+                                    emit(nice, res, "ok")
+                              }
+                        }
+                  }
+                  _ ==> {}
+            }
+
+            route {
+                  stdMapContainsKey(toml_cfg, nlang + ".compiler") ==> {
+                        mut as string: tc_cmd = "" + toml_cfg[nlang + ".compiler"]
+                        mut as map: pr = polyProbeExecutable(tc_cmd, ov_vflag)
+                        route {
+                              pr["found"] == true ==> {
+                                    res["found"] = true
+                                    res["tool"] = tc_cmd
+                                    res["version"] = pr["version"]
+                                    route { stdMapContainsKey(toml_cfg, nlang + ".link_libs") ==> { res["link_libs"] = "" + toml_cfg[nlang + ".link_libs"] } _ ==> {} }
+                                    emit(nice, res, "ok")
+                              }
+                              _ ==> {}
+                        }
+                  }
+                  _ ==> {}
+            }
+
+            mut as list of string: cands = []
+            mut as string: vflag = ov_vflag
+            mut as bool: is_win = _polyHostIsWindows()
+            route {
+                  nlang == "c" ==> { cands = ["clang", "gcc", "cc"] }
+                  nlang == "cpp" ==> { cands = ["clang++", "g++", "c++"] }
+                  nlang == "rust" ==> { cands = ["rustc"] }
+                  nlang == "zig" ==> { cands = ["zig"]; vflag = "version" }
+                  nlang == "pascal" ==> { cands = ["fpc"]; vflag = "-iV" }
+                  nlang == "fortran" ==> { cands = ["flang", "gfortran", "flang-new"] }
+                  nlang == "nasm" ==> { cands = ["nasm"]; vflag = "-v" }
+                  nlang == "asm" ==> { cands = ["clang", "nasm"] }
+                  nlang == "go" ==> { cands = ["go"]; vflag = "version" }
+                  nlang == "cuda" ==> { cands = ["nvcc"]; vflag = "--version" }
+                  nlang == "python" ==> {
+                        route {
+                              is_win ==> { cands = ["python", "python3"] }
+                              _ ==> { cands = ["python3", "python"] }
+                        }
+                  }
+                  _ ==> { cands = [nlang] }
+            }
+
+            mut as int64: nc = stdCollectionLength(cands)
+            mut as int64: ci = 1
+            infinite {
+                  route {
+                        ci > nc ==> { break }
+                        _ ==> {
+                              mut as string: cand = "" + cands[ci]
+                              mut as map: pr = polyProbeExecutable(cand, vflag)
+                              route {
+                                    pr["found"] == true ==> {
+                                          res["found"] = true
+                                          res["tool"] = cand
+                                          res["version"] = pr["version"]
+                                          emit(nice, res, "ok")
+                                    }
+                                    _ ==> {}
+                              }
+                              ci = ci + 1
+                        }
+                  }
+            }
+            emit(nice, res, "ok")
+      }
+
+      op polyCompileUnit (as string: unit_id, as string: lang, as string: src_code, as string: src_file, as string: mode, as string: triple, as map: opts) as map ==> {
+            mut as map: res = map{}
+            res["success"] = false
+            res["code"] = ""
+            res["error"] = ""
+            res["artifact"] = ""
+            res["link_libs"] = ""
+
+            mut as string: nlang = polyNormalizeLang(lang)
+            mut as map: cli_ovr = map{}
+            route { stdMapContainsKey(opts, "foreign_overrides") ==> { cli_ovr = opts["foreign_overrides"] } _ ==> {} }
+            mut as map: toml_cfg = map{}
+            route { stdMapContainsKey(opts, "toml_cfg") ==> { toml_cfg = opts["toml_cfg"] } _ ==> {} }
+
+            mut as map: tc = polyProbeToolchain(nlang, cli_ovr, toml_cfg)
+            mut as string: exp_sym = ""
+            route { stdMapContainsKey(opts, "export_sym") ==> { exp_sym = "" + opts["export_sym"] } _ ==> {} }
+            mut as string: exp_syms_csv = exp_sym
+            route { stdMapContainsKey(opts, "export_syms") and ("" + opts["export_syms"]) != "" ==> { exp_syms_csv = "" + opts["export_syms"] } _ ==> {} }
+            mut as string: py_specs = ""
+            route { stdMapContainsKey(opts, "py_specs") ==> { py_specs = "" + opts["py_specs"] } _ ==> {} }
+
+            route {
+                  tc["found"] != true ==> {
+                        res["code"] = "POLY001"
+                        res["error"] = "[POLY001 - POLYGLOT_TOOLCHAIN_MISSING]: Compilador nativo ausente no PATH para linguagem '" + nlang + "'. Instale a toolchain correspondente ou configure --foreign-cc " + nlang + "=<cmd> / polyglot.toml (execute 'fluxbuilder --polyglot-probe')."
+                        emit(nice, res, "ok")
+                  }
+                  _ ==> {}
+            }
+
+            stdIoCreateDir("build")
+            stdIoCreateDir("build/intermediates")
+            stdIoCreateDir("build/intermediates/polyglot")
+
+            mut as string: cache_dir = "build/intermediates/polyglot"
+            mut as string: tool = "" + tc["tool"]
+            mut as string: ext = ".c"
+            route {
+                  nlang == "cpp" ==> { ext = ".cpp" }
+                  nlang == "rust" ==> { ext = ".rs" }
+                  nlang == "zig" ==> { ext = ".zig" }
+                  nlang == "pascal" ==> { ext = ".pas" }
+                  nlang == "fortran" ==> { ext = ".f90" }
+                  nlang == "asm" ==> { ext = ".s" }
+                  nlang == "nasm" ==> { ext = ".asm" }
+                  nlang == "go" ==> { ext = ".go" }
+                  nlang == "cuda" ==> { ext = ".cu" }
+                  nlang == "python" ==> { ext = ".py" }
+                  _ ==> {}
+            }
+
+            mut as bool: is_win = true
+            route {
+                  stdIoDirExists("/dev") ==> { is_win = false }
+                  triple != "" and stdStringContains(triple, "linux") ==> { is_win = false }
+                  _ ==> {}
+            }
+
+            mut as string: out_ext = ".o"
+            route {
+                  mode == "shared" ==> {
+                        route { is_win ==> { out_ext = ".dll" } _ ==> { out_ext = ".so" } }
+                  }
+                  nlang == "rust" or nlang == "go" ==> {
+                        route {
+                              nlang == "rust" and is_win ==> { out_ext = ".lib" }
+                              _ ==> { out_ext = ".a" }
+                        }
+                  }
+                  _ ==> {}
+            }
+
+            mut as string: payload_hash = ""
+            route {
+                  src_file != "" ==> {
+                        route {
+                              stdIoFileExists(src_file) ==> { payload_hash = stdFileSha256(src_file) + "|" + src_file }
+                              _ ==> { payload_hash = src_file }
+                        }
+                  }
+                  _ ==> { payload_hash = _polyHashText16(src_code) }
+            }
+
+            mut as string: cache_meta = "ptc2|" + nlang + "|" + mode + "|" + triple + "|" + unit_id + "|" + payload_hash + "|" + exp_syms_csv + "|" + py_specs
+            mut as string: chash = _polyHashText16(cache_meta)
+            mut as string: safe_uid = _polySanitizeId(unit_id)
+            mut as string: art_base = nlang + "_" + safe_uid + "_" + chash[1..12]
+            mut as string: art_path = cache_dir + "/" + art_base + out_ext
+            mut as string: meta_path = art_path + ".meta"
+            mut as string: go_ctor_obj = cache_dir + "/" + art_base + "_go_ctor.o"
+            mut as string: pas_dll_ext = ".dll"
+            route { not is_win ==> { pas_dll_ext = ".so" } _ ==> {} }
+            mut as string: pas_dll_name = art_base + "_pas" + pas_dll_ext
+            mut as string: pas_dll_path = cache_dir + "/" + pas_dll_name
+            mut as string: cuda_root = ""
+            route { nlang == "cuda" ==> { cuda_root = _polyFindCudaRoot(is_win, tool) } _ ==> {} }
+
+            mut as bool: cache_valid = stdIoFileExists(art_path)
+            route {
+                  cache_valid ==> {
+                        route {
+                              not stdIoFileExists(meta_path) or stdIoReadFile(meta_path) != cache_meta ==> {
+                                    cache_valid = false
+                              }
+                              _ ==> {}
+                        }
+                  }
+                  _ ==> {}
+            }
+            route {
+                  cache_valid and nlang == "go" and is_win and mode != "shared" and not stdIoFileExists(go_ctor_obj) ==> {
+                        cache_valid = false
+                  }
+                  _ ==> {}
+            }
+            route {
+                  cache_valid and nlang == "pascal" and mode != "shared" and not stdIoFileExists(pas_dll_path) ==> {
+                        cache_valid = false
+                  }
+                  _ ==> {}
+            }
+            route {
+                  cache_valid ==> {
+                        res["success"] = true
+                        res["artifact"] = art_path
+                        res["link_libs"] = _polyResolveLinkLibs(nlang, mode, is_win, go_ctor_obj, cuda_root)
+                        emit(nice, res, "ok")
+                  }
+                  _ ==> {}
+            }
+
+            mut as string: work_dir = cache_dir + "/w_" + chash[1..12] + "_" + ("" + stdOsGetPid())
+            stdIoCreateDir(work_dir)
+
+            mut as string: actual_src = src_file
+            route {
+                  actual_src == "" ==> {
+                        actual_src = work_dir + "/flux_unit" + ext
+                        stdIoWriteFile(actual_src, src_code)
+                  }
+                  _ ==> {}
+            }
+
+            mut as string: tmp_art = work_dir + "/out" + out_ext
+            mut as string: obj_path = work_dir + "/obj.o"
+            mut as string: log_path = work_dir + "/compile.log"
+            mut as string: tmp_ctor = work_dir + "/go_ctor.o"
+            mut as string: tmp_pas_dll = work_dir + "/" + pas_dll_name
+
+            mut as string: cmd = ""
+            mut as int64: rc = 0
+            mut as string: tflag = ""
+            mut as string: clang_tflag = ""
+            route {
+                  triple != "" ==> {
+                        clang_tflag = " --target=" + triple
+                        route { tool == "clang" or tool == "clang++" ==> { tflag = clang_tflag } _ ==> {} }
+                  }
+                  _ ==> {}
+            }
+
+            mut as string: vcvars_path = ""
+            route {
+                  is_win and (nlang == "go" or nlang == "cuda" or nlang == "python" or nlang == "nasm") ==> {
+                        vcvars_path = _polyFindVcvars64()
+                  }
+                  _ ==> {}
+            }
+
+            mut as list of string: exp_syms = _polyScanExportSyms(actual_src, nlang, exp_syms_csv)
+            mut as string: win_exp_flags = ""
+            mut as int64: exi = 1
+            mut as int64: nex = stdCollectionLength(exp_syms)
+            infinite {
+                  route {
+                        exi > nex ==> { break }
+                        _ ==> {
+                              win_exp_flags = win_exp_flags + " -Wl,/EXPORT:" + ("" + exp_syms[exi])
+                              exi = exi + 1
+                        }
+                  }
+            }
+
+            route {
+                  nlang == "c" or nlang == "cpp" or nlang == "fortran" or (nlang == "asm" and tool != "nasm") ==> {
+                        mut as string: cflags = " -O2" + tflag
+                        route { not is_win and (nlang == "c" or nlang == "cpp") ==> { cflags = cflags + " -fPIC" } _ ==> {} }
+                        route { mode == "shared" ==> { obj_path = obj_path } _ ==> { obj_path = tmp_art } }
+                        cmd = tool + " -c" + cflags + " \"" + actual_src + "\" -o \"" + obj_path + "\" >\"" + log_path + "\" 2>&1"
+                        rc = stdOsExec(cmd)
+                        route {
+                              rc == 0 and mode == "shared" ==> {
+                                    mut as string: link_tool = tool
+                                    mut as string: exp_flag = ""
+                                    route {
+                                          is_win ==> {
+                                                route { nlang == "fortran" or nlang == "asm" ==> { link_tool = "clang" } _ ==> {} }
+                                                route { exp_sym != "" ==> { exp_flag = " -Wl,/export:" + exp_sym } _ ==> {} }
+                                          }
+                                          _ ==> {}
+                                    }
+                                    mut as string: lcmd = link_tool + " -shared -O2" + tflag + exp_flag + " \"" + obj_path + "\" -o \"" + tmp_art + "\" >\"" + log_path + "\" 2>&1"
+                                    rc = stdOsExec(lcmd)
+                                    route {
+                                          rc != 0 and is_win ==> {
+                                                lcmd = link_tool + " -shared -nostdlib -Wl,/noentry -Wl,/nodefaultlib" + tflag + exp_flag + " \"" + obj_path + "\" -o \"" + tmp_art + "\" >\"" + log_path + "\" 2>&1"
+                                                rc = stdOsExec(lcmd)
+                                          }
+                                          _ ==> {}
+                                    }
+                              }
+                              _ ==> {}
+                        }
+                  }
+                  nlang == "rust" ==> {
+                        mut as string: crate_ty = "staticlib"
+                        route { mode == "shared" ==> { crate_ty = "cdylib" } _ ==> {} }
+                        cmd = tool + " --edition=2021 --crate-type=" + crate_ty + " -O \"" + actual_src + "\" -o \"" + tmp_art + "\" >\"" + log_path + "\" 2>&1"
+                        rc = stdOsExec(cmd)
+                  }
+                  nlang == "zig" ==> {
+                        stdIoCreateDir(work_dir + "/zc_local")
+                        stdIoCreateDir(cache_dir + "/zc_global")
+                        mut as string: zflags = " -OReleaseFast --cache-dir \"" + work_dir + "/zc_local\" --global-cache-dir \"" + cache_dir + "/zc_global\""
+                        route {
+                              mode == "shared" ==> {
+                                    cmd = tool + " build-lib -dynamic" + zflags + " \"" + actual_src + "\" -femit-bin=\"" + tmp_art + "\" >\"" + log_path + "\" 2>&1"
+                              }
+                              _ ==> {
+                                    cmd = tool + " build-obj" + zflags + " \"" + actual_src + "\" -femit-bin=\"" + tmp_art + "\" >\"" + log_path + "\" 2>&1"
+                              }
+                        }
+                        rc = stdOsExec(cmd)
+                  }
+                  nlang == "pascal" ==> {
+                        mut as string: pas_work = work_dir + "/pas_u"
+                        stdIoCreateDir(pas_work)
+                        mut as string: pflags = " -Mobjfpc -O2"
+                        route {
+                              is_win ==> {
+                                    route {
+                                          triple != "" and stdStringContains(triple, "linux") ==> {
+                                                route {
+                                                      stdStringContains(triple, "aarch64") ==> { pflags = pflags + " -Paarch64 -Tlinux -Cg" }
+                                                      _ ==> { pflags = pflags + " -Px86_64 -Tlinux -Cg" }
+                                                }
+                                          }
+                                          _ ==> { pflags = pflags + " -Px86_64 -Twin64" }
+                                    }
+                              }
+                              _ ==> { pflags = pflags + " -Cg" }
+                        }
+                        mut as string: fpc_out_p = tmp_art
+                        route { mode != "shared" ==> { fpc_out_p = tmp_pas_dll } _ ==> {} }
+                        mut as string: pas_work_nat = pas_work
+                        mut as string: fpc_out_nat = fpc_out_p
+                        mut as string: actual_src_nat = actual_src
+                        route {
+                              is_win ==> {
+                                    pas_work_nat = _polyWinPath(pas_work)
+                                    fpc_out_nat = _polyWinPath(fpc_out_p)
+                                    actual_src_nat = _polyWinPath(actual_src)
+                              }
+                              _ ==> {}
+                        }
+                        cmd = tool + pflags + " -FU\"" + pas_work_nat + "\" -o\"" + fpc_out_nat + "\" \"" + actual_src_nat + "\" >\"" + log_path + "\" 2>&1"
+                        rc = stdOsExec(cmd)
+                        route {
+                              rc == 0 and mode != "shared" ==> {
+                                    route {
+                                          not stdIoFileExists(tmp_pas_dll) ==> { rc = 1 }
+                                          _ ==> {
+                                                mut as string: pas_thunk_c = work_dir + "/pas_thunk.c"
+                                                mut as bool: _pt = _polyEmitPascalThunkC(pas_thunk_c, cache_dir, pas_dll_name, chash[1..8], exp_syms)
+                                                rc = stdOsExec("clang -c -O2" + clang_tflag + " \"" + pas_thunk_c + "\" -o \"" + tmp_art + "\" >\"" + log_path + "\" 2>&1")
+                                          }
+                                    }
+                              }
+                              _ ==> {}
+                        }
+                  }
+                  nlang == "nasm" or (nlang == "asm" and tool == "nasm") ==> {
+                        mut as string: nfmt = "win64"
+                        route { not is_win ==> { nfmt = "elf64" } _ ==> {} }
+                        mut as string: nasm_obj = obj_path
+                        route { mode != "shared" ==> { nasm_obj = tmp_art } _ ==> {} }
+                        cmd = tool + " -f " + nfmt + " \"" + actual_src + "\" -o \"" + nasm_obj + "\" >\"" + log_path + "\" 2>&1"
+                        rc = stdOsExec(cmd)
+                        route {
+                              rc == 0 and mode == "shared" ==> {
+                                    mut as string: lcmd = "clang -shared" + clang_tflag + win_exp_flags + " \"" + nasm_obj + "\" -o \"" + tmp_art + "\" >\"" + log_path + "\" 2>&1"
+                                    route {
+                                          is_win ==> {
+                                                mut as string: nbat = work_dir + "/nasm_link.bat"
+                                                mut as string: nb = "@echo off\r\n"
+                                                route { vcvars_path != "" ==> { nb = nb + "if not defined VSINSTALLDIR call \"" + vcvars_path + "\" >nul 2>&1\r\n" } _ ==> {} }
+                                                nb = nb + "clang -shared" + clang_tflag + win_exp_flags + " \"" + nasm_obj + "\" -o \"" + tmp_art + "\"\r\nif errorlevel 1 (\r\n  clang -shared -nostdlib -Wl,/noentry -Wl,/nodefaultlib" + clang_tflag + win_exp_flags + " \"" + nasm_obj + "\" -o \"" + tmp_art + "\"\r\n)\r\n"
+                                                stdIoWriteFile(nbat, nb)
+                                                rc = stdOsExec("\"" + nbat + "\" >\"" + log_path + "\" 2>&1")
+                                          }
+                                          _ ==> {
+                                                rc = stdOsExec(lcmd)
+                                          }
+                                    }
+                              }
+                              _ ==> {}
+                        }
+                  }
+                  nlang == "go" ==> {
+                        stdIoCreateDir(cache_dir + "/go_cache")
+                        stdIoCreateDir(work_dir + "/gotmp")
+                        route {
+                              is_win ==> {
+                                    mut as string: go_cc = _polyEnsureGoCcWrapper(cache_dir, work_dir, vcvars_path)
+                                    mut as string: arc_a = work_dir + "/go_arc.a"
+                                    route { mode != "shared" ==> { arc_a = tmp_art } _ ==> {} }
+                                    mut as string: gbat = work_dir + "/go_build.bat"
+                                    mut as string: gb = "@echo off\r\n"
+                                    route { vcvars_path != "" ==> { gb = gb + "if not defined VSINSTALLDIR call \"" + vcvars_path + "\" >nul 2>&1\r\n" } _ ==> {} }
+                                    gb = gb + "set \"GOCACHE=%CD%\\build\\intermediates\\polyglot\\go_cache\"\r\n"
+                                    gb = gb + "set \"GOTMPDIR=%CD%\\" + _polyWinPath(work_dir) + "\\gotmp\"\r\n"
+                                    gb = gb + "set \"CGO_ENABLED=1\"\r\n"
+                                    gb = gb + "set \"AR=llvm-ar\"\r\n"
+                                    gb = gb + "set \"CC=%CD%\\" + _polyWinPath(go_cc) + "\"\r\n"
+                                    gb = gb + "\"" + tool + "\" build -buildmode=c-archive -ldflags=\"-extar=llvm-ar\" -o \"" + arc_a + "\" \"" + actual_src + "\"\r\n"
+                                    gb = gb + "if errorlevel 1 exit /b 1\r\n"
+                                    route {
+                                          mode == "shared" ==> {
+                                                mut as string: go_dll_c = work_dir + "/go_dll.c"
+                                                mut as string: dsrc = "#include <windows.h>\nextern void _rt0_amd64_windows_lib(void);\nstatic volatile LONG g_go_init = 0;\n__declspec(dllexport) void _flux_poly_init(void) {\n    if (InterlockedCompareExchange(&g_go_init, 1, 0) == 0) _rt0_amd64_windows_lib();\n}\n"
+                                                stdIoWriteFile(go_dll_c, dsrc)
+                                                gb = gb + "clang -shared -O2" + clang_tflag + " \"" + go_dll_c + "\" \"" + arc_a + "\" -Wl,/EXPORT:_flux_poly_init" + win_exp_flags + " -lwinmm -lws2_32 -lntdll -o \"" + tmp_art + "\"\r\n"
+                                                gb = gb + "if errorlevel 1 exit /b 1\r\n"
+                                          }
+                                          _ ==> {
+                                                mut as string: go_ctor_c = work_dir + "/go_ctor.c"
+                                                mut as string: csrc = "extern void _rt0_amd64_windows_lib(void);\n__attribute__((constructor)) static void _flux_go_msvc_ctor(void) { _rt0_amd64_windows_lib(); }\n"
+                                                stdIoWriteFile(go_ctor_c, csrc)
+                                                gb = gb + "clang -c -O2" + clang_tflag + " \"" + go_ctor_c + "\" -o \"" + tmp_ctor + "\"\r\n"
+                                                gb = gb + "if errorlevel 1 exit /b 1\r\n"
+                                          }
+                                    }
+                                    stdIoWriteFile(gbat, gb)
+                                    rc = stdOsExec("\"" + gbat + "\" >\"" + log_path + "\" 2>&1")
+                              }
+                              _ ==> {
+                                    mut as string: bmode = "c-archive"
+                                    route { mode == "shared" ==> { bmode = "c-shared" } _ ==> {} }
+                                    mut as string: gsh = work_dir + "/go_build.sh"
+                                    mut as string: gs = "#!/bin/sh\nset -e\nexport GOCACHE=\"$(pwd)/build/intermediates/polyglot/go_cache\"\nexport GOTMPDIR=\"$(pwd)/" + work_dir + "/gotmp\"\nexport CGO_ENABLED=1\n"
+                                    gs = gs + "\"" + tool + "\" build -buildmode=" + bmode + " -o \"" + tmp_art + "\" \"" + actual_src + "\"\n"
+                                    stdIoWriteFile(gsh, gs)
+                                    rc = stdOsExec("sh \"" + gsh + "\" >\"" + log_path + "\" 2>&1")
+                              }
+                        }
+                  }
+                  nlang == "cuda" ==> {
+                        route {
+                              is_win ==> {
+                                    mut as string: cbat = work_dir + "/cuda_build.bat"
+                                    mut as string: cb = "@echo off\r\n"
+                                    route { vcvars_path != "" ==> { cb = cb + "if not defined VSINSTALLDIR call \"" + vcvars_path + "\" >nul 2>&1\r\n" } _ ==> {} }
+                                    route {
+                                          mode == "shared" ==> {
+                                                mut as string: xexp = ""
+                                                mut as int64: xi = 1
+                                                infinite {
+                                                      route {
+                                                            xi > nex ==> { break }
+                                                            _ ==> { xexp = xexp + " -Xlinker /EXPORT:" + ("" + exp_syms[xi]); xi = xi + 1 }
+                                                      }
+                                                }
+                                                cb = cb + "\"" + tool + "\" --shared -O2" + xexp + " \"" + actual_src + "\" -o \"" + tmp_art + "\"\r\n"
+                                          }
+                                          _ ==> {
+                                                cb = cb + "\"" + tool + "\" -c -O2 \"" + actual_src + "\" -o \"" + tmp_art + "\"\r\n"
+                                          }
+                                    }
+                                    stdIoWriteFile(cbat, cb)
+                                    rc = stdOsExec("\"" + cbat + "\" >\"" + log_path + "\" 2>&1")
+                              }
+                              _ ==> {
+                                    route {
+                                          mode == "shared" ==> {
+                                                cmd = "\"" + tool + "\" --shared -Xcompiler -fPIC -O2 \"" + actual_src + "\" -o \"" + tmp_art + "\" >\"" + log_path + "\" 2>&1"
+                                          }
+                                          _ ==> {
+                                                cmd = "\"" + tool + "\" -c -O2 \"" + actual_src + "\" -o \"" + tmp_art + "\" >\"" + log_path + "\" 2>&1"
+                                          }
+                                    }
+                                    rc = stdOsExec(cmd)
+                              }
+                        }
+                  }
+                  nlang == "python" ==> {
+                        mut as string: gen_py = _polyEnsurePyGenScript(work_dir)
+                        mut as string: spec_file = work_dir + "/py.specs"
+                        mut as string: pyc_out = work_dir + "/unit.pyc"
+                        mut as string: shim_c = work_dir + "/py_shim.c"
+                        stdIoWriteFile(spec_file, py_specs)
+                        route {
+                              is_win ==> {
+                                    mut as string: pbat = work_dir + "/py_build.bat"
+                                    mut as string: pb = "@echo off\r\n"
+                                    route { vcvars_path != "" ==> { pb = pb + "if not defined VSINSTALLDIR call \"" + vcvars_path + "\" >nul 2>&1\r\n" } _ ==> {} }
+                                    pb = pb + "\"" + tool + "\" \"" + gen_py + "\" \"" + actual_src + "\" \"" + spec_file + "\" \"" + pyc_out + "\" \"" + shim_c + "\"\r\n"
+                                    pb = pb + "if errorlevel 1 exit /b 1\r\n"
+                                    route {
+                                          mode == "shared" ==> {
+                                                pb = pb + "clang -shared -O2" + clang_tflag + " \"" + shim_c + "\" -o \"" + tmp_art + "\"\r\n"
+                                          }
+                                          _ ==> {
+                                                pb = pb + "clang -c -O2" + clang_tflag + " \"" + shim_c + "\" -o \"" + tmp_art + "\"\r\n"
+                                          }
+                                    }
+                                    stdIoWriteFile(pbat, pb)
+                                    rc = stdOsExec("\"" + pbat + "\" >\"" + log_path + "\" 2>&1")
+                              }
+                              _ ==> {
+                                    mut as string: psh = work_dir + "/py_build.sh"
+                                    mut as string: ps = "#!/bin/sh\nset -e\n"
+                                    ps = ps + "\"" + tool + "\" \"" + gen_py + "\" \"" + actual_src + "\" \"" + spec_file + "\" \"" + pyc_out + "\" \"" + shim_c + "\"\n"
+                                    route {
+                                          mode == "shared" ==> {
+                                                ps = ps + "clang -shared -fPIC -O2" + clang_tflag + " \"" + shim_c + "\" -o \"" + tmp_art + "\" -ldl\n"
+                                          }
+                                          _ ==> {
+                                                ps = ps + "clang -c -fPIC -O2" + clang_tflag + " \"" + shim_c + "\" -o \"" + tmp_art + "\"\n"
+                                          }
+                                    }
+                                    stdIoWriteFile(psh, ps)
+                                    rc = stdOsExec("sh \"" + psh + "\" >\"" + log_path + "\" 2>&1")
+                              }
+                        }
+                  }
+                  _ ==> {
+                        cmd = tool + " -c \"" + actual_src + "\" -o \"" + tmp_art + "\" >\"" + log_path + "\" 2>&1"
+                        rc = stdOsExec(cmd)
+                  }
+            }
+
+            route {
+                  rc != 0 or not stdIoFileExists(tmp_art) ==> {
+                        mut as string: err_txt = ""
+                        route { stdIoFileExists(log_path) ==> { err_txt = stdIoReadFile(log_path) } _ ==> {} }
+                        mut as bool: _cln_f = _polyCleanDir(work_dir, is_win)
+                        res["code"] = "POLY002"
+                        res["error"] = "[POLY002 - POLYGLOT_COMPILE_ERROR]: Falha ao compilar unidade '" + unit_id + "' (" + nlang + " via " + tool + "):\n" + err_txt
+                        emit(nice, res, "ok")
+                  }
+                  _ ==> {}
+            }
+
+            mut as bool: prom_ok = _polyPromoteFile(tmp_art, art_path, is_win)
+            route {
+                  prom_ok and nlang == "go" and is_win and mode != "shared" ==> {
+                        prom_ok = _polyPromoteFile(tmp_ctor, go_ctor_obj, is_win)
+                  }
+                  _ ==> {}
+            }
+            route {
+                  prom_ok and nlang == "pascal" and mode != "shared" ==> {
+                        prom_ok = _polyPromoteFile(tmp_pas_dll, pas_dll_path, is_win)
+                  }
+                  _ ==> {}
+            }
+            mut as bool: _cln_ok = _polyCleanDir(work_dir, is_win)
+            route {
+                  not prom_ok ==> {
+                        res["code"] = "POLY002"
+                        res["error"] = "[POLY002 - POLYGLOT_COMPILE_ERROR]: Falha ao promover artefato compilado da unidade '" + unit_id + "' (" + nlang + ")."
+                        emit(nice, res, "ok")
+                  }
+                  _ ==> {}
+            }
+
+            stdIoWriteFile(meta_path, cache_meta)
+            res["success"] = true
+            res["artifact"] = art_path
+            res["link_libs"] = _polyResolveLinkLibs(nlang, mode, is_win, go_ctor_obj, cuda_root)
+            emit(nice, res, "ok")
+      }
+}

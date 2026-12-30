@@ -2,30 +2,30 @@
 
 > **Canonical Binary**: `bin/fluxfmt.exe (Windows) / bin/fluxfmt (Linux)`  
 > **Source Code**: [`src/tools/fluxfmt/fluxfmt.flux`](file:///D:/Projetos/TheFlux/src/tools/fluxfmt/fluxfmt.flux)  
-> **Official Version**: `v1.0.0`  
-> **Status**: ✅ Certified across TheFlux v1.0.0 ecosystem
+> **Official Version**: `v1.2.0`  
+> **Status**: ✅ Certified across TheFlux v1.2.0 ecosystem
 
 ---
 
 ## 1. Overview and Capabilities
 
-**`fluxfmt`** is the official canonical code formatter for the TheFlux language, engineered to enforce strict structural and aesthetic consistency across `.flux` and `.fdsl` source files.
+**`fluxfmt`** is the official canonical code formatter for TheFlux `.flux` and `.fdsl` source files.
 
-It strictly implements TheFlux canonical style rules:
-1. **Strict 6-Space Indentation**: Every block nesting depth (`program`, `contract`, `agent`, `route`, `infinite`, functions, structs, and enums) receives exactly 6 indentation spaces, forbidding raw tab characters.
-2. **Comment Normalization**: Converts legacy single-hash comments `#` to canonical `#L` (line comment) syntax while preserving `#B ... B#` block comments.
-3. **Guard Simplification (`--simplify`)**: Eliminates redundant outer parentheses in pattern-matching route guards (e.g., `(x > 0) ==>` is simplified to `x > 0 ==>`).
-4. **Whitespace Hygiene**: Strips trailing whitespace from line ends and ensures deterministic line terminators across the file.
+It enforces v1.2.0 formatting rules:
+1. **Strict 3-Space Indentation**: Every block nesting level uses exactly **3 spaces** (`depth * 3`), strictly forbidding raw tab characters (`\t`).
+2. **Comment Normalization**: Normalizes standalone `#` comments into `#L`, preserving `#B ... B#` block comments and `#D ... D#` docstrings.
+3. **Guard Simplification (`--simplify`)**: Removes redundant parentheses in `route` guards (e.g., `(x > 0) ==>` → `x > 0 ==>`).
+4. **Whitespace Hygiene**: Strips trailing whitespace and normalizes line endings deterministically.
 
 ---
 
-## 2. Operational Modes
+## 2. Operational Modes & Architecture
 
 ### 2.1 Operational Modes
-- **List Mode (`-l` / `--list`)**: Inspects source files and reports only the paths of files violating canonical formatting rules, returning exit code `1` upon divergence. Tailored for pre-commit hooks and CI quality gates.
-- **Diff Mode (`-d` / `--diff`)**: Calculates formatting adjustments and outputs a standard unified diff patch (`---` and `+++`) to stdout without altering files on disk.
-- **Write Mode (`-w` / `--write`)**: Applies canonical formatting in-place to files on disk only when modifications are detected.
-- **Simplify Mode (`-s` / `--simplify`)**: In addition to indentation, applies syntactic modernizations and guard parenthesization cleanups.
+- **List (`-l` / `--list`)**: Lists file paths deviating from canonical formatting (exit code `1` on mismatch).
+- **Diff (`-d` / `--diff`)**: Prints standard unified diff patches without modifying disk files.
+- **Write (`-w` / `--write`)**: Overwrites files in-place only when formatting changes.
+- **Simplify (`-s` / `--simplify`)**: Applies guard parentheses simplification and comment cleanup.
 
 ---
 
@@ -33,14 +33,14 @@ It strictly implements TheFlux canonical style rules:
 
 | Short Flag | Long Flag | Argument | Default | Description |
 |---|---|---|---|---|
-| `-w` | `--write` | *none* | `false` | Overwrites source files in-place on disk if formatting changes |
-| `-d` | `--diff` | *none* | `false` | Prints unified diff patch to stdout without altering disk files |
-| `-l` | `--list` | *none* | `false` | Lists paths of files that deviate from canonical formatting |
-| `-s` | `--simplify` | *none* | `false` | Simplifies code (# to #L, redundant route guard parentheses) |
-| `-e` | `--all-errors` | *none* | `false` | Emits all structural/lexical errors without aborting early |
-| `-r` | `--recursive` | *none* | `false` | Recursively traverses nested subdirectories |
-| `-h` | `--help` | *none* | — | Displays the help manual and syntax guide |
-| `-v` | `--version` | *none* | — | Displays the official version string |
+| `-w` | `--write` | *none* | `false` | Writes formatted source in-place when modified |
+| `-d` | `--diff` | *none* | `false` | Displays unified diff without altering disk files |
+| `-l` | `--list` | *none* | `false` | Lists non-conforming files |
+| `-s` | `--simplify` | *none* | `false` | Simplifies `#` → `#L` and superfluous route parentheses |
+| `-e` | `--all-errors` | *none* | `false` | Emits all lexical/structural errors without early abort |
+| `-r` | `--recursive` | *none* | `false` | Recursively traverses subdirectories |
+| `-h` | `--help` | *none* | — | Displays CLI help |
+| `-v` | `--version` | *none* | — | Prints version (`fluxfmt version 1.2.0`) |
 
 ---
 
@@ -49,35 +49,15 @@ It strictly implements TheFlux canonical style rules:
 ### 4.1 Exit Codes
 | Exit Code | Meaning | Condition |
 |:---:|---|---|
-| `0` | **Compliant / Success** | All files adhere to formatting rules or were formatted cleanly |
-| `1` | **Deviation or Error** | Files need formatting under `-l` mode, or lexical parsing failed |
-
-### 4.2 Terminal Output (stdout/stderr)
-- Under `-l` mode: Emits newline-delimited file paths requiring reformatting.
-- Under `-d` mode: Emits standard unified diff patches:
-  ```diff
-  --- a/src/main.flux
-  +++ b/src/main.flux
-  @@ -1,5 +1,5 @@
-  -# Legacy
-  +#L Canonical
-  ```
-- Under `-w` mode: Emits summary confirmations for modified files.
+| `0` | **Compliant / Success** | Clean formatting or in-place write succeeded |
+| `1` | **Deviation or Error** | Non-conforming files under `-l`, or lexical/structural error |
 
 ---
 
-## 5. Canonical Usage Examples and Workflows
+## 5. Canonical Usage Examples
 
 ```powershell
-# 1. Verify whether any project source violates formatting rules (CI gate)
 fluxfmt -l -r src\*
-
-# 2. Preview formatting diffs without altering files on disk
-fluxfmt -d src\main.flux
-
-# 3. Format and simplify all sources in src recursively
-fluxfmt -w -s -r src\*
-
-# 4. Format a specific file in-place
-fluxfmt -w examples\Canon\ExampleOfRoute.flux
+fluxfmt -d examples\Canon\ExampleOfRoute.flux
+fluxfmt -s -w src\tools\fluxfmt\fluxfmt.flux
 ```

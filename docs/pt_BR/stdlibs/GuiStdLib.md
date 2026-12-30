@@ -1,7 +1,7 @@
 # 📚 `GuiStdLib` — Interfaces Gráficas com o Usuário, Componentes e Despacho de Eventos
 
 > **Pilar Arquitetural**: Pilar 4 (Sistema, I/O & Rede)  
-> **Status**: ✅ Homologado com 100% de Paridade nos 6 Backends (`in`, `vm`, `vmr`, `llvm`, `wat`, `wasm`)  
+> **Status**: ✅ Homologado na v1.2.0 (`in`, FVM v2 `vm`/`vmr`, `llvm`, `wat`/`was` 1.0/2.0/3.0)  
 > **Arquivo Mestre**: `stdlib/GuiStdLib/GuiStdLib.fdsl`  
 > **Modo de Importação**: `use GuiStdLib` ou `use GuiStdLib::<Modulo>::<operacao>`
 
@@ -11,12 +11,12 @@
 
 A biblioteca padrão **`GuiStdLib`** integra o ecossistema oficial da linguagem TheFlux, fornecendo suporte de nível de sistema e algoritmos nativos certificados.
 
-Conjunto de abstrações para construção de interfaces gráficas nativas: gerenciadores de layout (Box, Grid, Flex), hierarquia de widgets (botões, rótulos, campos de texto, tabelas, árvores), estilização via temas e loop de eventos responsivo.
+Conjunto de abstrações para construção de interfaces gráficas nativas conectadas a eventos reais de teclado e mouse: gerenciadores de layout (Box, Grid, Flex), widgets interativos (botões, rótulos, inputs, sliders, tabelas, árvores), temas e gerenciamento de estado.
 
 ### 1.1 Características e Princípios de Design
 - **Compilação e Fusão Estática**: Todos os módulos de domínio são fundidos no agente unificado `GuiStdLib` em tempo de compilação, sem sobrecarga (*overhead*) de despacho indireto.
 - **Isolamento e Segurança**: As operações verificam limites operacionais e utilizam despacho por contratos formais rigorosos.
-- **Compatibilidade Multi-Backend**: Execução bit-a-bit idêntica em interpretador (`in`), bytecode (`vm`, `vmr`), nativo AOT (`llvm`) e WebAssembly (`wat`, `wasm`).
+- **Compatibilidade Multi-Alvo**: Integração nativa no interpretador (`in`), FVM v2 (`vm`, `vmr` binário `FLXB`), nativo AOT (`llvm` sobre `libfluxrt` Rust) e alvos WebAssembly (`wat`/`was` 1.0, 2.0 e 3.0, exceto APIs de host ou hardware bloqueadas por `SEM018`/`SEM019`).
 
 ---
 

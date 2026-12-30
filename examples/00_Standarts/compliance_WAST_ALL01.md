@@ -1,9 +1,9 @@
 ﻿# 📊 Conformidade Oficial W3C WebAssembly Test Suite (`compliance_wast.py`)
 
-> **Status**: Concluído (486/486 arquivos `.wast`) | **Atualizado em**: `2026-12-28 19:44:31` (início `2026-12-28 19:38:14`)
+> **Status**: Concluído (486/486 arquivos `.wast`) | **Atualizado em**: `2026-12-30 12:39:30` (início `2026-12-30 12:33:27`)
 > **Acervo Oficial W3C**: `vendor/wa-1.0/test/core/`, `vendor/wa-2.0/test/core/`, `vendor/wa-3.0/test/`
 > **Executor Interno**: `D:\Projetos\TheFlux\bin\fluxwast.exe` (100% engines nativas `Was1`, `Was2` e `Was3` em FDSL)
-> **Colunas**: `mod+rt` (1º montagem/decodificação + validação + instanciação dos módulos positivos; 2º roundtrip normativo `was2wat -> wat2was`) | `mal` (`assert_malformed`) | `inv` (`assert_invalid`) | `lnk` (`register` + `spectest` + `assert_unlinkable`) | `exec` (`invoke`/`get` + `assert_return`/`assert_trap`/`assert_exception`/`assert_exhaustion`) | `asserts` (`aprovadas/total`) | `result` (`✅` se 100% verde)
+> **Colunas**: `mod+rt` (1º montagem/decodificação + validação + instanciação dos módulos positivos; 2º roundtrip normativo `was2wat -> wat2was`) | `mal` (`assert_malformed`) | `inv` (`assert_invalid`) | `lnk` (`register` + `spectest` + `assert_unlinkable`) | `exec` (`invoke`/`get` + `assert_return`/`assert_trap`/`assert_exception`/`assert_exhaustion`) | `asserts` (`aprovadas/total`) | `result` (`✅` se habilitados verdes, `🟦` se não habilitado)
 
 ## 📦 Suíte WA1 (WA-1.0): W3C WebAssembly 1.0 Official Test Suite (73/73)
 
@@ -92,28 +92,28 @@
 
 ### Relatório Sintético — WA-1.0
 
-#### Resumo por Coluna (Arquivos `.wast` 100% Verdes)
+#### Resumo por Coluna (Arquivos `.wast`)
 
-|  Coluna | Aprovados | Total |   Taxa  | Status |
-| ------- | --------- | ----- | ------- | ------ |
-| mod+rt  |        73 |    73 | 100.00% |   ✅   |
-| mal     |        73 |    73 | 100.00% |   ✅   |
-| inv     |        73 |    73 | 100.00% |   ✅   |
-| lnk     |        73 |    73 | 100.00% |   ✅   |
-| exec    |        73 |    73 | 100.00% |   ✅   |
-| result  |        73 |    73 | 100.00% |   ✅   |
+|  Coluna |  Verdes (OK+🟦) | Aprovados | Reprovados | Não Hab. | Total | Taxa    | Status |
+| ------- | -------------- | --------- | ---------- | -------- | ----- | ------- | ------ |
+| mod+rt  |             73 |        73 |          0 |        0 |    73 | 100.00% |   ✅   |
+| mal     |             73 |        73 |          0 |        0 |    73 | 100.00% |   ✅   |
+| inv     |             73 |        73 |          0 |        0 |    73 | 100.00% |   ✅   |
+| lnk     |             73 |        73 |          0 |        0 |    73 | 100.00% |   ✅   |
+| exec    |             73 |        73 |          0 |        0 |    73 | 100.00% |   ✅   |
+| result  |             73 |        73 |          0 |        0 |    73 | 100.00% |   ✅   |
 
 #### Contagem Granular de Diretivas e Asserções Normativas W3C
 
-|          Categoria Normativa          | Aprovadas | Total |   Taxa  | Status |
-| ------------------------------------- | --------- | ----- | ------- | ------ |
-| Módulos Positivos (`mod`)             |       780 |   780 | 100.00% |     ✅ |
-| Roundtrip `was2wat -> wat2was` (`rt`) |       780 |   780 | 100.00% |     ✅ |
-| Rejeição Léxica/Binária (`mal`)       |      1091 |  1091 | 100.00% |     ✅ |
-| Rejeição de Validação (`inv`)         |       989 |   989 | 100.00% |     ✅ |
-| Linkagem & Registro (`lnk`)           |       105 |   105 | 100.00% |     ✅ |
-| Execução & Asserções (`exec`)         |     16305 | 16305 | 100.00% |     ✅ |
-| TOTAL DE DIRETIVAS W3C (`asserts`)    |     19270 | 19270 | 100.00% |     ✅ |
+|          Categoria Normativa          | Aprovadas | Total | Não Hab. | Taxa    | Status |
+| ------------------------------------- | --------- | ----- | -------- | ------- | ------ |
+| Módulos Positivos (`mod`)             |       780 |   780 |        0 | 100.00% |     ✅ |
+| Roundtrip `was2wat -> wat2was` (`rt`) |       780 |   780 |        0 | 100.00% |     ✅ |
+| Rejeição Léxica/Binária (`mal`)       |      1091 |  1091 |        0 | 100.00% |     ✅ |
+| Rejeição de Validação (`inv`)         |       989 |   989 |        0 | 100.00% |     ✅ |
+| Linkagem & Registro (`lnk`)           |       105 |   105 |        0 | 100.00% |     ✅ |
+| Execução & Asserções (`exec`)         |     16305 | 16305 |        0 | 100.00% |     ✅ |
+| TOTAL DE DIRETIVAS W3C (`asserts`)    |     19270 | 19270 |        0 | 100.00% |     ✅ |
 
 ## 📦 Suíte WA2 (WA-2.0): W3C WebAssembly 2.0 Official Test Suite (Core + SIMD) (148/148)
 
@@ -277,28 +277,28 @@
 
 ### Relatório Sintético — WA-2.0
 
-#### Resumo por Coluna (Arquivos `.wast` 100% Verdes)
+#### Resumo por Coluna (Arquivos `.wast`)
 
-|  Coluna | Aprovados | Total |   Taxa  | Status |
-| ------- | --------- | ----- | ------- | ------ |
-| mod+rt  |       148 |   148 | 100.00% |   ✅   |
-| mal     |       148 |   148 | 100.00% |   ✅   |
-| inv     |       148 |   148 | 100.00% |   ✅   |
-| lnk     |       148 |   148 | 100.00% |   ✅   |
-| exec    |       148 |   148 | 100.00% |   ✅   |
-| result  |       148 |   148 | 100.00% |   ✅   |
+|  Coluna |  Verdes (OK+🟦) | Aprovados | Reprovados | Não Hab. | Total | Taxa    | Status |
+| ------- | -------------- | --------- | ---------- | -------- | ----- | ------- | ------ |
+| mod+rt  |            148 |       148 |          0 |        0 |   148 | 100.00% |   ✅   |
+| mal     |            148 |       148 |          0 |        0 |   148 | 100.00% |   ✅   |
+| inv     |            148 |       148 |          0 |        0 |   148 | 100.00% |   ✅   |
+| lnk     |            148 |       148 |          0 |        0 |   148 | 100.00% |   ✅   |
+| exec    |            148 |       148 |          0 |        0 |   148 | 100.00% |   ✅   |
+| result  |            148 |       148 |          0 |        0 |   148 | 100.00% |   ✅   |
 
 #### Contagem Granular de Diretivas e Asserções Normativas W3C
 
-|          Categoria Normativa          | Aprovadas | Total |   Taxa  | Status |
-| ------------------------------------- | --------- | ----- | ------- | ------ |
-| Módulos Positivos (`mod`)             |      1599 |  1599 | 100.00% |     ✅ |
-| Roundtrip `was2wat -> wat2was` (`rt`) |      1599 |  1599 | 100.00% |     ✅ |
-| Rejeição Léxica/Binária (`mal`)       |      1810 |  1810 | 100.00% |     ✅ |
-| Rejeição de Validação (`inv`)         |      2146 |  2146 | 100.00% |     ✅ |
-| Linkagem & Registro (`lnk`)           |       105 |   105 | 100.00% |     ✅ |
-| Execução & Asserções (`exec`)         |     48346 | 48346 | 100.00% |     ✅ |
-| TOTAL DE DIRETIVAS W3C (`asserts`)    |     54006 | 54006 | 100.00% |     ✅ |
+|          Categoria Normativa          | Aprovadas | Total | Não Hab. | Taxa    | Status |
+| ------------------------------------- | --------- | ----- | -------- | ------- | ------ |
+| Módulos Positivos (`mod`)             |      1599 |  1599 |        0 | 100.00% |     ✅ |
+| Roundtrip `was2wat -> wat2was` (`rt`) |      1599 |  1599 |        0 | 100.00% |     ✅ |
+| Rejeição Léxica/Binária (`mal`)       |      1810 |  1810 |        0 | 100.00% |     ✅ |
+| Rejeição de Validação (`inv`)         |      2146 |  2146 |        0 | 100.00% |     ✅ |
+| Linkagem & Registro (`lnk`)           |       105 |   105 |        0 | 100.00% |     ✅ |
+| Execução & Asserções (`exec`)         |     48346 | 48346 |        0 | 100.00% |     ✅ |
+| TOTAL DE DIRETIVAS W3C (`asserts`)    |     54006 | 54006 |        0 | 100.00% |     ✅ |
 
 ## 📦 Suíte WA3 (WA-3.0): W3C WebAssembly 3.0 Official Test Suite (Core + GC + Memory64 + Exceptions + Relaxed SIMD + Custom + Legacy) (265/265)
 
@@ -619,53 +619,57 @@
 
 ### Relatório Sintético — WA-3.0
 
-#### Resumo por Coluna (Arquivos `.wast` 100% Verdes)
+#### Resumo por Coluna (Arquivos `.wast`)
 
-|  Coluna | Aprovados | Total |   Taxa  | Status |
-| ------- | --------- | ----- | ------- | ------ |
-| mod+rt  |       265 |   265 | 100.00% |   ✅   |
-| mal     |       265 |   265 | 100.00% |   ✅   |
-| inv     |       265 |   265 | 100.00% |   ✅   |
-| lnk     |       265 |   265 | 100.00% |   ✅   |
-| exec    |       265 |   265 | 100.00% |   ✅   |
-| result  |       265 |   265 | 100.00% |   ✅   |
+|  Coluna |  Verdes (OK+🟦) | Aprovados | Reprovados | Não Hab. | Total | Taxa    | Status |
+| ------- | -------------- | --------- | ---------- | -------- | ----- | ------- | ------ |
+| mod+rt  |            265 |       265 |          0 |        0 |   265 | 100.00% |   ✅   |
+| mal     |            265 |       265 |          0 |        0 |   265 | 100.00% |   ✅   |
+| inv     |            265 |       265 |          0 |        0 |   265 | 100.00% |   ✅   |
+| lnk     |            265 |       265 |          0 |        0 |   265 | 100.00% |   ✅   |
+| exec    |            265 |       265 |          0 |        0 |   265 | 100.00% |   ✅   |
+| result  |            265 |       265 |          0 |        0 |   265 | 100.00% |   ✅   |
 
 #### Contagem Granular de Diretivas e Asserções Normativas W3C
 
-|          Categoria Normativa          | Aprovadas | Total |   Taxa  | Status |
-| ------------------------------------- | --------- | ----- | ------- | ------ |
-| Módulos Positivos (`mod`)             |      2246 |  2246 | 100.00% |     ✅ |
-| Roundtrip `was2wat -> wat2was` (`rt`) |      2246 |  2246 | 100.00% |     ✅ |
-| Rejeição Léxica/Binária (`mal`)       |      1966 |  1966 | 100.00% |     ✅ |
-| Rejeição de Validação (`inv`)         |      2722 |  2722 | 100.00% |     ✅ |
-| Linkagem & Registro (`lnk`)           |       281 |   281 | 100.00% |     ✅ |
-| Execução & Asserções (`exec`)         |     58108 | 58108 | 100.00% |     ✅ |
-| TOTAL DE DIRETIVAS W3C (`asserts`)    |     65323 | 65323 | 100.00% |     ✅ |
+|          Categoria Normativa          | Aprovadas | Total | Não Hab. | Taxa    | Status |
+| ------------------------------------- | --------- | ----- | -------- | ------- | ------ |
+| Módulos Positivos (`mod`)             |      2246 |  2246 |        0 | 100.00% |     ✅ |
+| Roundtrip `was2wat -> wat2was` (`rt`) |      2246 |  2246 |        0 | 100.00% |     ✅ |
+| Rejeição Léxica/Binária (`mal`)       |      1966 |  1966 |        0 | 100.00% |     ✅ |
+| Rejeição de Validação (`inv`)         |      2722 |  2722 |        0 | 100.00% |     ✅ |
+| Linkagem & Registro (`lnk`)           |       281 |   281 |        0 | 100.00% |     ✅ |
+| Execução & Asserções (`exec`)         |     58108 | 58108 |        0 | 100.00% |     ✅ |
+| TOTAL DE DIRETIVAS W3C (`asserts`)    |     65323 | 65323 |        0 | 100.00% |     ✅ |
 
 ## 📈 Relatório Sintético Consolidado
 
-#### Resumo por Coluna (Arquivos `.wast` 100% Verdes)
+#### Resumo por Coluna (Arquivos `.wast`)
 
-|  Coluna | Aprovados | Total |   Taxa  | Status |
-| ------- | --------- | ----- | ------- | ------ |
-| mod+rt  |       486 |   486 | 100.00% |   ✅   |
-| mal     |       486 |   486 | 100.00% |   ✅   |
-| inv     |       486 |   486 | 100.00% |   ✅   |
-| lnk     |       486 |   486 | 100.00% |   ✅   |
-| exec    |       486 |   486 | 100.00% |   ✅   |
-| result  |       486 |   486 | 100.00% |   ✅   |
+|  Coluna |  Verdes (OK+🟦) | Aprovados | Reprovados | Não Hab. | Total | Taxa    | Status |
+| ------- | -------------- | --------- | ---------- | -------- | ----- | ------- | ------ |
+| mod+rt  |            486 |       486 |          0 |        0 |   486 | 100.00% |   ✅   |
+| mal     |            486 |       486 |          0 |        0 |   486 | 100.00% |   ✅   |
+| inv     |            486 |       486 |          0 |        0 |   486 | 100.00% |   ✅   |
+| lnk     |            486 |       486 |          0 |        0 |   486 | 100.00% |   ✅   |
+| exec    |            486 |       486 |          0 |        0 |   486 | 100.00% |   ✅   |
+| result  |            486 |       486 |          0 |        0 |   486 | 100.00% |   ✅   |
 
 #### Contagem Granular de Diretivas e Asserções Normativas W3C
 
-|          Categoria Normativa          | Aprovadas |  Total |   Taxa  | Status |
-| ------------------------------------- | --------- | ------ | ------- | ------ |
-| Módulos Positivos (`mod`)             |      4625 |   4625 | 100.00% |     ✅ |
-| Roundtrip `was2wat -> wat2was` (`rt`) |      4625 |   4625 | 100.00% |     ✅ |
-| Rejeição Léxica/Binária (`mal`)       |      4867 |   4867 | 100.00% |     ✅ |
-| Rejeição de Validação (`inv`)         |      5857 |   5857 | 100.00% |     ✅ |
-| Linkagem & Registro (`lnk`)           |       491 |    491 | 100.00% |     ✅ |
-| Execução & Asserções (`exec`)         |    122759 | 122759 | 100.00% |     ✅ |
-| TOTAL DE DIRETIVAS W3C (`asserts`)    |    138599 | 138599 | 100.00% |     ✅ |
+|          Categoria Normativa          | Aprovadas |  Total | Não Hab. | Taxa    | Status |
+| ------------------------------------- | --------- | ------ | -------- | ------- | ------ |
+| Módulos Positivos (`mod`)             |      4625 |   4625 |        0 | 100.00% |     ✅ |
+| Roundtrip `was2wat -> wat2was` (`rt`) |      4625 |   4625 |        0 | 100.00% |     ✅ |
+| Rejeição Léxica/Binária (`mal`)       |      4867 |   4867 |        0 | 100.00% |     ✅ |
+| Rejeição de Validação (`inv`)         |      5857 |   5857 |        0 | 100.00% |     ✅ |
+| Linkagem & Registro (`lnk`)           |       491 |    491 |        0 | 100.00% |     ✅ |
+| Execução & Asserções (`exec`)         |    122759 | 122759 |        0 | 100.00% |     ✅ |
+| TOTAL DE DIRETIVAS W3C (`asserts`)    |    138599 | 138599 |        0 | 100.00% |     ✅ |
+
+#### 🟦 Não Habilitados / Não Aplicáveis
+
+Nenhuma verificação marcada como não habilitada nesta execução.
 
 ## 📊 Relatório de Regressão vs Baseline Fixa
 
@@ -682,7 +686,7 @@
 | `result` | 486/486 | 486/486 | = |
 | `asserts` | 138599/138599 | 138599/138599 | = |
 
-### ❌ Regressões Detectadas (✅ → ❌): 0
+### ❌ Regressões Detectadas (✅/🟦 → ❌): 0
 
 Nenhuma regressão detectada em relação à baseline `examples/00_Standarts/compliance_WAST_ALL00.md`.
 

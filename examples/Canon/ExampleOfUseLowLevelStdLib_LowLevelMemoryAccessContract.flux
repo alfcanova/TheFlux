@@ -6,7 +6,7 @@ program (ExampleOfUseLowLevelStdLib_LowLevelMemoryAccessContract) {
    println("  Exemplo: LowLevelMemoryAccessContract           ")
    println("==================================================")
 
-   mut as map: mem = lowMemoryInit(1024)
+   mut as int64: mem = lowMemoryInit(1024)
 
    #L 1. Leitura e Escrita de Inteiros em Memoria Virtual (Little-Endian)
    mem = lowMemoryPokeByte(mem, 100, 250)
@@ -35,4 +35,6 @@ program (ExampleOfUseLowLevelStdLib_LowLevelMemoryAccessContract) {
 
    mut as int64: dw = lowMakeDWord(100, 200)
    println("   lowMakeDWord: " + dw)
+
+   mut as bool: mem_freed = lowMemoryFree(mem)
 }

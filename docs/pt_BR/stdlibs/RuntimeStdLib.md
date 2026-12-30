@@ -1,7 +1,7 @@
-# 📚 `RuntimeStdLib` — Controle da Máquina Virtual TheFlux, Memória e Telemetria de Execução
+# 📚 `RuntimeStdLib` — Telemetria de Memória Real, Versão do Compilador e Controle de Runtime
 
 > **Pilar Arquitetural**: Pilar 4 (Sistema, I/O & Rede)  
-> **Status**: ✅ Homologado com 100% de Paridade nos 6 Backends (`in`, `vm`, `vmr`, `llvm`, `wat`, `wasm`)  
+> **Status**: ✅ Homologado na v1.2.0 (`in`, FVM v2 `vm`/`vmr`, `llvm`, `wat`/`was` 1.0/2.0/3.0)  
 > **Arquivo Mestre**: `stdlib/RuntimeStdLib/RuntimeStdLib.fdsl`  
 > **Modo de Importação**: `use RuntimeStdLib` ou `use RuntimeStdLib::<Modulo>::<operacao>`
 
@@ -11,12 +11,12 @@
 
 A biblioteca padrão **`RuntimeStdLib`** integra o ecossistema oficial da linguagem TheFlux, fornecendo suporte de nível de sistema e algoritmos nativos certificados.
 
-Inspeção e controle de baixo nível da VM e ambiente de execução: métricas de alocação de memória no heap, estatísticas de coleta de lixo, telemetria de chamadas e informações de versão do compilador e do host.
+Inspeção real em tempo de execução (`intrinsics/runtime.rs`): leitura efetiva de memória alocada e heap do processo em runtime (substituindo métricas estáticas legadas), versão do compilador (`1.2.0`), identificador do backend ativo, caminho do executável e captura de argumentos CLI.
 
 ### 1.1 Características e Princípios de Design
 - **Compilação e Fusão Estática**: Todos os módulos de domínio são fundidos no agente unificado `RuntimeStdLib` em tempo de compilação, sem sobrecarga (*overhead*) de despacho indireto.
 - **Isolamento e Segurança**: As operações verificam limites operacionais e utilizam despacho por contratos formais rigorosos.
-- **Compatibilidade Multi-Backend**: Execução bit-a-bit idêntica em interpretador (`in`), bytecode (`vm`, `vmr`), nativo AOT (`llvm`) e WebAssembly (`wat`, `wasm`).
+- **Compatibilidade Multi-Alvo**: Integração nativa no interpretador (`in`), FVM v2 (`vm`, `vmr` binário `FLXB`), nativo AOT (`llvm` sobre `libfluxrt` Rust) e alvos WebAssembly (`wat`/`was` 1.0, 2.0 e 3.0, exceto APIs de host ou hardware bloqueadas por `SEM018`/`SEM019`).
 
 ---
 
@@ -672,7 +672,7 @@ program (ExemploRuntimeStdLib) {
       println("==================================================")
 
       # Chamada da operacao canônica
-      mut as data: resultado = RuntimeStdLib::runtimeVersion()
+      mut as data: resultado = RuntimeStdLib::runtimeCompilerVersion()
       println("Resultado obtido: " + resultado)
 
       println("Demonstracao concluida com sucesso.")

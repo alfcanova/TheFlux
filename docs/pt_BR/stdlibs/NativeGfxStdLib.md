@@ -1,7 +1,7 @@
-# 📚 `NativeGfxStdLib` — Aceleração Gráfica Nativa de Baixo Nível e Gerenciamento de Janelas
+# 📚 `NativeGfxStdLib` — Aceleração Gráfica Nativa (Win32 GDI, X11, SoftCanvas) e Janelas
 
 > **Pilar Arquitetural**: Pilar 4 (Sistema, I/O & Rede)  
-> **Status**: ✅ Homologado com 100% de Paridade nos 6 Backends (`in`, `vm`, `vmr`, `llvm`, `wat`, `wasm`)  
+> **Status**: ✅ Homologado na v1.2.0 (`in`, FVM v2 `vm`/`vmr`, `llvm`, `wat`/`was` 1.0/2.0/3.0)  
 > **Arquivo Mestre**: `stdlib/NativeGfxStdLib/NativeGfxStdLib.fdsl`  
 > **Modo de Importação**: `use NativeGfxStdLib` ou `use NativeGfxStdLib::<Modulo>::<operacao>`
 
@@ -11,12 +11,12 @@
 
 A biblioteca padrão **`NativeGfxStdLib`** integra o ecossistema oficial da linguagem TheFlux, fornecendo suporte de nível de sistema e algoritmos nativos certificados.
 
-Interface direta com o subsistema de apresentação e renderização do sistema operacional: criação e ciclo de vida de janelas nativas, polling de eventos de entrada (teclado e mouse) e desenho rasterizado imediato.
+Interface direta no runtime Rust (`intrinsics/gfx.rs`) para apresentação gráfica e janelas do SO: Win32 GDI + SoftCanvas no Windows, servidor X11 (`dlopen("libX11.so.6")`) + fallback headless framebuffer SoftCanvas em Linux/POSIX, polling real de teclado/mouse e renderização rasterizada.
 
 ### 1.1 Características e Princípios de Design
 - **Compilação e Fusão Estática**: Todos os módulos de domínio são fundidos no agente unificado `NativeGfxStdLib` em tempo de compilação, sem sobrecarga (*overhead*) de despacho indireto.
 - **Isolamento e Segurança**: As operações verificam limites operacionais e utilizam despacho por contratos formais rigorosos.
-- **Compatibilidade Multi-Backend**: Execução bit-a-bit idêntica em interpretador (`in`), bytecode (`vm`, `vmr`), nativo AOT (`llvm`) e WebAssembly (`wat`, `wasm`).
+- **Compatibilidade Multi-Alvo**: Integração nativa no interpretador (`in`), FVM v2 (`vm`, `vmr` binário `FLXB`), nativo AOT (`llvm` sobre `libfluxrt` Rust) e alvos WebAssembly (`wat`/`was` 1.0, 2.0 e 3.0, exceto APIs de host ou hardware bloqueadas por `SEM018`/`SEM019`).
 
 ---
 

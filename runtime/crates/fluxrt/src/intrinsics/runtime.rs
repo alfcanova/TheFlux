@@ -14,7 +14,7 @@ pub extern "C" fn flux_std_runtime_backend() -> *const c_char {
 
 #[no_mangle]
 pub extern "C" fn flux_std_runtime_compiler_version() -> *const c_char {
-    b"1.1.0\0".as_ptr() as *const c_char
+    b"1.2.0\0".as_ptr() as *const c_char
 }
 
 #[no_mangle]
@@ -52,14 +52,94 @@ pub unsafe extern "C" fn flux_std_runtime_executable_path() -> *const c_char {
     b"theflux.exe\0".as_ptr() as *const c_char
 }
 
+#[cfg(windows)]
+fn os_process_mem_bytes() -> (i64, i64) {
+    #[repr(C)]
+    struct ProcessMemoryCountersEx {
+        cb: u32,
+        page_fault_count: u32,
+        peak_working_set_size: usize,
+        working_set_size: usize,
+        quota_peak_paged_pool_usage: usize,
+        quota_paged_pool_usage: usize,
+        quota_peak_non_paged_pool_usage: usize,
+        quota_non_paged_pool_usage: usize,
+        pagefile_usage: usize,
+        peak_pagefile_usage: usize,
+        private_usage: usize,
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetCurrentProcess() -> *mut c_void;
+        fn K32GetProcessMemoryInfo(
+            process: *mut c_void,
+            ppsmem_counters: *mut ProcessMemoryCountersEx,
+            cb: u32,
+        ) -> i32;
+    }
+    unsafe {
+        let mut pmc = std::mem::zeroed::<ProcessMemoryCountersEx>();
+        let sz = std::mem::size_of::<ProcessMemoryCountersEx>() as u32;
+        pmc.cb = sz;
+        if K32GetProcessMemoryInfo(GetCurrentProcess(), &mut pmc, sz) != 0 {
+            let alloc = if pmc.private_usage > 0 {
+                pmc.private_usage
+            } else {
+                pmc.pagefile_usage
+            };
+            let heap = if pmc.working_set_size > 0 {
+                pmc.working_set_size
+            } else {
+                alloc
+            };
+            return (alloc as i64, heap as i64);
+        }
+    }
+    (0, 0)
+}
+
+#[cfg(not(windows))]
+fn parse_proc_status_kb(txt: &str, field: &str) -> Option<i64> {
+    for line in txt.lines() {
+        if let Some(rest) = line.strip_prefix(field) {
+            let num_str = rest.split_whitespace().next()?;
+            if let Ok(kb) = num_str.parse::<i64>() {
+                return Some(kb * 1024);
+            }
+        }
+    }
+    None
+}
+
+#[cfg(not(windows))]
+fn os_process_mem_bytes() -> (i64, i64) {
+    if let Ok(status) = std::fs::read_to_string("/proc/self/status") {
+        let rss = parse_proc_status_kb(&status, "VmRSS:").unwrap_or(0);
+        let data = parse_proc_status_kb(&status, "VmData:").unwrap_or(rss);
+        let vsize = parse_proc_status_kb(&status, "VmSize:").unwrap_or(rss);
+        if rss > 0 || data > 0 {
+            let alloc = if data > 0 { data } else { rss };
+            let heap = if rss > 0 { rss } else { vsize };
+            return (alloc, heap);
+        }
+    }
+    if let Ok(statm) = std::fs::read_to_string("/proc/self/statm") {
+        let mut parts = statm.split_whitespace();
+        let vm_pages = parts.next().and_then(|s| s.parse::<i64>().ok()).unwrap_or(0);
+        let rss_pages = parts.next().and_then(|s| s.parse::<i64>().ok()).unwrap_or(0);
+        return (rss_pages * 4096, vm_pages.max(rss_pages) * 4096);
+    }
+    (0, 0)
+}
+
 #[no_mangle]
 pub extern "C" fn flux_std_runtime_allocated_memory() -> i64 {
-    1_048_576
+    os_process_mem_bytes().0
 }
 
 #[no_mangle]
 pub extern "C" fn flux_std_runtime_heap_size() -> i64 {
-    16_777_216
+    os_process_mem_bytes().1
 }
 
 #[no_mangle]

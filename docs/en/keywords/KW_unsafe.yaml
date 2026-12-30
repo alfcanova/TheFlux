@@ -1,43 +1,86 @@
 keyword: unsafe
 category: Unsafe Block
-description: Desativa as proteções de memória do Kernel para manipulação de ponteiros e chamadas C-ABI, APIs, ler e gravar
-  Raw Pointers, acessar ou modificar variables globais, implementar contracts não checados, bounds checking e equivalentes.
-syntax: "unsafe {\n    <declarações e operações>\n}\n"
-pseudocode: "ZONA_INSEGURA:\n    ponteiro  := &(x)             // ponteiro bruto\n    valor     := *(ponteiro)      // desreferencia\n\
-  \    *(ponteiro) := 99             // escrita via ponteiro\n    extern \"C\" { assinatura_fn }  // C-ABI simulada\n    static\
-  \ mut contador := 0      // estado global\n    SE dentro_do_limite(colecao, i):   // bounds check explicito\n        acessar(colecao,\
-  \ i)\nFIM ZONA_INSEGURA"
+description: 'Defines an explicit low-level boundary where the compiler permits operations that bypass Kernel memory safety guarantees:
+  unmanaged `rawptr` manipulation (`lowRawAlloc`/`lowRawLoad*`/`lowRawStore*`), atomics (`lowAtomic*`), Thread-Local Storage
+  (`lowTls*`), physical CPU intrinsics (`lowCpu*`), dynamic libraries (`lowDylib*`), `extern "<abi>"` C-ABI calls,
+  native inline assembly (`inline "asm"`), and polyglot inline blocks (`inline "<lang>"`).'
+syntax: |-
+  unsafe {
+     <rawptr operations, atomics, extern FFI, inline "asm", inline "<lang>", LowLevelStdLib>
+  }
+pseudocode: |-
+  UNSAFE_ZONE:
+     ptr := lowRawAlloc(64)         // real OS heap allocation via rawptr
+     lowRawStoreI64(ptr, 2026)      // direct typed memory store
+     pid := extern_c_call()         // C-ABI / OS / Dylib / ASM / Polyglot
+     lowRawFree(ptr)                // manual deallocation required
+  END UNSAFE_ZONE
 usages:
-- name: Bypass de verificação
-  description: Desativa ownership, borrow e disposal checking.
+- name: Unmanaged rawptr memory with LowLevelStdLib
+  description: Allocates, reads, writes, and frees real native heap memory outside Kernel tracking.
   examples:
-  - code: "unsafe {\n    mut as int64: x = 42\n    print(x)\n}\n"
-- name: Acesso a variables de scope externo
-  description: Variables de scope externo são acessíveis e modificáveis.
+  - code: |-
+      use LowLevelStdLib as Low
+
+      unsafe {
+         mut as rawptr: p = lowRawAllocAligned(64, 16)
+         mut as bool: ok = lowRawStoreI64(p, 9876543210123)
+         println("Load I64: " + lowRawLoadI64(p))
+         lowRawFree(p)
+      }
+- name: C-ABI FFI calls (extern) and OS symbols
+  description: Invokes C-ABI symbols declared with `extern "<abi>"` or host OS APIs (`libc`, `win32`, `posix`).
   examples:
-  - code: "mut as int64: a = 10\nunsafe {\n    print(a)\n    a = 20\n    print(a)\n}\n"
-- name: Raw Pointers (simulação)
-  description: Declaration e usage de ponteiros brutos via arena virtual.
+  - code: |-
+      use LowLevelStdLib as Low
+
+      unsafe {
+         mut as int64: slen = libcStrlen("TheFlux-FFI")
+         println(slen)
+      }
+- name: Native inline assembly and polyglot blocks
+  description: Executes real hardware instructions via `inline "asm"` (--target llvm) or polyglot inline blocks (C, Rust, Zig, Fortran, NASM, Go, CUDA, Python).
   examples:
-  - code: "unsafe {\n    mut as int64: x = 42\n    mut as int64: ptr = &(x)\n    mut as int64: val = *(ptr)\n    print(val)\n\
-      \    *(ptr) = 100\n}\n"
-- name: C-ABI (simulação)
-  description: Declaration de functions externas C.
+  - code: |-
+      unsafe {
+         mut as int64: a = 10
+         mut as int64: b = 32
+         mut as int64: sum_asm = inline "asm" ( "lea ($1, $2), $0" : "=r" : "r"(a), "r"(b) : "memory" ) as int64
+         println(sum_asm)
+      }
+- name: Ownership relaxation inside controlled scope
+  description: Relaxes static borrow/move checks while keeping memory safety under explicit programmer responsibility.
   examples:
-  - code: "unsafe {\n    extern \"C\" {\n        fn strlen(as *const char: ptr) as int64\n    }\n}\n"
-- name: Variables globais
-  description: Variables estáticas mutable de lifetime do program.
-  examples:
-  - code: "unsafe {\n    static mut as int64: counter = 0\n    counter = counter + 1\n}\n"
-- name: Bounds checking
-  description: Verificação explícita de limites de array.
-  examples:
-  - code: "unsafe {\n    mut as list of int64: arr = [10, 20, 30]\n    bounds(arr, 1)\n}\n"
+  - code: |-
+      mut as int64: a = 10
+      unsafe {
+         a = a + 10
+         println(a)
+      }
 restrictions:
-- Ponteiros são simulados (arena virtual sobre bytearray).
-- 'Apenas escalares int: "&(x)" copia o value (snapshot); "*(ptr) = v" não altera a variable original.'
-- '*mut permite read-write; *const só leitura (não checado no runtime de simulação).'
-- bounds check fora de range -> InterpreterErrorr.
-- unsafe desativa ownership checking E disposal checking.
-- Variables globais (static mut) persistem durante todo o program.
-- Os 4 backends de código nativo (VM/LLVM/WAT/WASM) emitem error de compilação claro.
+- 'Calling low-level primitives (`rawptr`, atomics, TLS, CPU intrinsics, dylib, FFI `extern` symbols), `inline "asm"`, or `inline "<lang>"` outside an `unsafe { ... }` block raises semantic error `SEM017` (`UNSAFE_REQUIRED`).'
+- 'All operations are real (zero simulation): they execute against native OS process memory, C-ABI/libffi, and LLVM IR machine code on `llvm`, `in`, `vm`, and `vmr` (note: `inline "asm"` requires native compilation with `--target llvm`).'
+- 'On WebAssembly targets (`wat-*`/`was-*`), physical CPU intrinsics and `inline "asm"` emit `SEM018` (`WASM_UNSUPPORTED_HW_OP`), host OS/dylib ABI calls emit `SEM019` (`WASM_UNSUPPORTED_HOST_ABI`), and native foreign units emit `POLY003`.'
+- 'The `unsafe` block does not validate null/dangling pointers, data races, or leaks; soundness is the programmer''s responsibility.'
+errors:
+- code: SEM017
+  mnemonic: UNSAFE_REQUIRED
+  severity: Error
+  trigger: Invocation of rawptr memory, atomic, TLS, CPU intrinsic, dylib, extern symbol, `inline "asm"`, or `inline "<lang>"` outside an `unsafe { ... }` block
+  message: "Low-level memory, atomic, or FFI/ASM operation requires an explicit 'unsafe { ... }' block"
+  hint: "Wrap the sensitive call or inline expression in 'unsafe { ... }' and ensure valid pointers and bounds"
+  example_bad: |
+    use LowLevelStdLib as Low
+
+    program (Main) {
+       mut as rawptr: ptr = lowRawAlloc(16)
+    }
+  example_good: |
+    use LowLevelStdLib as Low
+
+    program (Main) {
+       unsafe {
+          mut as rawptr: ptr = lowRawAlloc(16)
+          lowRawFree(ptr)
+       }
+    }

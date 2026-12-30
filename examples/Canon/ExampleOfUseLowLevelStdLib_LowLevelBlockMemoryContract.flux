@@ -6,7 +6,7 @@ program (ExampleOfUseLowLevelStdLib_LowLevelBlockMemoryContract) {
    println("  Exemplo: LowLevelBlockMemoryContract            ")
    println("==================================================")
 
-   mut as map: mem = lowMemoryInit(512)
+   mut as int64: mem = lowMemoryInit(512)
 
    #L 1. Inicializacao e Preenchimento em Bloco (memset)
    mem = lowMemorySet(mem, 10, 171, 4) #L 0xAB = 171 em 4 bytes
@@ -24,4 +24,6 @@ program (ExampleOfUseLowLevelStdLib_LowLevelBlockMemoryContract) {
    #L 4. Limpeza de Memoria (memclear)
    mem = lowMemoryClear(mem, 10, 4)
    println("4. Apos clear addr 10: " + lowMemoryDump(mem, 10, 4))
+
+   mut as bool: mem_freed = lowMemoryFree(mem)
 }

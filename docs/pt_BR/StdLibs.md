@@ -1,6 +1,6 @@
 # 📚 Arquitetura Padrão de Bibliotecas Modulares (`*StdLib`) da Linguagem TheFlux
 
-> **Status**: ✅ Homologado com 100% de Paridade nos 6 Backends (`in`, `vm`, `vmr`, `llvm`, `wat`, `wasm`)  
+> **Status**: ✅ Homologado na v1.2.0 (`in`, FVM v2 `vm`/`vmr`, `llvm`, `wat`/`was` 1.0/2.0/3.0)  
 > **Exemplo Canônico de Referência**: `stdlib/MathStdLib/`
 
 ---
@@ -30,7 +30,7 @@
 |                                                    |                                                        |                                                    | ✅ [`ThreadStdLib`](stdlibs/ThreadStdLib.md)               |
 |----------------------------------------------------|--------------------------------------------------------|----------------------------------------------------|----------------------------------------------------------|
 
-*Total: 37 Bibliotecas Padrão em FDSL (`.fdsl`) com 100% de paridade multi-backend nos 6 alvos oficiais.*
+*Total: 37 Bibliotecas Padrão modulares em FDSL (`.fdsl`) somando **266 domínios coesos** (**303 arquivos `.fdsl`**) e **2.466 operações contratuais** validadas na matriz v1.2.0 (`in`, FVM v2 `vm`/`vmr`, `llvm`, `wat`/`was` 1.0/2.0/3.0).*
 
 ---
 
@@ -64,7 +64,7 @@ Para máxima coesão, modularidade e independência funcional:
 4. **Contratos Específicos e Autocontidos**: Cada arquivo `.fdsl` de domínio declara o seu respectivo contrato especializado e a sua respectiva implementação.
 
 ### 1.4 Mecanismo de Fusão Transparente (*Transparent Fusion*)
-O motor de resolução do compilador ([`src/flux_proto/parser/import_resolver.py`](file:///D:/Projetos/TheFlux/src/flux_proto/parser/import_resolver.py)) implementa fusão estática transparente:
+O motor de resolução do compilador self-hosted ([`src/CompilerLib/parser/ImportResolver.fdsl`](file:///D:/Projetos/TheFlux/src/CompilerLib/parser/ImportResolver.fdsl)) implementa fusão estática transparente:
 1. Detecta se o alvo do `use` corresponde a um diretório físico modular (`stdlib/<Nome>StdLib`).
 2. Carrega e analisa o arquivo mestre `<Nome>StdLib/<Nome>StdLib.fdsl`.
 3. Extrai a lista de módulos das diretivas `use` do manifesto.
@@ -74,7 +74,7 @@ O motor de resolução do compilador ([`src/flux_proto/parser/import_resolver.py
    - **Contratos (`contracts` e `impl_contracts`)**: Registrados no arquivo mestre e no agente.
    - **Funções, Estruturas, Enumerações e Macros**: Fundidos transparentemente.
 5. Limpa as diretivas `use` internas do manifesto no arquivo mestre (`master_file.use_decls = []`) para impedir que o resolver tente buscá-las externamente no escopo do programa chamador.
-6. Registra o agente sob seu nome oficial, apelidos e sinônimos, garantindo geração correta em todos os 6 backends.
+6. Registra o agente sob seu nome oficial, apelidos e sinônimos, garantindo geração correta nos alvos nativos (`in`, `vm`/`vmr`, `llvm`) e WebAssembly (`wat`/`was` 1.0, 2.0 e 3.0).
 
 ---
 
@@ -238,19 +238,19 @@ use MathStdLib::Trigonometry::{cos64, sin64, sen64}
 
 ---
 
-## ⚙️ 4. Alterações Realizadas no Compilador
+## ⚙️ 4. Arquitetura no Compilador Self-Hosted
 
 | Componente | Arquivo | Responsabilidade |
 |---|---|---|
-| **AST** | [`src/flux_proto/parser/ast.py`](file:///D:/Projetos/TheFlux/src/flux_proto/parser/ast.py) | Campo `path: list[str]` nos nós `UseOp` e `UseGroup` para suportar cadeias hierárquicas com múltiplos `::`. |
-| **Parser** | [`src/flux_proto/parser/declarations.py`](file:///D:/Projetos/TheFlux/src/flux_proto/parser/declarations.py) | Suporte a caminhos multi-segmento em `_parse_use_target` e suporte a extensão opcional `.fdsl` em nomes de módulos. |
-| **Import Resolver** | [`src/flux_proto/parser/import_resolver.py`](file:///D:/Projetos/TheFlux/src/flux_proto/parser/import_resolver.py) | - Detecção da pasta modular `<Dir>/<Dir>.fdsl`<br>- Extração e validação do manifesto `use`<br>- Isolamento estrito contra arquivos estranhos<br>- Fusão transparente de agentes e contratos (`_fuse_fdsl`)<br>- Limpeza de diretivas internas para evitar poluição global. |
+| **AST Arena** | [`src/CompilerLib/parser/AstArena.fdsl`](file:///D:/Projetos/TheFlux/src/CompilerLib/parser/AstArena.fdsl) | Armazenamento de nós `UseOp` e `UseGroup` suportando cadeias hierárquicas com múltiplos `::`. |
+| **Parser de Declarações** | [`src/CompilerLib/parser/ParseDecls.fdsl`](file:///D:/Projetos/TheFlux/src/CompilerLib/parser/ParseDecls.fdsl) | Suporte a caminhos multi-segmento em diretivas `use` e extensão opcional `.fdsl` em nomes de módulos. |
+| **Import Resolver** | [`src/CompilerLib/parser/ImportResolver.fdsl`](file:///D:/Projetos/TheFlux/src/CompilerLib/parser/ImportResolver.fdsl) | - Detecção da pasta modular `<Dir>/<Dir>.fdsl`<br>- Extração e validação estrita do manifesto `use`<br>- Isolamento contra arquivos não declarados<br>- Fusão transparente de agentes, contratos (`contract` e `extern "..." contract`) e tipos<br>- Limpeza de diretivas internas evitando poluição global. |
 
 ---
 
 ## 🧪 5. Resultados de Conformidade Multi-Backend
 
-Todos os 10 testes canônicos de contratos foram executados e homologados nos 6 backends oficiais com **100% de paridade** em relação ao interpretador de referência e **zero regressões**:
+Os exemplos de consumo das 37 bibliotecas padrão compõem a suíte canônica ([`examples/Canon/`](file:///D:/Projetos/TheFlux/examples/Canon) — 396 programas certificados em [`examples/01_compliance_all.py`](file:///D:/Projetos/TheFlux/examples/01_compliance_all.py)), validando paridade nas execuções aplicáveis entre interpretador (`in`), FVM v2 (`vm`/`vmr`), nativo (`llvm` + runtime Rust `libfluxrt.a`) e WebAssembly 1.0/2.0/3.0 (`wat`/`was`), com isolamento explícito `🟦` (`SEM018`/`SEM019`/`POLY003`) para operações de hardware ou ABI do host em WebAssembly:
 
 ```text
 arquivo                                                in   vm  vmr  llvm  wat  wasm
@@ -308,7 +308,11 @@ ExampleOfUseMathStdLib_TrigonometryContract.flux        ✓    ✓    ✓    ✓
   - Criação de 37 manifestos agregadores mestres puros (`<LibName>.fdsl`), contendo apenas diretivas `use`.
   - Suporte e resolução de dependências externas (`use OtherLib`) nos manifestos e módulos.
   - Remoção de 100% dos arquivos monólitos legados da raiz de `stdlib/`.
-  - Homologação completa nos 6 backends oficiais com zero regressões.
+  - Homologação completa na arquitetura modular v1.x.
+- [x] **Fase 9 (v1.2.0): Runtime Rust + StdLibs 100% Reais e Contratos FFI (`Zero Simulação`)**
+  - Substituição integral de stubs/simulações em `LowLevelStdLib` (expansão para **17 domínios / 269 ops**, incluindo `LowLevelRawMem`, `LowLevelAtomics`, `LowLevelTls`, `LowLevelCpuIntrinsic`, `LowLevelPolyglot`, `LowLevelSysLibc`, `LowLevelSysPosix` e `LowLevelSysWin32`).
+  - Implementações reais em `HashStdLib` (**9 domínios** com SHA-2/SHA-3/BLAKE2/BLAKE3/Ascon), `OsStdLib` (`OsHardware.fdsl` — **5 domínios / 73 ops**), `NetStdLib` (`ws2_32`/POSIX), `StructStdLib` (`repr(C)` via `stdStructMetaPacked`), `RuntimeStdLib`, `DslStdLib`, `GfxStdLib`/`GuiStdLib` e `NativeGfxStdLib` (Win32 GDI + X11/SoftCanvas).
+  - Migração integral da resolução modular para [`src/CompilerLib/parser/ImportResolver.fdsl`](file:///D:/Projetos/TheFlux/src/CompilerLib/parser/ImportResolver.fdsl).
 
 ---
 
@@ -331,17 +335,17 @@ ExampleOfUseMathStdLib_TrigonometryContract.flux        ✓    ✓    ✓    ✓
 | 13 | **`GfxStdLib`** | [`stdlib/GfxStdLib/`](file:///D:/Projetos/TheFlux/stdlib/GfxStdLib) | 9 domínios | [`GfxStdLib.fdsl`](file:///D:/Projetos/TheFlux/stdlib/GfxStdLib/GfxStdLib.fdsl) |
 | 14 | **`GraphPlotStdLib`** | [`stdlib/GraphPlotStdLib/`](file:///D:/Projetos/TheFlux/stdlib/GraphPlotStdLib) | 12 domínios | [`GraphPlotStdLib.fdsl`](file:///D:/Projetos/TheFlux/stdlib/GraphPlotStdLib/GraphPlotStdLib.fdsl) |
 | 15 | **`GuiStdLib`** | [`stdlib/GuiStdLib/`](file:///D:/Projetos/TheFlux/stdlib/GuiStdLib) | 9 domínios | [`GuiStdLib.fdsl`](file:///D:/Projetos/TheFlux/stdlib/GuiStdLib/GuiStdLib.fdsl) |
-| 16 | **`HashStdLib`** | [`stdlib/HashStdLib/`](file:///D:/Projetos/TheFlux/stdlib/HashStdLib) | 6 domínios | [`HashStdLib.fdsl`](file:///D:/Projetos/TheFlux/stdlib/HashStdLib/HashStdLib.fdsl) |
+| 16 | **`HashStdLib`** | [`stdlib/HashStdLib/`](file:///D:/Projetos/TheFlux/stdlib/HashStdLib) | 9 domínios | [`HashStdLib.fdsl`](file:///D:/Projetos/TheFlux/stdlib/HashStdLib/HashStdLib.fdsl) |
 | 17 | **`IoStdLib`** | [`stdlib/IoStdLib/`](file:///D:/Projetos/TheFlux/stdlib/IoStdLib) | 9 domínios | [`IoStdLib.fdsl`](file:///D:/Projetos/TheFlux/stdlib/IoStdLib/IoStdLib.fdsl) |
 | 18 | **`LinAlgStdLib`** | [`stdlib/LinAlgStdLib/`](file:///D:/Projetos/TheFlux/stdlib/LinAlgStdLib) | 16 domínios | [`LinAlgStdLib.fdsl`](file:///D:/Projetos/TheFlux/stdlib/LinAlgStdLib/LinAlgStdLib.fdsl) |
 | 19 | **`ListStdLib`** | [`stdlib/ListStdLib/`](file:///D:/Projetos/TheFlux/stdlib/ListStdLib) | 9 domínios | [`ListStdLib.fdsl`](file:///D:/Projetos/TheFlux/stdlib/ListStdLib/ListStdLib.fdsl) |
-| 20 | **`LowLevelStdLib`** | [`stdlib/LowLevelStdLib/`](file:///D:/Projetos/TheFlux/stdlib/LowLevelStdLib) | 9 domínios | [`LowLevelStdLib.fdsl`](file:///D:/Projetos/TheFlux/stdlib/LowLevelStdLib/LowLevelStdLib.fdsl) |
+| 20 | **`LowLevelStdLib`** | [`stdlib/LowLevelStdLib/`](file:///D:/Projetos/TheFlux/stdlib/LowLevelStdLib) | 17 domínios | [`LowLevelStdLib.fdsl`](file:///D:/Projetos/TheFlux/stdlib/LowLevelStdLib/LowLevelStdLib.fdsl) |
 | 21 | **`MapStdLib`** | [`stdlib/MapStdLib/`](file:///D:/Projetos/TheFlux/stdlib/MapStdLib) | 10 domínios | [`MapStdLib.fdsl`](file:///D:/Projetos/TheFlux/stdlib/MapStdLib/MapStdLib.fdsl) |
 | 22 | **`MathStdLib`** | [`stdlib/MathStdLib/`](file:///D:/Projetos/TheFlux/stdlib/MathStdLib) | 10 domínios | [`MathStdLib.fdsl`](file:///D:/Projetos/TheFlux/stdlib/MathStdLib/MathStdLib.fdsl) |
 | 23 | **`NativeGfxStdLib`** | [`stdlib/NativeGfxStdLib/`](file:///D:/Projetos/TheFlux/stdlib/NativeGfxStdLib) | 3 domínios | [`NativeGfxStdLib.fdsl`](file:///D:/Projetos/TheFlux/stdlib/NativeGfxStdLib/NativeGfxStdLib.fdsl) |
 | 24 | **`NetStdLib`** | [`stdlib/NetStdLib/`](file:///D:/Projetos/TheFlux/stdlib/NetStdLib) | 4 domínios | [`NetStdLib.fdsl`](file:///D:/Projetos/TheFlux/stdlib/NetStdLib/NetStdLib.fdsl) |
 | 25 | **`OoStdLib`** | [`stdlib/OoStdLib/`](file:///D:/Projetos/TheFlux/stdlib/OoStdLib) | 5 domínios | [`OoStdLib.fdsl`](file:///D:/Projetos/TheFlux/stdlib/OoStdLib/OoStdLib.fdsl) |
-| 26 | **`OsStdLib`** | [`stdlib/OsStdLib/`](file:///D:/Projetos/TheFlux/stdlib/OsStdLib) | 4 domínios | [`OsStdLib.fdsl`](file:///D:/Projetos/TheFlux/stdlib/OsStdLib/OsStdLib.fdsl) |
+| 26 | **`OsStdLib`** | [`stdlib/OsStdLib/`](file:///D:/Projetos/TheFlux/stdlib/OsStdLib) | 5 domínios | [`OsStdLib.fdsl`](file:///D:/Projetos/TheFlux/stdlib/OsStdLib/OsStdLib.fdsl) |
 | 27 | **`PhysStdLib`** | [`stdlib/PhysStdLib/`](file:///D:/Projetos/TheFlux/stdlib/PhysStdLib) | 10 domínios | [`PhysStdLib.fdsl`](file:///D:/Projetos/TheFlux/stdlib/PhysStdLib/PhysStdLib.fdsl) |
 | 28 | **`RandomStdLib`** | [`stdlib/RandomStdLib/`](file:///D:/Projetos/TheFlux/stdlib/RandomStdLib) | 4 domínios | [`RandomStdLib.fdsl`](file:///D:/Projetos/TheFlux/stdlib/RandomStdLib/RandomStdLib.fdsl) |
 | 29 | **`RegexStdLib`** | [`stdlib/RegexStdLib/`](file:///D:/Projetos/TheFlux/stdlib/RegexStdLib) | 5 domínios | [`RegexStdLib.fdsl`](file:///D:/Projetos/TheFlux/stdlib/RegexStdLib/RegexStdLib.fdsl) |
@@ -353,4 +357,4 @@ ExampleOfUseMathStdLib_TrigonometryContract.flux        ✓    ✓    ✓    ✓
 | 35 | **`StructStdLib`** | [`stdlib/StructStdLib/`](file:///D:/Projetos/TheFlux/stdlib/StructStdLib) | 4 domínios | [`StructStdLib.fdsl`](file:///D:/Projetos/TheFlux/stdlib/StructStdLib/StructStdLib.fdsl) |
 | 36 | **`SymbolicStdLib`** | [`stdlib/SymbolicStdLib/`](file:///D:/Projetos/TheFlux/stdlib/SymbolicStdLib) | 9 domínios | [`SymbolicStdLib.fdsl`](file:///D:/Projetos/TheFlux/stdlib/SymbolicStdLib/SymbolicStdLib.fdsl) |
 | 37 | **`ThreadStdLib`** | [`stdlib/ThreadStdLib/`](file:///D:/Projetos/TheFlux/stdlib/ThreadStdLib) | 4 domínios | [`ThreadStdLib.fdsl`](file:///D:/Projetos/TheFlux/stdlib/ThreadStdLib/ThreadStdLib.fdsl) |
-| **Total** | **37 Bibliotecas** | **37 Pastas Modulares** | **254 Domínios Coesos** | **291 Arquivos FDSL** |
+| **Total** | **37 Bibliotecas** | **37 Pastas Modulares** | **266 Domínios Coesos** | **303 Arquivos FDSL (2.466 ops)** |

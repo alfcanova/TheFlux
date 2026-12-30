@@ -6,6 +6,12 @@ struct (Evento) {
    mut: .contador: int64
 }
 
+struct (Transacao) {
+   mut: .id: string
+   mut: .valor: float64
+   mut: .timestamp_ms: int64
+}
+
 program (ExampleOfUseStructStdLib_StructMemoryContract) {
    println("==================================================")
    println("  Exemplo: StructMemoryContract (Layout e Memoria)")

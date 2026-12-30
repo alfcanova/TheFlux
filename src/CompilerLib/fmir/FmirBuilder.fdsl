@@ -7,9 +7,89 @@ contract (FmirBuilderContract) {
       op fmirBuildFromAst (as map: arena, as int64: root_id) as map
       op fmirLowerExpr (as map: arena, as int64: node_id, as map: module, as int64: temp_counter) as map
       op fmirLowerStmt (as map: arena, as int64: node_id, as map: module, as int64: temp_counter) as map
+      op fmirMergeSubMeta (as map: dst_mod, as map: sub_mod) as map
+      op fmirCAbiTypeSize (as string: tname, as map: repr_structs) as int64
+      op fmirCAbiTypeAlign (as string: tname, as map: repr_structs) as int64
+      op fmirPackStructMeta (as map: repr_structs, as list of data: struct_keys) as string
+      op fmirFoldNullaryIntrinsicToStr (as list of data: instrs, as string: fn_name, as string: q_name, as string: val_str) as list of data
 }
 
 agent (CompilerLib) impl FmirBuilderContract {
+      op fmirMergeSubMeta (as map: dst_mod, as map: sub_mod) as map ==> {
+            mut as map: out = dst_mod
+            mut as list of data: akeys = sub_mod["asm_keys"]
+            mut as map: asites = sub_mod["asm_sites"]
+            mut as list of data: dst_akeys = out["asm_keys"]
+            mut as map: dst_asites = out["asm_sites"]
+            mut as int64: na = stdCollectionLength(akeys)
+            mut as int64: ia = 1
+            infinite {
+                  route {
+                        ia > na ==> { break }
+                        _ ==> {
+                              mut as string: ak = "" + akeys[ia]
+                              dst_akeys = stdListPushBack(dst_akeys, ak)
+                              dst_asites[ak] = asites[ak]
+                              ia = ia + 1
+                        }
+                  }
+            }
+            out["asm_keys"] = dst_akeys
+            out["asm_sites"] = dst_asites
+
+            mut as list of data: pkeys = sub_mod["poly_inline_keys"]
+            mut as map: psites = sub_mod["poly_inline"]
+            mut as list of data: dst_pkeys = out["poly_inline_keys"]
+            mut as map: dst_psites = out["poly_inline"]
+            mut as int64: np = stdCollectionLength(pkeys)
+            mut as int64: ip = 1
+            infinite {
+                  route {
+                        ip > np ==> { break }
+                        _ ==> {
+                              mut as string: pk = "" + pkeys[ip]
+                              dst_pkeys = stdListPushBack(dst_pkeys, pk)
+                              dst_psites[pk] = psites[pk]
+                              ip = ip + 1
+                        }
+                  }
+            }
+            out["poly_inline_keys"] = dst_pkeys
+            out["poly_inline"] = dst_psites
+            emit(nice, out, "ok")
+      }
+
+      op fmirCAbiTypeSize (as string: tname, as map: repr_structs) as int64 ==> {
+            route {
+                  tname == "int8" or tname == "uint8" or tname == "bool" or tname == "char" ==> { emit(nice, 1, "ok") }
+                  tname == "int16" or tname == "uint16" or tname == "float16" or tname == "bf16_e8m7" ==> { emit(nice, 2, "ok") }
+                  tname == "int32" or tname == "uint32" or tname == "float32" or tname == "complex32" ==> { emit(nice, 4, "ok") }
+                  tname == "int64" or tname == "uint64" or tname == "int" or tname == "float64" or tname == "float" or tname == "rawptr" or tname == "string" or tname == "datetime" or tname == "complex64" ==> { emit(nice, 8, "ok") }
+                  tname == "int128" or tname == "uint128" or tname == "complex128" or tname == "complex" ==> { emit(nice, 16, "ok") }
+                  tname == "void" ==> { emit(nice, 0, "ok") }
+                  stdMapContainsKey(repr_structs, tname) ==> {
+                        mut as map: st = repr_structs[tname]
+                        emit(nice, st["size"], "ok")
+                  }
+                  _ ==> { emit(nice, 8, "ok") }
+            }
+      }
+
+      op fmirCAbiTypeAlign (as string: tname, as map: repr_structs) as int64 ==> {
+            route {
+                  tname == "int8" or tname == "uint8" or tname == "bool" or tname == "char" ==> { emit(nice, 1, "ok") }
+                  tname == "int16" or tname == "uint16" or tname == "float16" or tname == "bf16_e8m7" ==> { emit(nice, 2, "ok") }
+                  tname == "int32" or tname == "uint32" or tname == "float32" or tname == "complex32" ==> { emit(nice, 4, "ok") }
+                  tname == "int64" or tname == "uint64" or tname == "int" or tname == "float64" or tname == "float" or tname == "rawptr" or tname == "string" or tname == "datetime" or tname == "complex64" ==> { emit(nice, 8, "ok") }
+                  tname == "int128" or tname == "uint128" or tname == "complex128" or tname == "complex" ==> { emit(nice, 16, "ok") }
+                  stdMapContainsKey(repr_structs, tname) ==> {
+                        mut as map: st = repr_structs[tname]
+                        emit(nice, st["align"], "ok")
+                  }
+                  _ ==> { emit(nice, 8, "ok") }
+            }
+      }
+
       op fmirLowerExpr (as map: arena, as int64: node_id, as map: module, as int64: temp_counter) as map ==> {
             mut as string: kind = astArenaNodeKind(arena, node_id)
             mut as string: val = astArenaNodeValue(arena, node_id)
@@ -393,6 +473,106 @@ agent (CompilerLib) impl FmirBuilderContract {
                         tc = tc + 1
                         res_reg = "%t" + tc
                         mod = fmirAddInstruction(mod, "CALL", val, arg_reg, res_reg)
+                  }
+                  kind == "INLINE_ASM" ==> {
+                        mut as int64: ma_id = astArenaNodeLeft(arena, node_id)
+                        mut as string: asm_ret = astArenaNodeValue(arena, ma_id)
+                        mut as string: outs_csv = astArenaNodeValue(arena, astArenaNodeLeft(arena, ma_id))
+                        mut as string: ins_csv = astArenaNodeValue(arena, astArenaNodeRight(arena, ma_id))
+                        mut as list of data: mach = astArenaNodeChildren(arena, ma_id)
+                        mut as string: clobs_csv = ""
+                        mut as string: out_vars_csv = ""
+                        route { stdCollectionLength(mach) >= 1 ==> { clobs_csv = astArenaNodeValue(arena, mach[1]) } _ ==> {} }
+                        route { stdCollectionLength(mach) >= 2 ==> { out_vars_csv = astArenaNodeValue(arena, mach[2]) } _ ==> {} }
+
+                        mut as list of data: in_nodes = astArenaNodeChildren(arena, node_id)
+                        mut as int64: ni = stdCollectionLength(in_nodes)
+                        mut as string: in_regs = ""
+                        mut as int64: ii = 1
+                        infinite {
+                              route {
+                                    ii > ni ==> { break }
+                                    _ ==> {
+                                          mut as map: ir = fmirLowerExpr(arena, in_nodes[ii], mod, tc)
+                                          mod = ir["module"]
+                                          tc = ir["temp_counter"]
+                                          route {
+                                                in_regs == "" ==> { in_regs = ir["res_reg"] }
+                                                _ ==> { in_regs = in_regs + "," + ir["res_reg"] }
+                                          }
+                                          ii = ii + 1
+                                    }
+                              }
+                        }
+                        tc = tc + 1
+                        res_reg = "%t" + tc
+                        mut as string: asm_id = "__asm_" + node_id + "_" + tc
+                        mut as map: asites = mod["asm_sites"]
+                        mut as list of data: akeys = mod["asm_keys"]
+                        mut as map: asite = map{}
+                        asite["id"] = asm_id
+                        asite["template"] = val
+                        asite["ret_type"] = asm_ret
+                        asite["outputs"] = outs_csv
+                        asite["inputs"] = ins_csv
+                        asite["clobbers"] = clobs_csv
+                        asite["out_vars"] = out_vars_csv
+                        asites[asm_id] = asite
+                        mod["asm_sites"] = asites
+                        akeys = stdListPushBack(akeys, asm_id)
+                        mod["asm_keys"] = akeys
+                        mod = fmirAddInstruction(mod, "INLINE_ASM", asm_id, in_regs, res_reg)
+                        route {
+                              out_vars_csv != "" ==> {
+                                    mod = fmirAddInstruction(mod, "ASSIGN", out_vars_csv, res_reg, "")
+                              }
+                              _ ==> {}
+                        }
+                  }
+                  kind == "INLINE_POLY" ==> {
+                        mut as int64: mp_id = astArenaNodeLeft(arena, node_id)
+                        mut as string: poly_code = astArenaNodeValue(arena, astArenaNodeLeft(arena, mp_id))
+                        mut as string: poly_ret = astArenaNodeValue(arena, astArenaNodeRight(arena, mp_id))
+                        mut as list of data: mpch = astArenaNodeChildren(arena, mp_id)
+                        mut as string: pspec_csv = ""
+                        route { stdCollectionLength(mpch) >= 2 ==> { pspec_csv = astArenaNodeValue(arena, mpch[2]) } _ ==> {} }
+
+                        mut as list of data: arg_nodes = astArenaNodeChildren(arena, node_id)
+                        mut as int64: na = stdCollectionLength(arg_nodes)
+                        mut as string: arg_regs = ""
+                        mut as int64: ai = 1
+                        infinite {
+                              route {
+                                    ai > na ==> { break }
+                                    _ ==> {
+                                          mut as map: ar = fmirLowerExpr(arena, arg_nodes[ai], mod, tc)
+                                          mod = ar["module"]
+                                          tc = ar["temp_counter"]
+                                          route {
+                                                arg_regs == "" ==> { arg_regs = ar["res_reg"] }
+                                                _ ==> { arg_regs = arg_regs + "," + ar["res_reg"] }
+                                          }
+                                          ai = ai + 1
+                                    }
+                              }
+                        }
+                        tc = tc + 1
+                        res_reg = "%t" + tc
+                        mut as string: poly_id = "__flux_inline_" + node_id + "_" + tc
+                        mut as map: psites = mod["poly_inline"]
+                        mut as list of data: pkeys = mod["poly_inline_keys"]
+                        mut as map: psite = map{}
+                        psite["id"] = poly_id
+                        psite["sym"] = poly_id
+                        psite["lang"] = val
+                        psite["code"] = poly_code
+                        psite["ret_type"] = poly_ret
+                        psite["params_spec"] = pspec_csv
+                        psites[poly_id] = psite
+                        mod["poly_inline"] = psites
+                        pkeys = stdListPushBack(pkeys, poly_id)
+                        mod["poly_inline_keys"] = pkeys
+                        mod = fmirAddInstruction(mod, "CALL_INLINE_POLY", poly_id, arg_regs, res_reg)
                   }
                   kind == "COMPTIME" or kind == "AWAIT" or kind == "SPAWN" ==> {
                         mut as int64: inner_id = astArenaNodeLeft(arena, node_id)
@@ -1909,6 +2089,7 @@ agent (CompilerLib) impl FmirBuilderContract {
                         mod = fmirAddInstruction(mod, "LABEL", m_end, "", "")
                   }
                   kind == "STMT_UNSAFE" or kind == "UNSAFE" ==> {
+                        mod = fmirAddInstruction(mod, "UNSAFE_BEGIN", "", "", "")
                         mut as list of data: uns_children = astArenaNodeChildren(arena, node_id)
                         mut as int64: num_uns = stdCollectionLength(uns_children)
                         mut as int64: unsi = 1
@@ -1924,6 +2105,7 @@ agent (CompilerLib) impl FmirBuilderContract {
                                     }
                               }
                         }
+                        mod = fmirAddInstruction(mod, "UNSAFE_END", "", "", "")
                   }
                   kind == "STMT_EXPR" ==> {
                         mut as int64: eid = astArenaNodeLeft(arena, node_id)
@@ -1966,8 +2148,17 @@ agent (CompilerLib) impl FmirBuilderContract {
             mut as map: mod = fmirNewModule("main")
             mut as map: fn_table = map{}
             mut as list of data: fn_keys = []
+            mut as map: fn_aliases = map{}
+            mut as list of data: fn_alias_keys = []
             mut as list of data: use_decl_ids = []
             mut as list of data: imp_list = []
+            mut as map: extern_funcs = map{}
+            mut as list of data: extern_keys = []
+            mut as list of data: extern_libs = []
+            mut as list of data: foreign_blocks = []
+            mut as map: export_funcs = map{}
+            mut as map: repr_structs = map{}
+            mut as list of data: struct_keys = []
             mut as int64: tc = 0
 
             mut as list of data: decl_ids = astArenaNodeChildren(arena, root_id)
@@ -1980,6 +2171,21 @@ agent (CompilerLib) impl FmirBuilderContract {
                         _ ==> {
                               mut as int64: did = decl_ids[i]
                               mut as string: kind = astArenaNodeKind(arena, did)
+                              route {
+                                    kind == "DECL_EXPORT" ==> {
+                                          mut as int64: exp_inner = astArenaNodeLeft(arena, did)
+                                          mut as string: exp_sym = astArenaNodeValue(arena, astArenaNodeRight(arena, did))
+                                          mut as string: exp_fn_name = ""
+                                          route { exp_inner > 0 ==> { exp_fn_name = astArenaNodeValue(arena, exp_inner) } _ ==> {} }
+                                          mut as map: exp_desc = map{}
+                                          exp_desc["abi"] = astArenaNodeValue(arena, did)
+                                          exp_desc["sym"] = exp_sym
+                                          export_funcs[exp_fn_name] = exp_desc
+                                          did = exp_inner
+                                          kind = astArenaNodeKind(arena, did)
+                                    }
+                                    _ ==> {}
+                              }
 
                               route {
                                     kind == "DECL_PROGRAM" or kind == "DECL_program" ==> {}
@@ -2110,6 +2316,7 @@ agent (CompilerLib) impl FmirBuilderContract {
                                                                         fn_desc["ret_type"] = ret_type_str
                                                                         fn_desc["is_stdlib"] = is_std_agent
                                                                         fn_desc["instructions"] = fn_mod["instructions"]
+                                                                        mod = fmirMergeSubMeta(mod, fn_mod)
 
                                                                         mut as string: qual_key = agent_name + "::" + op_name
                                                                         fn_table[qual_key] = fn_desc
@@ -2246,11 +2453,144 @@ agent (CompilerLib) impl FmirBuilderContract {
                                           fn_desc["ret_type"] = ret_type_str
                                           fn_desc["is_stdlib"] = false
                                           fn_desc["instructions"] = fn_mod["instructions"]
+                                          mod = fmirMergeSubMeta(mod, fn_mod)
 
                                           fn_table[op_name] = fn_desc
                                           fn_keys = stdListPushBack(fn_keys, op_name)
                                     }
-                                    kind == "DECL_STRUCT" or kind == "DECL_struct" or kind == "DECL_ENUM" or kind == "DECL_enum" or kind == "DECL_CONTRACT" or kind == "DECL_contract" ==> {}
+                                    kind == "DECL_EXTERN_CONTRACT" ==> {
+                                          mut as string: ec_name = astArenaNodeValue(arena, did)
+                                          mut as string: ec_abi = astArenaNodeValue(arena, astArenaNodeLeft(arena, did))
+                                          mut as int64: ec_src_nid = astArenaNodeRight(arena, did)
+                                          mut as string: ec_skind = astArenaNodeValue(arena, ec_src_nid)
+                                          mut as string: ec_spath = astArenaNodeValue(arena, astArenaNodeLeft(arena, ec_src_nid))
+                                          route {
+                                                ec_spath != "" ==> {
+                                                      mut as map: lib_entry = map{}
+                                                      lib_entry["kind"] = ec_skind
+                                                      lib_entry["path"] = ec_spath
+                                                      lib_entry["abi"] = ec_abi
+                                                      lib_entry["contract"] = ec_name
+                                                      extern_libs = stdListPushBack(extern_libs, lib_entry)
+                                                }
+                                                _ ==> {}
+                                          }
+                                          mut as list of data: eops = astArenaNodeChildren(arena, did)
+                                          mut as int64: ne = stdCollectionLength(eops)
+                                          mut as int64: ei = 1
+                                          infinite {
+                                                route {
+                                                      ei > ne ==> { break }
+                                                      _ ==> {
+                                                            mut as int64: eop_id = eops[ei]
+                                                            mut as string: eop_nm = astArenaNodeValue(arena, eop_id)
+                                                            mut as int64: ep_nid = astArenaNodeLeft(arena, eop_id)
+                                                            mut as string: ep_csv = astArenaNodeValue(arena, ep_nid)
+                                                            mut as string: ept_csv = astArenaNodeValue(arena, astArenaNodeLeft(arena, ep_nid))
+                                                            mut as string: ert_str = astArenaNodeValue(arena, astArenaNodeRight(arena, ep_nid))
+                                                            mut as string: ecsym = astArenaNodeValue(arena, astArenaNodeRight(arena, eop_id))
+                                                            mut as list of data: ech = astArenaNodeChildren(arena, eop_id)
+                                                            mut as string: eabi = ec_abi
+                                                            mut as string: eskind = ec_skind
+                                                            mut as string: espath = ec_spath
+                                                            route { stdCollectionLength(ech) >= 1 ==> { eabi = astArenaNodeValue(arena, ech[1]) } _ ==> {} }
+                                                            route { stdCollectionLength(ech) >= 2 ==> { eskind = astArenaNodeValue(arena, ech[2]) } _ ==> {} }
+                                                            route { stdCollectionLength(ech) >= 3 ==> { espath = astArenaNodeValue(arena, ech[3]) } _ ==> {} }
+                                                            mut as map: ed = map{}
+                                                            ed["name"] = eop_nm
+                                                            ed["csym"] = ecsym
+                                                            ed["abi"] = eabi
+                                                            ed["src_kind"] = eskind
+                                                            ed["src_path"] = espath
+                                                            ed["params_csv"] = ep_csv
+                                                            ed["param_types_csv"] = ept_csv
+                                                            ed["ret_type"] = ert_str
+                                                            ed["contract"] = ec_name
+                                                            extern_funcs[eop_nm] = ed
+                                                            extern_funcs[ec_name + "::" + eop_nm] = ed
+                                                            extern_keys = stdListPushBack(extern_keys, eop_nm)
+                                                            ei = ei + 1
+                                                      }
+                                                }
+                                          }
+                                    }
+                                    kind == "DECL_FOREIGN_BLOCK" ==> {
+                                          mut as map: fb = map{}
+                                          fb["lang"] = astArenaNodeValue(arena, did)
+                                          fb["code"] = astArenaNodeValue(arena, astArenaNodeLeft(arena, did))
+                                          foreign_blocks = stdListPushBack(foreign_blocks, fb)
+                                    }
+                                    kind == "DECL_STRUCT" or kind == "DECL_struct" ==> {
+                                          mut as string: sname = astArenaNodeValue(arena, did)
+                                          mut as int64: rep_nid = astArenaNodeLeft(arena, did)
+                                          mut as string: srepr = ""
+                                          route { rep_nid > 0 ==> { srepr = astArenaNodeValue(arena, rep_nid) } _ ==> {} }
+                                          mut as list of data: sb = astArenaNodeChildren(arena, did)
+                                          mut as int64: ns = stdCollectionLength(sb)
+                                          mut as list of data: f_list = []
+                                          mut as int64: cur_off = 0
+                                          mut as int64: max_align = 1
+                                          mut as int64: si = 1
+                                          infinite {
+                                                route {
+                                                      si > ns ==> { break }
+                                                      _ ==> {
+                                                            mut as int64: f_nid = sb[si]
+                                                            route {
+                                                                  astArenaNodeKind(arena, f_nid) == "STRUCT_FIELD" ==> {
+                                                                        mut as string: fname = astArenaNodeValue(arena, f_nid)
+                                                                        mut as string: ftype = astArenaNodeValue(arena, astArenaNodeLeft(arena, f_nid))
+                                                                        mut as string: fmut = astArenaNodeValue(arena, astArenaNodeRight(arena, f_nid))
+                                                                        mut as int64: fsz = fmirCAbiTypeSize(ftype, repr_structs)
+                                                                        mut as int64: fal = fmirCAbiTypeAlign(ftype, repr_structs)
+                                                                        route { srepr == "packed" ==> { fal = 1 } _ ==> {} }
+                                                                        route {
+                                                                              fal > 1 ==> {
+                                                                                    mut as int64: r = cur_off /r fal
+                                                                                    route {
+                                                                                          r > 0 ==> { cur_off = cur_off + (fal - r) }
+                                                                                          _ ==> {}
+                                                                                    }
+                                                                              }
+                                                                              _ ==> {}
+                                                                        }
+                                                                        mut as map: fld = map{}
+                                                                        fld["name"] = fname
+                                                                        fld["type"] = ftype
+                                                                        fld["mut"] = fmut
+                                                                        fld["size"] = fsz
+                                                                        fld["align"] = fal
+                                                                        fld["offset"] = cur_off
+                                                                        f_list = stdListPushBack(f_list, fld)
+                                                                        cur_off = cur_off + fsz
+                                                                        route { fal > max_align ==> { max_align = fal } _ ==> {} }
+                                                                  }
+                                                                  _ ==> {}
+                                                            }
+                                                            si = si + 1
+                                                      }
+                                                }
+                                          }
+                                          route {
+                                                srepr != "packed" and max_align > 1 and cur_off > 0 ==> {
+                                                      mut as int64: tail_r = cur_off /r max_align
+                                                      route {
+                                                            tail_r > 0 ==> { cur_off = cur_off + (max_align - tail_r) }
+                                                            _ ==> {}
+                                                      }
+                                                }
+                                                _ ==> {}
+                                          }
+                                          mut as map: st_meta = map{}
+                                          st_meta["name"] = sname
+                                          st_meta["repr"] = srepr
+                                          st_meta["size"] = cur_off
+                                          st_meta["align"] = max_align
+                                          st_meta["fields"] = f_list
+                                          repr_structs[sname] = st_meta
+                                          struct_keys = stdListPushBack(struct_keys, sname)
+                                    }
+                                    kind == "DECL_ENUM" or kind == "DECL_enum" or kind == "DECL_CONTRACT" or kind == "DECL_contract" ==> {}
                                     _ ==> {
                                           mut as map: s_res = fmirLowerStmt(arena, did, mod, tc)
                                           mod = s_res["module"]
@@ -2281,6 +2621,8 @@ agent (CompilerLib) impl FmirBuilderContract {
                                                       route {
                                                             stdMapContainsKey(fn_table, use_val) ==> {
                                                                   fn_table[mval] = fn_table[use_val]
+                                                                  fn_aliases[mval] = use_val
+                                                                  fn_alias_keys = stdListPushBack(fn_alias_keys, mval)
                                                             }
                                                             _ ==> {
                                                                   mut as string: use_base = use_val
@@ -2314,7 +2656,10 @@ agent (CompilerLib) impl FmirBuilderContract {
                                                                                     mut as string: fdesc_ag = "" + fdesc["agent"]
                                                                                     route {
                                                                                           fdesc_ag == use_val or fdesc_ag == use_base ==> {
-                                                                                                fn_table[mval + "::" + fdesc["name"]] = fdesc
+                                                                                                mut as string: ak_m = mval + "::" + fdesc["name"]
+                                                                                                fn_table[ak_m] = fdesc
+                                                                                                fn_aliases[ak_m] = fk
+                                                                                                fn_alias_keys = stdListPushBack(fn_alias_keys, ak_m)
                                                                                           }
                                                                                           _ ==> {}
                                                                                     }
@@ -2356,9 +2701,13 @@ agent (CompilerLib) impl FmirBuilderContract {
                                                                                                 route {
                                                                                                       stdMapContainsKey(fn_table, q_orig) ==> {
                                                                                                             fn_table[alias_op] = fn_table[q_orig]
+                                                                                                            fn_aliases[alias_op] = q_orig
+                                                                                                            fn_alias_keys = stdListPushBack(fn_alias_keys, alias_op)
                                                                                                       }
                                                                                                       stdMapContainsKey(fn_table, orig_op) ==> {
                                                                                                             fn_table[alias_op] = fn_table[orig_op]
+                                                                                                            fn_aliases[alias_op] = orig_op
+                                                                                                            fn_alias_keys = stdListPushBack(fn_alias_keys, alias_op)
                                                                                                       }
                                                                                                       _ ==> {}
                                                                                                 }
@@ -2395,9 +2744,13 @@ agent (CompilerLib) impl FmirBuilderContract {
                                                                                                 route {
                                                                                                       stdMapContainsKey(fn_table, q_orig) ==> {
                                                                                                             fn_table[alias_op] = fn_table[q_orig]
+                                                                                                            fn_aliases[alias_op] = q_orig
+                                                                                                            fn_alias_keys = stdListPushBack(fn_alias_keys, alias_op)
                                                                                                       }
                                                                                                       stdMapContainsKey(fn_table, orig_op) ==> {
                                                                                                             fn_table[alias_op] = fn_table[orig_op]
+                                                                                                            fn_aliases[alias_op] = orig_op
+                                                                                                            fn_alias_keys = stdListPushBack(fn_alias_keys, alias_op)
                                                                                                       }
                                                                                                       _ ==> {}
                                                                                                 }
@@ -2462,7 +2815,122 @@ agent (CompilerLib) impl FmirBuilderContract {
 
             mod["functions"] = fn_table
             mod["fn_keys"] = fn_keys
+            mod["fn_aliases"] = fn_aliases
+            mod["fn_alias_keys"] = fn_alias_keys
             mod["imports"] = imp_list
+            mod["extern_funcs"] = extern_funcs
+            mod["extern_keys"] = extern_keys
+            mod["extern_libs"] = extern_libs
+            mod["foreign_blocks"] = foreign_blocks
+            mod["export_funcs"] = export_funcs
+            mod["repr_structs"] = repr_structs
+            mod["struct_keys"] = struct_keys
+            mut as string: st_packed = fmirPackStructMeta(repr_structs, struct_keys)
+            mod["struct_meta_packed"] = st_packed
+            mod["instructions"] = fmirFoldNullaryIntrinsicToStr(mod["instructions"], "stdStructMetaPacked", "StructStdLib::stdStructMetaPacked", st_packed)
+            mut as int64: rwk = 1
+            mut as int64: n_rwk = stdCollectionLength(fn_keys)
+            infinite {
+                  route {
+                        rwk > n_rwk ==> { break }
+                        _ ==> {
+                              mut as string: rw_name = "" + fn_keys[rwk]
+                              mut as map: rw_fd = fn_table[rw_name]
+                              rw_fd["instructions"] = fmirFoldNullaryIntrinsicToStr(rw_fd["instructions"], "stdStructMetaPacked", "StructStdLib::stdStructMetaPacked", st_packed)
+                              fn_table[rw_name] = rw_fd
+                              rwk = rwk + 1
+                        }
+                  }
+            }
+            mut as int64: rwa = 1
+            mut as int64: n_rwa = stdCollectionLength(fn_alias_keys)
+            infinite {
+                  route {
+                        rwa > n_rwa ==> { break }
+                        _ ==> {
+                              mut as string: rw_al = "" + fn_alias_keys[rwa]
+                              mut as map: rw_afd = fn_table[rw_al]
+                              rw_afd["instructions"] = fmirFoldNullaryIntrinsicToStr(rw_afd["instructions"], "stdStructMetaPacked", "StructStdLib::stdStructMetaPacked", st_packed)
+                              fn_table[rw_al] = rw_afd
+                              rwa = rwa + 1
+                        }
+                  }
+            }
+            mod["functions"] = fn_table
             emit(nice, mod, "ok")
+      }
+
+      op fmirPackStructMeta (as map: repr_structs, as list of data: struct_keys) as string ==> {
+            mut as string: packed = ""
+            mut as int64: n_st = stdCollectionLength(struct_keys)
+            mut as int64: si = 1
+            infinite {
+                  route {
+                        si > n_st ==> { break }
+                        _ ==> {
+                              mut as string: sname = "" + struct_keys[si]
+                              route {
+                                    stdMapContainsKey(repr_structs, sname) ==> {
+                                          mut as map: sm = repr_structs[sname]
+                                          mut as string: fpart = ""
+                                          mut as list of data: fls = sm["fields"]
+                                          mut as int64: nfl = stdCollectionLength(fls)
+                                          mut as int64: fi = 1
+                                          infinite {
+                                                route {
+                                                      fi > nfl ==> { break }
+                                                      _ ==> {
+                                                            mut as map: fl = fls[fi]
+                                                            mut as string: fentry = ("" + fl["name"]) + ":" + ("" + fl["type"]) + ":" + ("" + fl["mut"]) + ":" + ("" + fl["offset"])
+                                                            route {
+                                                                  fi == 1 ==> { fpart = fentry }
+                                                                  _ ==> { fpart = fpart + "," + fentry }
+                                                            }
+                                                            fi = fi + 1
+                                                      }
+                                                }
+                                          }
+                                          packed = packed + "|" + sname + ";" + ("" + sm["size"]) + ";" + ("" + sm["align"]) + ";" + fpart + "|"
+                                    }
+                                    _ ==> {}
+                              }
+                              si = si + 1
+                        }
+                  }
+            }
+            emit(nice, packed, "ok")
+      }
+
+      op fmirFoldNullaryIntrinsicToStr (as list of data: instrs, as string: fn_name, as string: q_name, as string: val_str) as list of data ==> {
+            mut as list of data: out = instrs
+            mut as int64: n = stdCollectionLength(out)
+            mut as int64: i = 1
+            infinite {
+                  route {
+                        i > n ==> { break }
+                        _ ==> {
+                              mut as map: ins = out[i]
+                              route {
+                                    ("" + ins["op"]) == "CALL" ==> {
+                                          mut as string: target = "" + ins["arg1"]
+                                          route {
+                                                target == fn_name or target == q_name ==> {
+                                                      mut as map: repl = map{}
+                                                      repl["op"] = "CONST_STR"
+                                                      repl["arg1"] = val_str
+                                                      repl["arg2"] = ""
+                                                      repl["res"] = ins["res"]
+                                                      out[i] = repl
+                                                }
+                                                _ ==> {}
+                                          }
+                                    }
+                                    _ ==> {}
+                              }
+                              i = i + 1
+                        }
+                  }
+            }
+            emit(nice, out, "ok")
       }
 }

@@ -1,10 +1,10 @@
 ﻿# 📊 Comparativo WebAssembly Interno vs. Executores Externos (`compliance_wasmer.py`)
 
-> **Status**: Concluído (205/205 arquivos) | **Atualizado em**: `2026-12-28 14:51:31` (início `2026-12-28 14:44:14`)
+> **Status**: Concluído (205/205 arquivos) | **Atualizado em**: `2026-12-30 14:23:12` (início `2026-12-30 14:16:07`)
 > **Suítes**: `examples/NumericalRecipes/` (22 capítulos clássicos)
 > **VM Interna**: `D:\Projetos\TheFlux\bin\fluxwas.exe`
 > **Validadores/Executores Externos**: wasmer=`D:\Projetos\TheFlux\vendor\wasmer-7.6.0\bin\wasmer.exe` | node=`C:\Program Files\nodejs\node.EXE` | wat2wasm=`D:\Projetos\TheFlux\vendor\wabt-1.0.42\bin\wat2wasm.exe` | wasm-validate=`D:\Projetos\TheFlux\vendor\wabt-1.0.42\bin\wasm-validate.exe` | wasm-tools=`D:\Projetos\TheFlux\vendor\wasm-tools-1.264.0\wasm-tools.exe`
-> **Colunas**: `in` | `int/ext 1.0`, `2.0`, `3.0` (1º VM interna TheFlux, 2º `wasmer` + `node` WASI) | `wabt 1.0/2.0` (1º WABT 1.0, 2º WABT 2.0) | `result`
+> **Colunas**: `in` | `int/ext 1.0`, `2.0`, `3.0` (1º VM interna TheFlux, 2º `wasmer` + `node` WASI) | `wabt 1.0/2.0` (1º WABT 1.0, 2º WABT 2.0) | `result` (`✅` se habilitados verdes, `🟦` se não habilitado)
 
 ## 📦 Suíte NR: Numerical Recipes v3 (205/205)
 
@@ -327,18 +327,22 @@
 
 - **Perfil dos Módulos**: `205` módulos WASI puros | `0` módulos com import host `flux_host.call`
 
-| Verificação | Total Geral | Apenas WASI Puros |
-| :--- | ---: | ---: |
-| IN (referência AST) | ✅ `205/205` | ✅ `205/205` |
-| Wasm 1.0 — VM Interna TheFlux (Was1Vm) | ✅ `205/205` | ✅ `205/205` |
-| Wasm 1.0 — Executores Externos (wasmer + node) | ✅ `205/205` | ✅ `205/205` |
-| Wasm 2.0 — VM Interna TheFlux (Was2Vm) | ✅ `205/205` | ✅ `205/205` |
-| Wasm 2.0 — Executores Externos (wasmer + node) | ✅ `205/205` | ✅ `205/205` |
-| Wasm 3.0 — VM Interna TheFlux (Was3Vm) | ✅ `205/205` | ✅ `205/205` |
-| Wasm 3.0 — Executores Externos (wasmer + node) | ✅ `205/205` | ✅ `205/205` |
-| WABT 1.0 — Validação Externa (wat2wasm + wasm-validate) | ✅ `205/205` | ✅ `205/205` |
-| WABT 2.0 — Validação Externa (wat2wasm + wasm-validate) | ✅ `205/205` | ✅ `205/205` |
-| wasm-tools 3.0 — Validação Externa (parse .wat + validate .wasm) | ✅ `205/205` | ✅ `205/205` |
+| Verificação | Verdes (OK+🟦) | Aprovados | Reprovados | Não Hab. | Total | Taxa | Apenas WASI Puros | Status |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
+| IN (referência AST) | 205 | 205 | 0 | 0 | 205 | 100.00% | ✅ `205/205` | ✅ |
+| Wasm 1.0 — VM Interna TheFlux (Was1Vm) | 205 | 205 | 0 | 0 | 205 | 100.00% | ✅ `205/205` | ✅ |
+| Wasm 1.0 — Executores Externos (wasmer + node) | 205 | 205 | 0 | 0 | 205 | 100.00% | ✅ `205/205` | ✅ |
+| Wasm 2.0 — VM Interna TheFlux (Was2Vm) | 205 | 205 | 0 | 0 | 205 | 100.00% | ✅ `205/205` | ✅ |
+| Wasm 2.0 — Executores Externos (wasmer + node) | 205 | 205 | 0 | 0 | 205 | 100.00% | ✅ `205/205` | ✅ |
+| Wasm 3.0 — VM Interna TheFlux (Was3Vm) | 205 | 205 | 0 | 0 | 205 | 100.00% | ✅ `205/205` | ✅ |
+| Wasm 3.0 — Executores Externos (wasmer + node) | 205 | 205 | 0 | 0 | 205 | 100.00% | ✅ `205/205` | ✅ |
+| WABT 1.0 — Validação Externa (wat2wasm + wasm-validate) | 205 | 205 | 0 | 0 | 205 | 100.00% | ✅ `205/205` | ✅ |
+| WABT 2.0 — Validação Externa (wat2wasm + wasm-validate) | 205 | 205 | 0 | 0 | 205 | 100.00% | ✅ `205/205` | ✅ |
+| wasm-tools 3.0 — Validação Externa (parse .wat + validate .wasm) | 205 | 205 | 0 | 0 | 205 | 100.00% | ✅ `205/205` | ✅ |
+
+#### 🟦 Não Habilitados / Não Aplicáveis
+
+Nenhuma verificação marcada como não habilitada nesta execução.
 
 ## 📊 Relatório de Regressão vs Baseline Fixa
 
@@ -355,7 +359,7 @@
 | `wtools 3.0` | 205/205 | 205/205 | = |
 | `result` | 205/205 | 205/205 | = |
 
-### ❌ Regressões Detectadas (✅ → ❌): 0
+### ❌ Regressões Detectadas (✅/🟦 → ❌): 0
 
 Nenhuma regressão detectada em relação à baseline `examples/00_Standarts/compliance_WASMER_NR00.md`.
 

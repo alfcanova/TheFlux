@@ -42,6 +42,8 @@ CATEGORY_MAP = {
     "Implementação de Contrato": "Contract Implementation",
     "Ponto de Entrada": "Entry Point",
     "Declaração de Importação": "Import Declaration",
+    "Interoperabilidade e FFI": "Interoperability & FFI",
+    "Layout de Memória": "Memory Layout",
     "Estrutura de Loop": "Loop Structure",
     "Estrutura Condicional": "Conditional Structure",
     "Controle de Loop": "Loop Control",
@@ -55,6 +57,7 @@ CATEGORY_MAP = {
     "Tipo Numérico - Ponto Flutuante": "Numeric Type - Floating Point",
     "Tipo Numérico - Complexo": "Numeric Type - Complex",
     "Tipo Escalar Primitivo": "Primitive Scalar Type",
+    "Tipo de Sistema": "Type - System",
     "Tipo Caractere": "Character Type",
     "Tipo String": "String Type",
     "Tipo de Coleção": "Collection Type",
@@ -80,7 +83,10 @@ CATEGORY_MAP = {
     "Tarefas Assíncronas": "Asynchronous Tasks",
     "Ownership (Propriedade)": "Ownership",
     "Bloco Inseguro": "Unsafe Block",
+    "Metaprogramação": "Metaprogramming",
     "Metaprogramação (Compile-time)": "Metaprogramming (Compile-time)",
+    "Metaprogramação (Macro)": "Metaprogramming (Macro)",
+    "Metaprogramação (AST)": "Metaprogramming (AST)",
     "Literal": "Literal",
     "Literal Booleano": "Boolean Literal",
     "Literal de Data/Hora": "Datetime Literal",
@@ -105,8 +111,8 @@ ERROR_TRANSLATIONS = {
     },
     "LEX003": {
         "trigger": "Use of tabulation character ('\\t') in source code",
-        "message": "Tabulation character '\\t' is prohibited in TheFlux source code; use multiples of 6 spaces",
-        "hint": "Replace tabulation characters '\\t' with multiples of 6 spaces",
+        "message": "Tabulation character '\\t' is prohibited in TheFlux source code; use multiples of 3 spaces",
+        "hint": "Replace tabulation characters '\\t' with multiples of 3 spaces",
     },
     "LEX004": {
         "trigger": "Use of non-ASCII characters (< 0x20 or > 0x7E) outside of string literals or comments",
@@ -203,7 +209,46 @@ ERROR_TRANSLATIONS = {
         "hint": "Provide a distinct alias with 'as': 'use ModuleA as MA' and 'use ModuleB as MB'",
     },
 
-    # SEM
+    # SEM (LowLevel / FFI / Freestanding / Hardware)
+    "SEM016": {
+        "trigger": "Use of standard-runtime-dependent construct in reserved freestanding / static-library mode (TheFlux.ebnf v1.2+)",
+        "message": "Feature not allowed in freestanding / runtime-free static library mode",
+        "hint": "Restrict freestanding code to scalar types, rawptr, and direct OS/FFI calls, or build with standard runtime",
+    },
+    "SEM017": {
+        "trigger": "Invocation of rawptr memory, atomic, TLS, CPU intrinsic, dylib, extern symbol, `inline \"asm\"`, or `inline \"<lang>\"` outside an `unsafe { ... }` block",
+        "message": "Low-level memory, atomic, or FFI/ASM operation requires an explicit 'unsafe { ... }' block",
+        "hint": "Wrap the sensitive call or inline expression in 'unsafe { ... }' and ensure valid pointers and bounds",
+    },
+    "SEM018": {
+        "trigger": "Use of physical CPU instructions (`inline \"asm\"`, `lowCpuCpuid`, `lowCpuXgetbv`, `lowCpuRdtsc`, `lowCpuArm64*`, `lowCpuRiscv*`) on a target without direct host hardware access (e.g. WebAssembly `wat-*`/`was-*`, or `in`/`vm`/`vmr` for `inline \"asm\"`)",
+        "message": "Physical CPU instructions or `inline \"asm\"` are not supported on this compilation target (e.g., WebAssembly Sandbox)",
+        "hint": "Compile with '--target llvm' for `inline \"asm\"`, or use '--target llvm', '--target in', or '--target vm'/'vmr' for supported host hardware intrinsics",
+    },
+    "SEM019": {
+        "trigger": "Use of host-native `extern` contracts, dynamic library calls (`lowDylib*`), or host OS FFI (`win32`/`posix`/`libc`) when targeting WebAssembly (`wat-*`/`was-*`)",
+        "message": "Host OS native APIs and ABI contracts are not supported on WebAssembly targets (wat-*/was-*)",
+        "hint": "Target '--target llvm', '--target in', or '--target vm'/'vmr' when using native extern contracts, dylibs, or host OS APIs",
+    },
+
+    # POLY (Poliglota Real)
+    "POLY001": {
+        "trigger": "Required native compiler/toolchain for a `foreign` unit or `inline \"<lang>\"` block is not present on PATH or configured via `--foreign-cc` / `polyglot.toml`",
+        "message": "Required native compiler or toolchain for the requested foreign language was not found on the system",
+        "hint": "Install the missing toolchain (e.g. clang, rustc, zig, fpc, flang, nasm, go, nvcc, python) or configure '--foreign-cc <lang>=<cmd>' / polyglot.toml; run 'fluxbuilder --polyglot-probe'",
+    },
+    "POLY002": {
+        "trigger": "Compilation error inside foreign unit or FFI/ABI invocation failure in polyglot runtime",
+        "message": "Failed to compile foreign polyglot unit or C-ABI signature mismatch",
+        "hint": "Check syntax in the source language, exported symbol annotations (e.g. extern \"C\" / //export), and TheFlux contract parameter types",
+    },
+    "POLY003": {
+        "trigger": "Use of `foreign` block, polyglot `inline \"<lang>\"` expression, or `extern ... file` on an incompatible target such as WebAssembly (`wat-*`/`was-*`)",
+        "message": "Polyglot foreign unit is incompatible with the selected compilation target (wat-*/was-*)",
+        "hint": "Foreign blocks and native polyglot inline blocks require host/native targets; compile with '--target llvm', '--target in', '--target vm', or '--target vmr'",
+    },
+
+    # SEM (Convenções e Regras Semânticas)
     "SEM301": {
         "trigger": "Integer literal outside range supported by declared type",
         "message": "Integer literal value out of range for the specified integer type",
